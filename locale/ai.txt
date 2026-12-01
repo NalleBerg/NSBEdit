@@ -1,5 +1,5 @@
 BTN_AI          = AI
-TIP_AI          = Ask Ollama A.I.
+TIP_AI          = Ask AI
 AI_WAKING_OLLAMA = Asking Ollama, please wait!
 AI_THINKING_STATUS = AI is thinking... Time used: %s
 MENU_AI_CHECK_MODELS = Check local models

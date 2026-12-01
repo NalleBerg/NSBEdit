@@ -498,6 +498,7 @@ struct AiSendWorkItem {
     std::wstring model;
     std::wstring fallback;
     std::wstring prompt;
+    std::wstring visionQuery;
     int answerStart = 0;
     // Base64-encoded PNG images attached to this query (multimodal send).
     std::vector<std::string> images;
@@ -3881,7 +3882,7 @@ static void Ai_PromptAndSetApiKey(HWND hwnd, AiWindowState* st)
     Ai_AppendLog(hwnd, valid ? Ne_Ls(L"AI_LOG_API_KEY_OK") : Ne_Ls(L"AI_LOG_API_KEY_BAD"));
 }
 
-static void Ai_StartSendWorker(HWND hwnd, std::wstring prompt, std::wstring model, std::wstring fallback, int answerStart,
+static void Ai_StartSendWorker(HWND hwnd, std::wstring prompt, std::wstring visionQuery, std::wstring model, std::wstring fallback, int answerStart,
                                std::vector<std::wstring> mapChunks = {}, std::wstring reduceHeader = {},
                                std::vector<std::string> images = {}, bool visionDescribe = false,
                                std::wstring visionModel = {}, std::vector<std::wstring> visionCandidates = {},
@@ -3890,6 +3891,7 @@ static void Ai_StartSendWorker(HWND hwnd, std::wstring prompt, std::wstring mode
     AiSendWorkItem work;
     work.hwnd = hwnd;
     work.prompt = std::move(prompt);
+    work.visionQuery = std::move(visionQuery);
     work.model = std::move(model);
     work.fallback = std::move(fallback);
     work.answerStart = answerStart;
@@ -4056,14 +4058,20 @@ static void Ai_StartSendWorker(HWND hwnd, std::wstring prompt, std::wstring mode
                 }
 
                 postProgress(Ne_Ls(L"AI_VISION_LOOKING"));
-                const std::wstring describePrompt =
+                std::wstring describePrompt =
                     L"Describe this image concisely for a developer in one short paragraph. "
                     L"State only what is actually visible: the main UI elements, shapes and "
                     L"colours. Transcribe on-screen text ONLY when you can read it clearly and "
                     L"character for character; if any text is small, blurry or uncertain, do "
                     L"NOT guess it — say \"some text is not legible\" instead. Never invent "
-                    L"words, labels, messages or details that are not plainly there. Be "
-                    L"factual and brief — do not pad or speculate.";
+                    L"words, labels, messages or details that are not plainly there.";
+                if (!work.visionQuery.empty()) {
+                    describePrompt +=
+                        L"\n\nUse the following developer question as context for which image "
+                        L"details matter. Preserve relevant visible details, but do not invent "
+                        L"anything that is not visible:\n\"" + work.visionQuery + L"\"";
+                }
+                describePrompt += L"\n\nBe factual and brief — do not pad or speculate.";
                 std::wstring descBlock, lastErr;
                 int described = 0;
                 // A single-image description needs only a small context (the image
@@ -6184,7 +6192,7 @@ static void Ai_DoSend(HWND hwnd)
         Ai_StopLiveTypingStartDelayTimer(hwnd);
         AiSendWorkItem work;
         work.answerStart = st->replyBaseStart;
-        Ai_StartSendWorker(hwnd, promptForModel, selectedModel, fallbackModel, work.answerStart,
+        Ai_StartSendWorker(hwnd, promptForModel, prompt, selectedModel, fallbackModel, work.answerStart,
                            chunkPlan.mapChunks, chunkPlan.reduceHeader, sendImages,
                            visionDescribe, visionOverride, visionCandidates, installVision);
     } else {
@@ -6199,7 +6207,7 @@ static void Ai_DoSend(HWND hwnd)
         Ai_WriteRawReplyFile(L"");
         Ai_StopLiveTypingTimer(hwnd);
         Ai_StopLiveTypingStartDelayTimer(hwnd);
-        Ai_StartSendWorker(hwnd, promptForModel, selectedModel, fallbackModel, 0,
+        Ai_StartSendWorker(hwnd, promptForModel, prompt, selectedModel, fallbackModel, 0,
                            chunkPlan.mapChunks, chunkPlan.reduceHeader, sendImages,
                            visionDescribe, visionOverride, visionCandidates, installVision);
     }
@@ -6277,6 +6285,36 @@ static bool Ai_RestoreWinPlacement(HWND hwnd)
     SetWindowPos(hwnd, NULL, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
     ShowWindow(hwnd, mx ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
     return true;
+}
+
+// ── Mouse-wheel scrolling for the menu bar's dropdowns ──────────────────────
+// Win32 popup menus (the "Model" dropdown is a tall one) auto-scroll with arrow
+// keys but ignore the mouse wheel.  While a menu is open we install a thread
+// WH_MSGFILTER hook: that runs inside the menu's own modal message loop
+// (MSGF_MENU), so we see its WM_MOUSEWHEEL messages.  Each wheel notch is turned
+// into genuine VK_UP/VK_DOWN key input (keybd_event) which the menu loop picks
+// up and uses to move the highlight, scrolling a tall menu naturally.
+static HHOOK s_aiMenuMouseHook = NULL;
+
+static LRESULT CALLBACK Ai_MenuWheelHook(int code, WPARAM wParam, LPARAM lParam)
+{
+    if (code < 0) return CallNextHookEx(s_aiMenuMouseHook, code, wParam, lParam);
+    if (code == MSGF_MENU && lParam) {
+        const MSG* m = (const MSG*)lParam;
+        if (m->message == WM_MOUSEWHEEL) {
+            short delta = (short)HIWORD(m->wParam);
+            int notches = delta / WHEEL_DELTA;
+            if (notches == 0) notches = (delta > 0) ? 1 : -1;
+            WORD vk = (delta > 0) ? VK_UP : VK_DOWN;
+            int count = (notches > 0 ? notches : -notches) * 3; // ~3 items/notch
+            for (int i = 0; i < count; ++i) {
+                keybd_event(vk, 0, 0, 0);
+                keybd_event(vk, 0, KEYEVENTF_KEYUP, 0);
+            }
+            return 1; // filter the wheel message out of the menu loop
+        }
+    }
+    return CallNextHookEx(s_aiMenuMouseHook, code, wParam, lParam);
 }
 
 static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
@@ -6486,7 +6524,17 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         }
         return 0;
     }
+    case WM_ENTERMENULOOP:
+        if (!s_aiMenuMouseHook) {
+            s_aiMenuMouseHook = SetWindowsHookExW(WH_MSGFILTER, Ai_MenuWheelHook,
+                                                  NULL, GetCurrentThreadId());
+        }
+        break;
     case WM_EXITMENULOOP:
+        if (s_aiMenuMouseHook) {
+            UnhookWindowsHookEx(s_aiMenuMouseHook);
+            s_aiMenuMouseHook = NULL;
+        }
         Ai_HideMenuTip();
         break;
     case WM_COMMAND:

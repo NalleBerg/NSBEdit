@@ -1064,6 +1064,11 @@
                                                 cloud" override or AUTO-DISCOVERED from the user's
                                                 cloud models by capability (Ai_PickVisionDescriber)
                                                 — no model name is hardcoded (cloud tags perish).
+                                                The describer prompt includes the developer's original
+                                                query as context, so the description emphasizes details
+                                                relevant to the question while retaining the factual/
+                                                no-invention rules. Project context, web blocks and other
+                                                answer-model-only context are not sent to the describer.
                                                 A text model is never handed a raw image (no
                                                 hallucinated descriptions); describe failure surfaces
                                                 AI_VISION_NO_MODEL / AI_VISION_FAILED, never a blind
@@ -1071,6 +1076,9 @@
                                                 single source of truth for attached images (RTF
                                                 \pict\pngblip -> base64 at send), so delete/re-paste
                                                 is honoured and stale images can't accumulate. Inline
+                                                The AI toolbar tooltip is provider-neutral (`TIP_AI =
+                                                Ask AI`, localized per interface locale), while provider-
+                                                specific Ollama labels remain provider-specific.
                                                 images render in the answer pane too (Ai_InsertInlinePng
                                                 lifts ES_READONLY around EM_STREAMIN). Query-history
                                                 keeps each entry's image (s_aiInputHistoryImages),

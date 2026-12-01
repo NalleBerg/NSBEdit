@@ -2,6 +2,10 @@
 
 # Changelog
 
+## v2026.12.01.09 (Provider-neutral AI tooltip and query-aware image descriptions) - 01.12.2026 09:03
+- **AI controls are no longer presented as Ollama-only.** The AI toolbar tooltip is now “Ask AI” in English and is translated as a provider-neutral AI label in all 15 locale files, including Greek and Ukrainian native scripts (`ΤΝ` and `ШІ`). Provider-specific Ollama setup, cloud and model-management labels remain unchanged.
+- **Vision descriptions now use the developer’s question as context.** When a text-only answer model receives pasted images, the vision describer receives the original question along with the image. It preserves relevant visible details while the existing factual/no-invention rules prevent guessed labels or content. Project context and web search blocks remain answer-model context and are not added to the vision description prompt.
+
 ## v2026.11.04.15 (Fix: local image understanding now works on current Ollama — the vision describer uses qwen2.5vl, and the "Please wait" dialog no longer clips its emoji status text) - 04.11.2026 15:40
 - **Local image understanding works again on a current Ollama.** The local vision **describer** defaulted to `llama3.2-vision:11b`, whose `mllama` architecture **no longer loads on newer Ollama builds** — describing a pasted image failed with *Ollama returned HTTP status 500* (`unknown model architecture: 'mllama'`). NSBEdit now defaults to **`qwen2.5vl:7b`** (~6 GB): a modern vision model that loads cleanly **and** reads on-screen text far more reliably than `llava:7b` (which tended to invent labels). Still overridable via the `ai.vision_model` setting, and the first-time **Install a vision model?** prompt now offers `qwen2.5vl:7b` — updated in all 14 interface languages.
 - **Deterministic describe for stable, honest transcription.** The describe step runs the vision model at **temperature 0** (greedy decoding), so a local model can't "creatively" misread on-screen text — it transcribes what is actually there or says a part is not legible.

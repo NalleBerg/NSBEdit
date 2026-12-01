@@ -3,7 +3,7 @@
 
 # NSBEdit
 
-A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.11.04.15**
+A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.01.09**
 
 
 ## Download
@@ -11,6 +11,8 @@ A lightweight, standalone RTF notepad and programming editor for Windows. **v202
 Just grab **[NSBEdit.exe](NSBEdit.exe)** — no installer, no extra files, no dependencies. Drop it anywhere and run it.
 
 ## Features
+
+- **AI: provider-neutral tooltip and query-aware image descriptions** — the AI toolbar tooltip now says **“Ask AI”** in English and uses provider-neutral AI wording in every locale, with native `ΤΝ` and `ШІ` for Greek and Ukrainian. When a text-only model receives an attached image, the vision describer now considers the developer’s original question when describing visible details, producing a more useful description without guessing or inventing content.
 
 - **AI: clickable URLs in answers** — links the AI prints are auto-detected: hover shows the hand cursor and a hint tooltip (**«[Ctrl]+[Left mouse click] to open page in external browser»**, in your own language), **Ctrl+click opens the link in your default browser** (brought to the front, even if already running), and a plain click still lets you select and copy text inside the URL.
 
