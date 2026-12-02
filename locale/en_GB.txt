@@ -40,6 +40,12 @@ MENU_HELP       = &Help
 MENU_SHORTCUTS  = &Keyboard Shortcuts...\tF1
 MENU_REGEX_GUIDE = &Regex Guide
 MENU_ABOUT      = &About NSBEdit
+MENU_CHECK_UPDATE = &Check for new version
+UPDATE_TITLE = NSBEdit update
+UPDATE_AVAILABLE = A new NSBEdit version is available.\n\nCurrent version: %s\nNew version: %s\n\nOpen the download page?
+UPDATE_LATEST = You already have the latest version.\n\nCurrent version: %s
+UPDATE_DOWNLOAD = Download
+UPDATE_LATER = Later
 BTN_AI          = AI
 TIP_AI          = Ask AI
 AI_WAKING_OLLAMA = Asking Ollama, please wait!
@@ -115,6 +121,8 @@ AI_MENU_MODEL = Model
 AI_MENU_LOG = Log
 AI_MENU_HELP = Help
 AI_LOG_USER_PREFIX = You:
+AI_URL_READING = 🌐 Reading the web page…
+AI_URL_DONE = 🌐 Web page text added to the question
 AI_LOG_CLOUD_NEEDS_SIGNIN = Cloud mode is selected, but you are not signed in yet.
 # ── AI cloud ──────────────────────────────────────────────
 AI_LOG_CLOUD_MODEL_SELECTED = Cloud model selected:
@@ -157,6 +165,7 @@ REGEX_GUIDE_CLEAR = Clear search
 MENU_CONVERT        = Con&vert
 MENU_CONV_TO_PLAIN  = Strip formatting — save as plain text
 MENU_CONV_TO_RTF    = Add &formatting — make RTF
+MENU_CONV_TO_MARKDOWN = Convert to &Markdown
 MENU_CONV_TO_HTML5  = Export as &HTML 5...
 MSG_HTML5_ERR       = HTML conversion failed.
 MSG_HTML5_SAVE_ERR  = Could not write HTML file.
@@ -179,12 +188,20 @@ ENC_UNKNOWN     = Plain text
 
 # ── Convert messages ─────────────────────────────────────────────────────────
 MSG_CONV_LOSSY  = Stripping RTF formatting will discard all bold, italic, colours and other rich text effects.\n\nContinue and save as plain text?
+DLG_SAVE_IMAGES = Save embedded images
+DLG_CONV_IMAGES = Embedded images
+MSG_CONV_IMAGES = This document contains embedded images.\n\nSave them as PNG files in a folder, or permanently delete them before converting to plain text?
+BTN_SAVE_IMAGES = Save images
+BTN_DELETE_IMAGES = Delete images
+DLG_DELETE_IMAGES = Delete embedded images
+MSG_DELETE_IMAGES_IRREVERSIBLE = Deleting the images is irreversible.\n\nDo you want to permanently delete all embedded images?
+BTN_DELETE = Delete
 MSG_ENC_LOSSY   = Some characters may not be representable in the chosen encoding and will be replaced with "?" or similar.\n\nContinue?
 MSG_DEL_PLAIN_FILE = The document has been saved as an RTF file.\n\nDelete the original plain text file?
 
 # ── File-dialog filters (pairs separated by |, converted to \0 at runtime) ───
 FILTER_OPEN   = All supported files|*.rtf;*.txt;*.text;*.log;*.bat;*.cmd;*.sh;*.bash;*.zsh;*.ksh;*.csh;*.c;*.cpp;*.cxx;*.cc;*.h;*.hpp;*.hxx;*.inl;*.cs;*.css;*.scss;*.less;*.html;*.htm;*.xhtml;*.shtml;*.ini;*.cfg;*.conf;*.properties;*.editorconfig;*.java;*.js;*.mjs;*.cjs;*.json;*.jsonc;*.geojson;*.lua;*.makefile;*.mak;*.mk;*.md;*.markdown;*.pas;*.pp;*.dpr;*.lpr;*.pl;*.pm;*.pod;*.php;*.php3;*.php4;*.php5;*.phtml;*.ps1;*.psm1;*.psd1;*.py;*.pyw;*.pyi;*.rb;*.rbw;*.gemspec;*.rs;*.sql;*.ts;*.tsx;*.vbs;*.xml;*.xsl;*.xslt;*.xsd;*.svg;*.plist;*.resx;*.yaml;*.yml|RTF files (*.rtf)|*.rtf|Text files (*.txt;*.log)|*.txt;*.text;*.log|C / C++ (*.c;*.cpp;*.h;*.hpp)|*.c;*.cpp;*.cxx;*.cc;*.h;*.hpp;*.hxx;*.inl|C# (*.cs)|*.cs|CSS / SCSS / LESS (*.css)|*.css;*.scss;*.less|HTML (*.html;*.htm)|*.html;*.htm;*.xhtml;*.shtml|INI / Config (*.ini;*.cfg)|*.ini;*.cfg;*.conf;*.properties;*.editorconfig|Java (*.java)|*.java|JavaScript (*.js)|*.js;*.mjs;*.cjs|JSON (*.json)|*.json;*.jsonc;*.geojson|Lua (*.lua)|*.lua|Makefile|makefile;*.mak;*.mk|Markdown (*.md)|*.md;*.markdown|Pascal (*.pas)|*.pas;*.pp;*.dpr;*.lpr|Perl (*.pl;*.pm)|*.pl;*.pm;*.pod|PHP (*.php)|*.php;*.php3;*.php4;*.php5;*.phtml|PowerShell (*.ps1)|*.ps1;*.psm1;*.psd1|Python (*.py)|*.py;*.pyw;*.pyi|Ruby (*.rb)|*.rb;*.rbw;*.gemspec|Rust (*.rs)|*.rs|SQL (*.sql)|*.sql|TypeScript (*.ts)|*.ts;*.tsx|VBScript (*.vbs)|*.vbs|XML (*.xml)|*.xml;*.xsl;*.xslt;*.xsd;*.svg;*.plist;*.resx|YAML (*.yaml;*.yml)|*.yaml;*.yml|Shell / Bash (*.sh)|*.sh;*.bash;*.zsh;*.ksh;*.csh;*|Batch (*.bat;*.cmd)|*.bat;*.cmd|All files (*.*)|*.*
-FILTER_SAVEAS = RTF files (*.rtf)|*.rtf|Text files (*.txt)|*.txt|All files (*.*)|*.*
+FILTER_SAVEAS = RTF files (*.rtf)|*.rtf|Text files (*.txt)|*.txt|Markdown files (*.md)|*.md;*.markdown|All files (*.*)|*.*
 FILTER_IMAGE  = Image files|*.png;*.jpg;*.jpeg|PNG files (*.png)|*.png|JPEG files (*.jpg;*.jpeg)|*.jpg;*.jpeg
 
 # ── File-dialog titles ────────────────────────────────────────────────────────
@@ -284,6 +301,7 @@ TIP_CASE        = Toggle case  (UPPER / lower / Title)
 TIP_LINENUM     = Toggle line numbers
 TIP_PARSPACE    = Paragraph spacing...
 TIP_SAVE        = Save  (Ctrl+S)
+TIP_MARKDOWN_SOURCE = Show / edit Markdown source
 TIP_SAVE_FTP    = Save to FTP server
 TIP_PREVIEW     = Preview online.
 TIP_LANG_UI     = UI language
@@ -525,7 +543,7 @@ CREDITS_MINGW      = The MinGW-W64 project provides a complete runtime environme
 CREDITS_SQLITE     = SQLite is a small, fast, self-contained, public-domain SQL database engine by D. Richard Hipp. NSBEdit embeds the SQLite amalgamation and keeps nearly all of its persistent state in a single local database: application settings and preferences, FTP/SFTP connection profiles, the Recent Files list, project definitions (type, build and run commands), the built-in licence texts, saved AI conversations, and full session restore — every open tab with its caret and scroll position and any unsaved content.\n\n
 CREDITS_CURL       = libcurl is a free, open-source URL transfer library by Daniel Stenberg. libssh2 is an open-source SSH2 protocol library. NSBEdit uses both to implement FTP and SFTP file transfer for remote editing.\n\n
 CREDITS_RTF2HTML   = rtf2html is an open-source RTF to HTML converter library by Valentyn Lavrinenko. NSBEdit uses it to export Rich Text documents as HTML5. Licensed under the GNU Lesser General Public License v2.1 (LGPLv2.1).\n\n
-CREDITS_CMARK_GFM  = cmark-gfm is an extended CommonMark parser with GitHub Flavored Markdown support. NSBEdit is moving the AI view Markdown renderer to cmark-gfm so the reply view can stop inventing markdown rules in RichEdit. Licensed under the BSD 2-Clause License.\n\n
+CREDITS_CMARK_GFM  = cmark-gfm is an extended CommonMark parser with GitHub Flavored Markdown support. NSBEdit uses cmark-gfm for AI reply rendering and Markdown document support, including HTML→RTF WYSIWYG rendering. Licensed under the BSD 2-Clause License.\n\n
 CREDITS_OLLAMA     = Ollama is an open-source local AI runtime. NSBEdit uses it for optional local AI suggestions and agent mode.\n\n
 
 # ── Project (AI workspace) ────────────────────────────────────────────────────

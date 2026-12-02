@@ -41,8 +41,10 @@
 #include "ne_projects.h"
 #include "ne_proj_templates.h"
 #include "ne_licenses.h"
+#include "ne_markdown.h"
 #include "ne_ai_bootstrap.h"
 #include "ne_ai_client.h"
+#include "ne_update.h"
 #include "ollama_ai.h"
 #include "ne_ftp.h"
 #include "ne_session.h"
@@ -54,6 +56,7 @@
 #include "Scintilla.h"
 #include "ScintillaMessages.h"
 #include "Lexilla.h"
+#include "SciLexer.h"
 
 // ── Control and menu IDs ───────────────────────────────────────────────────────
 #define IDI_APPICON         1
@@ -108,6 +111,7 @@
 #define IDM_ENC_ISO8859_1   125
 #define IDM_CONV_TO_RTF     126
 #define IDM_CONV_TO_HTML5   127
+#define IDM_CONV_TO_MARKDOWN 147
 
 #define IDM_REGEX_GUIDE     141
 
@@ -180,6 +184,7 @@ enum class NeEncoding {
 #define IDM_PROJECT_REMOVE   143  // Project menu: "Remove current project"
 #define IDM_PROJECT_NONE     144  // Project menu: "(No project)"
 #define IDM_PROJECT_NEW      145  // Project menu: "New project..." (dev-gated: proj_new_dev)
+#define IDM_CHECK_UPDATE     146  // Help menu: "Check for new version"
 #define IDM_PROJECT_BASE    1200  // Project menu: project entries 1200..1299
 #define IDC_NE_CLEARFMT     227
 #define IDC_NE_PRINT_BTN    228
@@ -220,6 +225,7 @@ enum class NeEncoding {
 #define IDC_NE_PREVIEW          265   // toolbar Preview online button
 #define IDC_NE_COMMENT          266   // Comment / Uncomment  (Scintilla only)
 #define IDC_NE_AI               268   // Scintilla-side AI button (shown only when Ollama answers)
+#define IDC_NE_MARKDOWN_SOURCE 269   // Toggle Markdown rendered/source view
 
 // ── AI window commands ───────────────────────────────────────────────────────
 #define IDM_AI_MODEL_DEFAULT      1901
@@ -442,7 +448,7 @@ static void Ne_GdiplusShutdown()
 }
 
 // ── Toolbar mode — controls which button set is visible ──────────────────────
-enum class NeToolbarMode { Rich, Txt, Prog };
+enum class NeToolbarMode { Rich, Txt, Prog, Markdown };
 
 struct NeState {
     bool          updatingToolbar = false;
@@ -1095,6 +1101,72 @@ static std::string Ne_SciGetText(HWND hSci)
     return buf;
 }
 
+static void Ne_MdWrapSourceSelection(HWND hSci, const char* prefix, const char* suffix)
+{
+    if (!hSci) return;
+    LONG start = (LONG)SendMessageW(hSci, SCI_GETSELECTIONSTART, 0, 0);
+    LONG end = (LONG)SendMessageW(hSci, SCI_GETSELECTIONEND, 0, 0);
+    if (end < start) {
+        LONG tmp = start; start = end; end = tmp;
+    }
+    SendMessageW(hSci, SCI_BEGINUNDOACTION, 0, 0);
+    SendMessageW(hSci, SCI_SETSEL, (WPARAM)end, (LPARAM)end);
+    SendMessageW(hSci, SCI_REPLACESEL, 0, (LPARAM)suffix);
+    SendMessageW(hSci, SCI_SETSEL, (WPARAM)start, (LPARAM)start);
+    SendMessageW(hSci, SCI_REPLACESEL, 0, (LPARAM)prefix);
+    SendMessageW(hSci, SCI_ENDUNDOACTION, 0, 0);
+    SendMessageW(hSci, SCI_SETSEL,
+                 (WPARAM)(start + (LONG)strlen(prefix)),
+                 (LPARAM)(end + (LONG)strlen(prefix)));
+}
+
+static void Ne_MdPrefixSourceLines(HWND hSci, const char* prefix)
+{
+    if (!hSci) return;
+    LONG start = (LONG)SendMessageW(hSci, SCI_GETSELECTIONSTART, 0, 0);
+    LONG end = (LONG)SendMessageW(hSci, SCI_GETSELECTIONEND, 0, 0);
+    if (end < start) {
+        LONG tmp = start; start = end; end = tmp;
+    }
+    int lineStart = (int)SendMessageW(hSci, SCI_LINEFROMPOSITION, (WPARAM)start, 0);
+    int lineEnd = (int)SendMessageW(hSci, SCI_LINEFROMPOSITION, (WPARAM)end, 0);
+    SendMessageW(hSci, SCI_BEGINUNDOACTION, 0, 0);
+    for (int line = lineEnd; line >= lineStart; --line) {
+        LONG pos = (LONG)SendMessageW(hSci, SCI_POSITIONFROMLINE, (WPARAM)line, 0);
+        SendMessageW(hSci, SCI_INSERTTEXT, (WPARAM)pos, (LPARAM)prefix);
+    }
+    SendMessageW(hSci, SCI_ENDUNDOACTION, 0, 0);
+}
+
+static bool Ne_IsMarkdownPath(const std::wstring& path)
+{
+    if (path.empty()) return false;
+    size_t dot = path.rfind(L'.');
+    if (dot == std::wstring::npos) return false;
+    std::wstring ext = path.substr(dot + 1);
+    for (wchar_t& c : ext) c = (wchar_t)towlower(c);
+    return ext == L"md" || ext == L"markdown";
+}
+
+static std::wstring Ne_GetClipboardUnicodeText()
+{
+    if (!OpenClipboard(NULL)) return {};
+    HANDLE h = GetClipboardData(CF_UNICODETEXT);
+    if (!h) {
+        CloseClipboard();
+        return {};
+    }
+    const wchar_t* p = (const wchar_t*)GlobalLock(h);
+    if (!p) {
+        CloseClipboard();
+        return {};
+    }
+    std::wstring text(p);
+    GlobalUnlock(h);
+    CloseClipboard();
+    return text;
+}
+
 // ── Keyword autocomplete ──────────────────────────────────────────────────────
 // Space-separated keyword lists, indexed by s_langs[] order.
 // Empty string = no autocomplete for that language.
@@ -1195,6 +1267,54 @@ static void Ne_ApplyLang(HWND hSci, int langIdx)
         sc(SCI_STYLESETFORE, 10, hEnt);
         sc(SCI_STYLESETFORE, 12, hXml);
         sc(SCI_STYLESETFORE, 13, hXml);
+    }
+
+    if (strcmp(lexerName, "markdown") == 0) {
+        bool darkEd = g_darkMode || g_darkEditor;
+        COLORREF mdFg      = darkEd ? RGB(212,212,212) : RGB(25,25,25);
+        COLORREF mdHeading = darkEd ? RGB(86,156,214)  : RGB(0,70,140);
+        COLORREF mdStrong  = darkEd ? RGB(255,255,255) : RGB(0,0,0);
+        COLORREF mdEm      = darkEd ? RGB(206,145,120) : RGB(128,64,64);
+        COLORREF mdCode    = darkEd ? RGB(206,145,120) : RGB(163,21,21);
+        COLORREF mdQuote   = darkEd ? RGB(106,153,85)  : RGB(0,128,0);
+        COLORREF mdLink    = darkEd ? RGB(86,156,214)  : RGB(0,90,180);
+        COLORREF mdList    = darkEd ? RGB(181,206,168) : RGB(9,136,90);
+        COLORREF mdStrike  = darkEd ? RGB(160,160,160) : RGB(120,120,120);
+
+        sc(SCI_STYLESETFORE, SCE_MARKDOWN_DEFAULT, mdFg);
+        sc(SCI_STYLESETFORE, SCE_MARKDOWN_LINE_BEGIN, mdFg);
+        sc(SCI_STYLESETFORE, SCE_MARKDOWN_STRONG1, mdStrong);
+        sc(SCI_STYLESETBOLD, SCE_MARKDOWN_STRONG1, TRUE);
+        sc(SCI_STYLESETFORE, SCE_MARKDOWN_STRONG2, mdStrong);
+        sc(SCI_STYLESETBOLD, SCE_MARKDOWN_STRONG2, TRUE);
+        sc(SCI_STYLESETFORE, SCE_MARKDOWN_EM1, mdEm);
+        sc(SCI_STYLESETITALIC, SCE_MARKDOWN_EM1, TRUE);
+        sc(SCI_STYLESETFORE, SCE_MARKDOWN_EM2, mdEm);
+        sc(SCI_STYLESETITALIC, SCE_MARKDOWN_EM2, TRUE);
+        sc(SCI_STYLESETFORE, SCE_MARKDOWN_HEADER1, mdHeading);
+        sc(SCI_STYLESETBOLD, SCE_MARKDOWN_HEADER1, TRUE);
+        sc(SCI_STYLESETFORE, SCE_MARKDOWN_HEADER2, mdHeading);
+        sc(SCI_STYLESETBOLD, SCE_MARKDOWN_HEADER2, TRUE);
+        sc(SCI_STYLESETFORE, SCE_MARKDOWN_HEADER3, mdHeading);
+        sc(SCI_STYLESETBOLD, SCE_MARKDOWN_HEADER3, TRUE);
+        sc(SCI_STYLESETFORE, SCE_MARKDOWN_HEADER4, mdHeading);
+        sc(SCI_STYLESETBOLD, SCE_MARKDOWN_HEADER4, TRUE);
+        sc(SCI_STYLESETFORE, SCE_MARKDOWN_HEADER5, mdHeading);
+        sc(SCI_STYLESETBOLD, SCE_MARKDOWN_HEADER5, TRUE);
+        sc(SCI_STYLESETFORE, SCE_MARKDOWN_HEADER6, mdHeading);
+        sc(SCI_STYLESETBOLD, SCE_MARKDOWN_HEADER6, TRUE);
+        sc(SCI_STYLESETFORE, SCE_MARKDOWN_PRECHAR, mdList);
+        sc(SCI_STYLESETFORE, SCE_MARKDOWN_ULIST_ITEM, mdList);
+        sc(SCI_STYLESETFORE, SCE_MARKDOWN_OLIST_ITEM, mdList);
+        sc(SCI_STYLESETFORE, SCE_MARKDOWN_BLOCKQUOTE, mdQuote);
+        sc(SCI_STYLESETITALIC, SCE_MARKDOWN_BLOCKQUOTE, TRUE);
+        sc(SCI_STYLESETFORE, SCE_MARKDOWN_STRIKEOUT, mdStrike);
+        sc(SCI_STYLESETFORE, SCE_MARKDOWN_HRULE, mdHeading);
+        sc(SCI_STYLESETFORE, SCE_MARKDOWN_LINK, mdLink);
+        sc(SCI_STYLESETFORE, SCE_MARKDOWN_CODE, mdCode);
+        sc(SCI_STYLESETFORE, SCE_MARKDOWN_CODE2, mdCode);
+        sc(SCI_STYLESETFORE, SCE_MARKDOWN_CODEBK, mdCode);
+        sc(SCI_COLOURISE, 0, -1);
     }
 
     if (strcmp(lexerName, "bash") == 0) {
@@ -1730,31 +1850,9 @@ static void Ne_LoadLocale()
     }
 }
 
-static const wchar_t* Ne_CmarkGfmCredit()
-{
-    switch (g_localeId) {
-        case 1:  return L"cmark-gfm er en utvidet CommonMark-tolk med støtte for GitHub Flavored Markdown. NSBEdit flytter Markdown-gjengivelsen i AI-visningen til cmark-gfm, slik at svarvisningen kan holde opp med å finne opp markdown-regler i RichEdit. Lisensiert under BSD-lisensen med 2 klausuler.\r\n\r\n";
-        case 2:  return L"cmark-gfm er en utvidet CommonMark-tolk med støtte for GitHub Flavored Markdown. NSBEdit flytter Markdown-gjengivelsen i AI-visningen til cmark-gfm, slik at svarvisningen kan slutte å finne opp markdown-regler i RichEdit. Lisensiert under BSD-lisensen med 2 klausuler.\r\n\r\n";
-        case 3:  return L"cmark-gfm är en utökad CommonMark-tolk med stöd för GitHub Flavored Markdown. NSBEdit flyttar Markdown-renderingen i AI-vyn till cmark-gfm så att svarsytan kan sluta hitta på markdown-regler i RichEdit. Licensierat under BSD-licensen med 2 klausuler.\r\n\r\n";
-        case 4:  return L"cmark-gfm er en udvidet CommonMark-fortolker med understøttelse af GitHub Flavored Markdown. NSBEdit flytter Markdown-gengivelsen i AI-visningen til cmark-gfm, så svarvisningen kan holde op med at opfinde markdown-regler i RichEdit. Licenseret under BSD 2-Clause-licensen.\r\n\r\n";
-        case 5:  return L"cmark-gfm on laajennettu CommonMark-tulkitsin, jossa on GitHub Flavored Markdown -tuki. NSBEdit siirtää AI-näkymän Markdown-renderöinnin cmark-gfm:ään, jotta vastausnäkymän ei tarvitse enää keksiä markdown-sääntöjä RichEditissä. Lisensoitu BSD 2-Clause -lisenssillä.\r\n\r\n";
-        case 6:  return L"cmark-gfm ist ein erweiterter CommonMark-Parser mit Unterstützung für GitHub Flavored Markdown. NSBEdit verlagert das Markdown-Rendering der AI-Ansicht auf cmark-gfm, damit die Antwortansicht in RichEdit keine Markdown-Regeln mehr erfinden muss. Lizenziert unter der BSD-2-Klausel-Lizenz.\r\n\r\n";
-        case 7:  return L"cmark-gfm est un analyseur CommonMark étendu avec prise en charge de GitHub Flavored Markdown. NSBEdit déplace le rendu Markdown de la vue IA vers cmark-gfm afin que la vue des réponses n'ait plus à inventer des règles markdown dans RichEdit. Sous licence BSD à 2 clauses.\r\n\r\n";
-        case 8:  return L"cmark-gfm es un analizador CommonMark ampliado con compatibilidad con GitHub Flavored Markdown. NSBEdit está trasladando el renderizador de Markdown de la vista de IA a cmark-gfm para que la vista de respuestas deje de inventar reglas de markdown en RichEdit. Con licencia BSD de 2 cláusulas.\r\n\r\n";
-        case 9:  return L"cmark-gfm არის გაფართოებული CommonMark-ის ანალიზატორი GitHub Flavored Markdown-ის მხარდაჭერით. NSBEdit AI-ის ხედის Markdown-რენდერირებას cmark-gfm-ზე გადააქვს, რათა პასუხების ხედმა RichEdit-ში markdown-ის წესების გამოგონება აღარ მოახდინოს. BSD 2-Clause ლიცენზიის ქვეშაა.\r\n\r\n";
-        case 10: return L"Το cmark-gfm είναι ένας επεκταμένος αναλυτής CommonMark με υποστήριξη GitHub Flavored Markdown. Το NSBEdit μεταφέρει την απόδοση Markdown της προβολής AI στο cmark-gfm, ώστε η προβολή απαντήσεων να μην χρειάζεται να εφευρίσκει κανόνες markdown στο RichEdit. Με άδεια BSD 2-Clause.\r\n\r\n";
-        case 11: return L"cmark-gfm é um analisador CommonMark estendido com suporte para GitHub Flavored Markdown. O NSBEdit está a transferir o renderizador Markdown da vista de IA para cmark-gfm, para que a vista de respostas deixe de inventar regras de markdown no RichEdit. Licenciado sob a licença BSD de 2 cláusulas.\r\n\r\n";
-        case 12: return L"cmark-gfm is een uitgebreide CommonMark-parser met ondersteuning voor GitHub Flavored Markdown. NSBEdit verplaatst de Markdown-renderer van de AI-weergave naar cmark-gfm, zodat de antwoordweergave geen markdown-regels meer hoeft te verzinnen in RichEdit. Gelicentieerd onder de BSD-licentie met 2 clausules.\r\n\r\n";
-        case 13: return L"cmark-gfm is een uitgebreide CommonMark-parser met ondersteuning voor GitHub Flavored Markdown. NSBEdit verplaatst de Markdown-renderer van de AI-weergave naar cmark-gfm, zodat de antwoordweergave geen markdown-regels meer hoeft te verzinnen in RichEdit. Gelicentieerd onder de BSD-licentie met 2 clausules.\r\n\r\n";
-        case 14: return L"cmark-gfm er en utvidet CommonMark-tolk med støtte for GitHub Flavored Markdown. NSBEdit flytter Markdown-gjengivelsen i AI-visningen til cmark-gfm, slik at svarvisningen kan holde opp med å finne opp markdown-regler i RichEdit. Lisensiert under BSD-lisensen med 2 klausuler.\r\n\r\n";
-        default: return L"cmark-gfm is an extended CommonMark parser with GitHub Flavored Markdown support. NSBEdit is moving the AI view Markdown renderer to cmark-gfm so the reply view can stop inventing markdown rules in RichEdit. Licensed under the BSD 2-Clause License.\r\n\r\n";
-    }
-}
-
 // Returns the localized string for key, or key itself as fallback.
 static const wchar_t* Ls(const wchar_t* key)
 {
-    if (wcscmp(key, L"CREDITS_CMARK_GFM") == 0) return Ne_CmarkGfmCredit();
     auto it = g_str.find(key);
     if (it != g_str.end()) return it->second.c_str();
     return key;
@@ -1827,6 +1925,114 @@ static size_t Ne_RtfGroupEnd(const std::string& rtf, size_t open)
 // Remove image/object groups from an RTF string so a plain-text conversion skips
 // pictures entirely (an inline \pict otherwise leaves a stray blank/placeholder
 // char). Table groups are left untouched — RichEdit exports their cells as TABs.
+struct NeEmbeddedImage {
+    enum class Format { PNG, JPEG } fmt;
+    std::vector<unsigned char> bytes;
+};
+
+static bool Ne_PickFolder(HWND owner, const wchar_t* title, std::wstring& outPath);
+
+static std::vector<NeEmbeddedImage> Ne_ExtractRtfImages(const std::string& rtf)
+{
+    std::vector<NeEmbeddedImage> images;
+    auto hexVal = [](char c) -> int {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
+    };
+    size_t pos = 0;
+    while ((pos = rtf.find("\\pict", pos)) != std::string::npos) {
+        size_t blip = rtf.find("\\pngblip", pos);
+        NeEmbeddedImage::Format fmt = NeEmbeddedImage::Format::PNG;
+        size_t markerLen = 8;
+        if (blip == std::string::npos) {
+            blip = rtf.find("\\jpegblip", pos);
+            fmt = NeEmbeddedImage::Format::JPEG;
+            markerLen = 9;
+        }
+        if (blip != std::string::npos) {
+            size_t nextPict = rtf.find("\\pict", pos + 5);
+            if (nextPict != std::string::npos && blip > nextPict) {
+                pos += 5;
+                continue;
+            }
+            std::string hex;
+            size_t i = blip + markerLen;
+            int depth = 1;
+            for (; i < rtf.size(); ++i) {
+                char c = rtf[i];
+                if (c == '\\') {
+                    ++i;
+                    while (i < rtf.size() && isalpha((unsigned char)rtf[i])) ++i;
+                    while (i < rtf.size() && isdigit((unsigned char)rtf[i])) ++i;
+                    --i;
+                    continue;
+                }
+                if (c == '{') { ++depth; continue; }
+                if (c == '}') { if (--depth == 0) break; continue; }
+                if (isxdigit((unsigned char)c)) hex += c;
+            }
+            std::vector<unsigned char> bytes;
+            bytes.reserve(hex.size() / 2);
+            for (size_t k = 0; k + 1 < hex.size(); k += 2) {
+                int hi = hexVal(hex[k]), lo = hexVal(hex[k + 1]);
+                if (hi >= 0 && lo >= 0)
+                    bytes.push_back((unsigned char)((hi << 4) | lo));
+            }
+            if (!bytes.empty())
+                images.push_back({ fmt, std::move(bytes) });
+        }
+        pos = blip == std::string::npos ? pos + 5 : blip + 1;
+    }
+    return images;
+}
+
+static bool Ne_SaveImagesAsPng(HWND owner, const std::vector<NeEmbeddedImage>& images)
+{
+    std::wstring folder;
+    if (!Ne_PickFolder(owner, Ls(L"DLG_SAVE_IMAGES"), folder)) return false;
+
+    CLSID pngClsid;
+    UINT num = 0, size = 0;
+    if (Gdiplus::GetImageEncodersSize(&num, &size) != Gdiplus::Ok) return false;
+    std::vector<unsigned char> codecBuf(size);
+    Gdiplus::ImageCodecInfo* codecs = (Gdiplus::ImageCodecInfo*)codecBuf.data();
+    if (Gdiplus::GetImageEncoders(num, size, codecs) != Gdiplus::Ok) return false;
+    bool found = false;
+    for (UINT i = 0; i < num; ++i) {
+        if (wcscmp(codecs[i].MimeType, L"image/png") == 0) {
+            pngClsid = codecs[i].Clsid;
+            found = true;
+            break;
+        }
+    }
+    if (!found) return false;
+
+    bool allSaved = true;
+    for (size_t i = 0; i < images.size(); ++i) {
+        HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, (SIZE_T)images[i].bytes.size());
+        if (!hMem) { allSaved = false; continue; }
+        void* mem = GlobalLock(hMem);
+        if (!mem) { GlobalFree(hMem); allSaved = false; continue; }
+        memcpy(mem, images[i].bytes.data(), images[i].bytes.size());
+        GlobalUnlock(hMem);
+        IStream* stream = NULL;
+        if (CreateStreamOnHGlobal(hMem, TRUE, &stream) != S_OK || !stream) {
+            allSaved = false;
+            continue;
+        }
+        Gdiplus::Image image(stream);
+        stream->Release();
+        if (image.GetLastStatus() != Gdiplus::Ok) { allSaved = false; continue; }
+        wchar_t fileName[MAX_PATH];
+        swprintf_s(fileName, L"%s\\NSBEdit_image_%02llu.png", folder.c_str(),
+                   (unsigned long long)(i + 1));
+        if (image.Save(fileName, &pngClsid, NULL) != Gdiplus::Ok) allSaved = false;
+    }
+    return allSaved;
+}
+
 static void Ne_RtfStripImages(std::string& rtf)
 {
     static const char* kMarkers[] = {
@@ -2046,6 +2252,11 @@ static bool  s_appIsActive      = true;                // false while another ap
 static DWORD s_deactivatedAt    = 0;                   // GetTickCount() when app last went to background (debounce)
 
 static bool Ne_DocIsRtf(NeTabDoc* doc);                // defined later; used by the paste guard below
+static bool Ne_IsMarkdownPath(const std::wstring& path);
+static std::wstring Ne_GetClipboardUnicodeText();
+static void Ne_CaptureMarkdownSource(NeTabDoc* doc);
+static void Ne_UpdateTitle(HWND hwnd);
+static void Ne_UpdateStatusText(HWND hwnd);
 
 // ── Soft-wrap indicator: draw dark-green ↲ at the end of each visually-wrapped line ──
 static LRESULT CALLBACK Ne_RichWrapSubclassProc(
@@ -2074,6 +2285,31 @@ static LRESULT CALLBACK Ne_RichWrapSubclassProc(
     // \rtf1 control words.
     if (msg == WM_PASTE) {
         NeTabDoc* doc = NeTabs_GetDocByEdit(GetParent(hwnd), hwnd);
+        if (doc && doc->path.empty() && !doc->isMarkdown &&
+            IsClipboardFormatAvailable(CF_UNICODETEXT)) {
+            std::wstring pasted = Ne_GetClipboardUnicodeText();
+            if (!pasted.empty()) {
+                doc->markdownSource = pasted;
+                doc->isMarkdown = true;
+                doc->markdownSourceView = false;
+                doc->encoding = (int)NeEncoding::UTF8;
+                doc->modified = true;
+                std::string rtf = NeMarkdown_MdToRtf(pasted);
+                doc->suppressChange = true;
+                Ne_StreamIn(hwnd, rtf, true);
+                doc->suppressChange = false;
+                SendMessageW(hwnd, EM_SETBKGNDCOLOR, 0, RGB(255, 255, 255));
+                SendMessageW(hwnd, EM_SETTARGETDEVICE, 0, 0);
+                SendMessageW(hwnd, EM_SETEVENTMASK, 0,
+                             ENM_CHANGE | ENM_SELCHANGE | ENM_LINK | ENM_SCROLL);
+                NeTabs_UpdateTabTitle(GetParent(hwnd), NeTabs_GetActiveIndex(GetParent(hwnd)));
+                Ne_UpdateTitle(GetParent(hwnd));
+                Ne_UpdateStatusText(GetParent(hwnd));
+                Ne_UpdateToolbarMode(GetParent(hwnd));
+                SetFocus(hwnd);
+                return 0;
+            }
+        }
         if (doc && !Ne_DocIsRtf(doc) && IsClipboardFormatAvailable(CF_UNICODETEXT)) {
             CHARRANGE before = {}; SendMessageW(hwnd, EM_EXGETSEL, 0, (LPARAM)&before);
             SendMessageW(hwnd, EM_PASTESPECIAL, CF_UNICODETEXT, 0);
@@ -3042,6 +3278,12 @@ static bool Ne_TabIsEmpty(NeTabDoc* doc);       // forward (defined near Ne_Prom
 bool Ne_ShowInputDialog(HWND parent, const wchar_t* title, const wchar_t* prompt, std::wstring& out,
                         const std::wstring& initialValue = L"", bool password = false); // forward
 static bool Ne_LoadPathIntoEditor(HWND hwnd, const std::wstring& path);
+static void Ne_CaptureMarkdownSource(NeTabDoc* doc);
+static void Ne_ShowMarkdownSource(HWND hwnd, NeTabDoc* doc);
+static void Ne_ShowMarkdownWysiwyg(HWND hwnd, NeTabDoc* doc);
+static bool Ne_IsMarkdownPath(const std::wstring& path);
+static void Ne_ShowMarkdownSource(HWND hwnd, NeTabDoc* doc);
+static void Ne_ShowMarkdownWysiwyg(HWND hwnd, NeTabDoc* doc);
 
 static bool Ne_GetFileStamp(const std::wstring& path, FILETIME* outWrite, ULONGLONG* outSize)
 {
@@ -8975,6 +9217,76 @@ static bool Ne_LoadPathIntoEditor(HWND hwnd, const std::wstring& path)
     if (isRtf && Ne_LangFromExt(path) > 0)
         isRtf = false;
 
+    size_t mdDot = path.rfind(L'.');
+    std::wstring mdExt = mdDot == std::wstring::npos ? L"" : path.substr(mdDot + 1);
+    for (wchar_t& c : mdExt) c = (wchar_t)towlower(c);
+    if (mdExt == L"md" || mdExt == L"markdown") {
+        if (doc->hSci) {
+            Ne_DetachSciScrollbars(doc->hSci);
+            DestroyWindow(doc->hSci);
+            doc->hSci = NULL;
+        }
+        Ne_AttachScrollbars(hEdit);
+        ShowWindow(hEdit, SW_SHOW);
+
+        std::wstring markdown;
+        if (bytes.size() >= 2 && (unsigned char)bytes[0] == 0xFF && (unsigned char)bytes[1] == 0xFE) {
+            const wchar_t* wp = reinterpret_cast<const wchar_t*>(bytes.data() + 2);
+            markdown.assign(wp, (bytes.size() - 2) / sizeof(wchar_t));
+        } else {
+            size_t off = (bytes.size() >= 3 && (unsigned char)bytes[0] == 0xEF &&
+                          (unsigned char)bytes[1] == 0xBB && (unsigned char)bytes[2] == 0xBF) ? 3 : 0;
+            int wlen = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                           bytes.data() + off,
+                                           (int)(bytes.size() - off), NULL, 0);
+            if (wlen > 0) {
+                markdown.resize(wlen);
+                MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                    bytes.data() + off, (int)(bytes.size() - off),
+                                    markdown.data(), wlen);
+            } else {
+                wlen = MultiByteToWideChar(CP_ACP, 0, bytes.data(),
+                                           (int)bytes.size(), NULL, 0);
+                if (wlen > 0) {
+                    markdown.resize(wlen);
+                    MultiByteToWideChar(CP_ACP, 0, bytes.data(),
+                                        (int)bytes.size(), markdown.data(), wlen);
+                }
+            }
+        }
+
+        doc->isMarkdown = true;
+        doc->markdownSource = markdown;
+        doc->markdownSourceView = false;
+        doc->encoding = (int)NeEncoding::UTF8;
+        doc->langId = 13;
+        doc->langUserSet = false;
+
+        std::string rtfBytes = NeMarkdown_MdToRtf(markdown);
+        doc->suppressChange = true;
+        Ne_StreamIn(hEdit, rtfBytes, true);
+        doc->suppressChange = false;
+
+        SendMessageW(hEdit, EM_SETBKGNDCOLOR, 0, RGB(255, 255, 255));
+        SendMessageW(hEdit, EM_SETTARGETDEVICE, 0, 0);
+        s_wordWrapOn = true;
+        doc->wordWrap = true;
+        SendMessageW(hEdit, EM_SETEVENTMASK, 0,
+                     ENM_CHANGE | ENM_SELCHANGE | ENM_LINK | ENM_SCROLL);
+
+        doc->path = path;
+        doc->modified = false;
+        Ne_RememberDiskStamp(doc);
+        NeTabs_UpdateTabTitle(hwnd, NeTabs_GetActiveIndex(hwnd));
+        Ne_UpdateTitle(hwnd);
+        Ne_UpdateStatusText(hwnd);
+        Ne_SyncScrollbarVisibility(hwnd);
+        Ne_UpdateToolbarMode(hwnd);
+        Ne_UpdateLangMenuCheck(doc->langId);
+        SetFocus(hEdit);
+        return true;
+    }
+
     if (!isRtf) {
         // ── Non-RTF file: use Scintilla ─────────────────────────────────────
         // Convert bytes to UTF-8 for Scintilla.
@@ -9230,6 +9542,50 @@ static bool Ne_SaveToPath(HWND hwnd, const std::wstring& path)
         }
     }
 
+    // ── Markdown tab: save the exact editable Markdown source ───────────────
+    if (doc->isMarkdown) {
+        if (doc->markdownSourceView && doc->hSci) {
+            std::string utf8 = Ne_SciGetText(doc->hSci);
+            int wlen = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                           utf8.c_str(), (int)utf8.size(), NULL, 0);
+            doc->markdownSource.resize(wlen);
+            if (wlen > 0) {
+                MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                    utf8.c_str(), (int)utf8.size(),
+                                    doc->markdownSource.data(), wlen);
+            }
+        } else if (doc->hEdit) {
+            doc->markdownSource = NeMarkdown_RichEditToMd(doc->hEdit);
+        }
+
+        int u8len = WideCharToMultiByte(CP_UTF8, 0,
+                                        doc->markdownSource.c_str(),
+                                        (int)doc->markdownSource.size(),
+                                        NULL, 0, NULL, NULL);
+        std::string utf8(u8len, '\0');
+        if (u8len > 0) {
+            WideCharToMultiByte(CP_UTF8, 0, doc->markdownSource.c_str(),
+                                (int)doc->markdownSource.size(),
+                                utf8.data(), u8len, NULL, NULL);
+        }
+        FILE* f = nullptr;
+        if (_wfopen_s(&f, path.c_str(), L"wb") != 0 || !f) {
+            MessageBoxW(hwnd, Ls(L"MSG_SAVE_ERR"), Ls(L"APP_NAME"), MB_OK | MB_ICONERROR);
+            return false;
+        }
+        fwrite(utf8.data(), 1, utf8.size(), f);
+        fclose(f);
+        doc->path = path;
+        doc->modified = false;
+        doc->encoding = (int)NeEncoding::UTF8;
+        if (doc->hSci) SendMessageW(doc->hSci, SCI_SETSAVEPOINT, 0, 0);
+        Ne_RememberDiskStamp(doc);
+        NeTabs_UpdateTabTitle(hwnd, NeTabs_GetActiveIndex(hwnd));
+        Ne_UpdateTitle(hwnd);
+        Ne_UpdateStatusText(hwnd);
+        return true;
+    }
+
     // ── Scintilla tab: save UTF-8 directly ───────────────────────────────────
     if (doc->hSci) {
         std::string utf8 = Ne_SciGetText(doc->hSci);
@@ -9374,10 +9730,12 @@ static bool Ne_SaveAs(HWND hwnd)
     // A new, non-converted document is plain text: default it to .txt and
     // preselect the Text filter. Only a document that is actually RTF (converted
     // via Convert → Add formatting, or an opened .rtf) defaults to .rtf.
-    // FILTER_SAVEAS order is 1=RTF, 2=Text, 3=All.
+    // Markdown is identified separately before RTF/plain text.
+    // FILTER_SAVEAS order is 1=RTF, 2=Text, 3=Markdown, 4=All.
     bool docIsRtf = Ne_DocIsRtf(doc);
-    ofn.lpstrDefExt  = docIsRtf ? L"rtf" : L"txt";
-    ofn.nFilterIndex = docIsRtf ? 1 : 2;
+    bool docIsMarkdown = doc && doc->isMarkdown;
+    ofn.lpstrDefExt  = docIsMarkdown ? L"md" : (docIsRtf ? L"rtf" : L"txt");
+    ofn.nFilterIndex = docIsMarkdown ? 3 : (docIsRtf ? 1 : 2);
     ofn.Flags       = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
     ofn.lpstrTitle  = Ls(L"DLG_SAVEAS");
     if (!GetSaveFileNameW(&ofn)) return false;
@@ -9680,7 +10038,24 @@ static void Ne_SessionSave(HWND hwnd)
         // was lost and could be saved back over the real file.  Keeping a copy
         // of every tab's content in the DB means the last-known text is always
         // recoverable on restore, even for clean, saved files.
-        if (doc->hSci) {
+        if (doc->isMarkdown) {
+            std::wstring markdown = doc->markdownSource;
+            if (doc->markdownSourceView && doc->hSci)
+                Ne_CaptureMarkdownSource(doc);
+            else if (doc->hEdit) {
+                doc->markdownSource = NeMarkdown_RichEditToMd(doc->hEdit);
+            }
+            markdown = doc->markdownSource;
+            int u8len = WideCharToMultiByte(CP_UTF8, 0, markdown.c_str(),
+                                            (int)markdown.size(), NULL, 0, NULL, NULL);
+            std::string utf8(u8len, '\0');
+            if (u8len > 0)
+                WideCharToMultiByte(CP_UTF8, 0, markdown.c_str(),
+                                    (int)markdown.size(), utf8.data(),
+                                    u8len, NULL, NULL);
+            t.content.assign(utf8.begin(), utf8.end());
+            t.contentIsRtf = false;
+        } else if (doc->hSci) {
             std::string utf8 = Ne_SciGetText(doc->hSci);
             if (!utf8.empty()) {
                 t.content.assign(utf8.begin(), utf8.end());
@@ -9725,7 +10100,39 @@ static void Ne_SessionRestore(HWND hwnd)
         NeTabDoc* doc = NeTabs_GetActiveDoc(hwnd);
         if (!doc) return;
 
-        if (t.contentIsRtf) {
+        bool isMarkdownSession = Ne_IsMarkdownPath(t.localPath);
+        if (isMarkdownSession && !t.content.empty()) {
+            std::wstring markdown;
+            int wlen = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                           (const char*)t.content.data(),
+                                           (int)t.content.size(), NULL, 0);
+            if (wlen > 0) {
+                markdown.resize(wlen);
+                MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                    (const char*)t.content.data(),
+                                    (int)t.content.size(), markdown.data(), wlen);
+            }
+            doc->isMarkdown = true;
+            doc->markdownSource = markdown;
+            doc->markdownSourceView = false;
+            doc->encoding = (int)NeEncoding::UTF8;
+            if (doc->hSci) {
+                Ne_DetachSciScrollbars(doc->hSci);
+                DestroyWindow(doc->hSci);
+                doc->hSci = NULL;
+            }
+            Ne_AttachScrollbars(doc->hEdit);
+            ShowWindow(doc->hEdit, SW_SHOW);
+            std::string rtf = NeMarkdown_MdToRtf(markdown);
+            doc->suppressChange = true;
+            Ne_StreamIn(doc->hEdit, rtf, true);
+            doc->suppressChange = false;
+            SendMessageW(doc->hEdit, EM_SETBKGNDCOLOR, 0, RGB(255,255,255));
+            SendMessageW(doc->hEdit, EM_SETEVENTMASK, 0,
+                         ENM_CHANGE | ENM_SELCHANGE | ENM_LINK | ENM_SCROLL);
+            doc->path = t.localPath;
+            doc->modified = true;
+        } else if (t.contentIsRtf) {
             // RTF → RichEdit
             if (!doc->hEdit) return;
             Ne_AttachScrollbars(doc->hEdit);
@@ -10429,6 +10836,7 @@ static int Ne_LayoutToolbar(HWND hwnd, int cW, int topY)
         { IDC_NE_COMMENT,     wXs,   sG },
         { IDC_NE_SAVE,        wCol,  bG },
         { IDC_NE_SAVE_FTP,    wCol,  sG },
+        { IDC_NE_MARKDOWN_SOURCE, S(48), sG },
         { IDC_NE_PREVIEW,     wCol,  sG },
         // AI button is positioned separately so it stays at the end of the bar.
     };
@@ -10525,6 +10933,7 @@ static void Ne_ShowToolbarButtons(HWND hwnd, NeToolbarMode mode)
         IDC_NE_FIND, IDC_NE_LINK, IDC_NE_TABLE, IDC_NE_TABLE_DROP, IDC_NE_HLINE,
         IDC_NE_CLEARFMT, IDC_NE_PRINT_BTN, IDC_NE_ZOOM, IDC_NE_WORDWRAP, IDC_NE_CASE,
         IDC_NE_SAVE, IDC_NE_SAVE_FTP, IDC_NE_PREVIEW, IDC_NE_COMMENT, IDC_NE_AI,
+        IDC_NE_MARKDOWN_SOURCE,
     };
     // Rich: all except COMMENT.
     static const int richHide[]  = { IDC_NE_COMMENT, 0 };
@@ -10539,6 +10948,16 @@ static void Ne_ShowToolbarButtons(HWND hwnd, NeToolbarMode mode)
                                      IDC_NE_CASE, IDC_NE_PRINT_BTN,
                                      IDC_NE_SAVE, IDC_NE_SAVE_FTP, IDC_NE_PREVIEW,
                                      IDC_NE_AI, 0 };
+    static const int markdownShow[] = {
+        IDC_NE_BOLD, IDC_NE_ITALIC, IDC_NE_UNDERLINE, IDC_NE_STRIKE,
+        IDC_NE_SUBSCRIPT, IDC_NE_SUPERSCRIPT,
+        IDC_NE_PRESET,
+        IDC_NE_BULLET, IDC_NE_NUMBERED, IDC_NE_COLOR, IDC_NE_HIGHLIGHT,
+        IDC_NE_LINK, IDC_NE_IMAGE, IDC_NE_HLINE, IDC_NE_TABLE, IDC_NE_TABLE_DROP,
+        IDC_NE_MARKDOWN_SOURCE, IDC_NE_FIND, IDC_NE_PRINT_BTN,
+        IDC_NE_ZOOM, IDC_NE_WORDWRAP, IDC_NE_SAVE, IDC_NE_SAVE_FTP,
+        IDC_NE_PREVIEW, IDC_NE_AI, 0
+    };
 
     auto inList = [](const int* list, int id) {
         for (; *list; ++list) if (*list == id) return true;
@@ -10550,7 +10969,8 @@ static void Ne_ShowToolbarButtons(HWND hwnd, NeToolbarMode mode)
         HWND h = GetDlgItem(hwnd, allIds[i]);
         if (!h) continue;
         bool vis;
-        if      (mode == NeToolbarMode::Rich) vis = !inList(richHide, allIds[i]);
+        if      (mode == NeToolbarMode::Markdown) vis = inList(markdownShow, allIds[i]);
+        else if (mode == NeToolbarMode::Rich) vis = !inList(richHide, allIds[i]);
         else if (mode == NeToolbarMode::Txt)  vis = inList(txtShow,   allIds[i]);
         else                                  vis = inList(progShow,  allIds[i]);
         if (allIds[i] == IDC_NE_AI)
@@ -10567,7 +10987,9 @@ static void Ne_UpdateToolbarMode(HWND hwnd)
 
     NeTabDoc* doc = NeTabs_GetActiveDoc(hwnd);
     NeToolbarMode mode;
-    if (!doc || doc->encoding == (int)NeEncoding::RichText || Ne_DocIsRtf(doc))
+    if (doc && doc->isMarkdown)
+        mode = NeToolbarMode::Markdown;
+    else if (!doc || doc->encoding == (int)NeEncoding::RichText || Ne_DocIsRtf(doc))
         mode = NeToolbarMode::Rich;
     else if (doc->hSci)
         mode = NeToolbarMode::Prog;
@@ -10957,6 +11379,7 @@ static void Ne_BuildMainMenu(HWND hwnd)
     HMENU hConv = CreatePopupMenu();
     Ne_AppendMenuOD(hConv, MF_STRING,    IDM_CONV_TO_PLAIN, Ls(L"MENU_CONV_TO_PLAIN"));
     Ne_AppendMenuOD(hConv, MF_STRING,    IDM_CONV_TO_RTF,   Ls(L"MENU_CONV_TO_RTF"));
+    Ne_AppendMenuOD(hConv, MF_STRING,    IDM_CONV_TO_MARKDOWN, Ls(L"MENU_CONV_TO_MARKDOWN"));
     Ne_AppendMenuOD(hConv, MF_STRING,    IDM_CONV_TO_HTML5, Ls(L"MENU_CONV_TO_HTML5"));
     Ne_AppendMenuOD(hConv, MF_SEPARATOR, 0,                NULL);
     Ne_AppendMenuOD(hConv, MF_POPUP | MF_STRING,
@@ -10989,6 +11412,8 @@ static void Ne_BuildMainMenu(HWND hwnd)
     HMENU hHelp = CreatePopupMenu();
     Ne_AppendMenuOD(hHelp, MF_STRING,    IDM_SHORTCUTS, Ls(L"MENU_SHORTCUTS"));
     Ne_AppendMenuOD(hHelp, MF_STRING,    IDM_REGEX_GUIDE, Ls(L"MENU_REGEX_GUIDE"));
+    Ne_AppendMenuOD(hHelp, MF_SEPARATOR, 0,             NULL);
+    Ne_AppendMenuOD(hHelp, MF_STRING,    IDM_CHECK_UPDATE, Ls(L"MENU_CHECK_UPDATE"));
     Ne_AppendMenuOD(hHelp, MF_SEPARATOR, 0,             NULL);
     Ne_AppendMenuOD(hHelp, MF_STRING,    IDM_ABOUT,     Ls(L"MENU_ABOUT"));
     Ne_AppendMenuOD(hMenu, MF_POPUP, (UINT_PTR)hHelp, Ls(L"MENU_HELP"), true);
@@ -11048,6 +11473,7 @@ static void Ne_RefreshTooltips(HWND hwnd)
     Ne_SetTip(GetDlgItem(hwnd, IDC_NE_CASE),       Ls(L"TIP_CASE"));
     Ne_SetTip(GetDlgItem(hwnd, IDC_NE_PARSPACE),   Ls(L"TIP_PARSPACE"));
     Ne_SetTip(GetDlgItem(hwnd, IDC_NE_SAVE),       Ls(L"TIP_SAVE"));
+    Ne_SetTip(GetDlgItem(hwnd, IDC_NE_MARKDOWN_SOURCE), Ls(L"TIP_MARKDOWN_SOURCE"));
     Ne_SetTip(GetDlgItem(hwnd, IDC_NE_SAVE_FTP),   Ls(L"TIP_SAVE_FTP"));
     Ne_SetTip(GetDlgItem(hwnd, IDC_NE_PREVIEW),    Ls(L"TIP_PREVIEW"));
     Ne_SetTip(GetDlgItem(hwnd, IDC_NE_COMMENT),    Ls(L"TIP_COMMENT"));
@@ -14951,11 +15377,153 @@ static bool Ne_RestoreWindowPlacement(HWND hwnd, const char* prefix)
     return true;
 }
 
+static void Ne_CaptureMarkdownSource(NeTabDoc* doc)
+{
+    if (!doc || !doc->isMarkdown || !doc->hSci) return;
+    std::string utf8 = Ne_SciGetText(doc->hSci);
+    int wlen = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                   utf8.c_str(), (int)utf8.size(), NULL, 0);
+    doc->markdownSource.resize(wlen);
+    if (wlen > 0) {
+        MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                            utf8.c_str(), (int)utf8.size(),
+                            doc->markdownSource.data(), wlen);
+    }
+}
+
+static bool Ne_ConfigureMarkdownSource(HWND hSci)
+{
+    if (!hSci) return false;
+    Ne_ApplyLang(hSci, 13);
+    SendMessageW(hSci, SCI_COLOURISE, 0, -1);
+    return true;
+}
+
+static void Ne_ShowMarkdownSource(HWND hwnd, NeTabDoc* doc)
+{
+    if (!hwnd || !doc || !doc->isMarkdown) return;
+    SendMessageW(hwnd, WM_SETREDRAW, FALSE, 0);
+    if (!doc->markdownSourceView && doc->hEdit)
+        doc->markdownSource = NeMarkdown_RichEditToMd(doc->hEdit);
+
+    if (doc->hSci) {
+        Ne_DetachSciScrollbars(doc->hSci);
+        DestroyWindow(doc->hSci);
+        doc->hSci = NULL;
+    }
+
+    RECT rcEdit;
+    GetWindowRect(doc->hEdit, &rcEdit);
+    POINT pt = { rcEdit.left, rcEdit.top };
+    ScreenToClient(hwnd, &pt);
+    doc->hSci = Ne_CreateScintilla(hwnd, pt.x, pt.y,
+                                   rcEdit.right - rcEdit.left,
+                                   rcEdit.bottom - rcEdit.top);
+    if (!doc->hSci) {
+        SendMessageW(hwnd, WM_SETREDRAW, TRUE, 0);
+        RedrawWindow(hwnd, NULL, NULL, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
+        return;
+    }
+    SetWindowSubclass(doc->hSci, Ne_SciWrapSubclassProc, 2, 0);
+    Ne_AttachSciScrollbars(doc->hSci);
+
+    int utf8Len = WideCharToMultiByte(CP_UTF8, 0,
+                                      doc->markdownSource.c_str(),
+                                      (int)doc->markdownSource.size(),
+                                      NULL, 0, NULL, NULL);
+    std::string utf8(utf8Len, '\0');
+    if (utf8Len > 0) {
+        WideCharToMultiByte(CP_UTF8, 0, doc->markdownSource.c_str(),
+                            (int)doc->markdownSource.size(),
+                            utf8.data(), utf8Len, NULL, NULL);
+    }
+
+    bool darkSource = g_darkMode || g_darkEditor;
+    Ne_SetupScintillaStyle(doc->hSci, !darkSource);
+    doc->langId = 13;
+    SendMessageW(doc->hSci, SCI_SETTEXT, 0, (LPARAM)utf8.c_str());
+    Ne_ConfigureMarkdownSource(doc->hSci);
+    SendMessageW(doc->hSci, SCI_EMPTYUNDOBUFFER, 0, 0);
+    SendMessageW(doc->hSci, SCI_SETSAVEPOINT, 0, 0);
+    SendMessageW(doc->hSci, SCI_SETZOOM, (WPARAM)g_zoomSci, 0);
+    SendMessageW(doc->hSci, SCI_COLOURISE, 0, -1);
+    SendMessageW(doc->hSci, SCI_SETWRAPMODE,
+                 s_wordWrapOn ? SC_WRAP_WORD : SC_WRAP_NONE, 0);
+
+    ShowWindow(doc->hEdit, SW_HIDE);
+    ShowWindow(doc->hSci, SW_SHOW);
+    msb_reposition(s_sciSbV[doc->hSci]);
+    msb_reposition(s_sciSbH[doc->hSci]);
+    doc->markdownSourceView = true;
+
+    SendMessageW(hwnd, WM_SETREDRAW, TRUE, 0);
+    RedrawWindow(hwnd, NULL, NULL, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
+    SetFocus(doc->hSci);
+}
+
+static void Ne_ShowMarkdownWysiwyg(HWND hwnd, NeTabDoc* doc)
+{
+    if (!hwnd || !doc || !doc->isMarkdown) return;
+    SendMessageW(hwnd, WM_SETREDRAW, FALSE, 0);
+    Ne_CaptureMarkdownSource(doc);
+
+    if (doc->hSci) {
+        Ne_DetachSciScrollbars(doc->hSci);
+        DestroyWindow(doc->hSci);
+        doc->hSci = NULL;
+    }
+
+    std::string rtf = NeMarkdown_MdToRtf(doc->markdownSource);
+    doc->suppressChange = true;
+    Ne_StreamIn(doc->hEdit, rtf, true);
+    doc->suppressChange = false;
+    doc->markdownSourceView = false;
+    SendMessageW(doc->hEdit, EM_SETBKGNDCOLOR, 0, RGB(255,255,255));
+    SendMessageW(doc->hEdit, EM_SETTARGETDEVICE, 0, 0);
+    ShowWindow(doc->hEdit, SW_SHOW);
+    SendMessageW(doc->hEdit, EM_SCROLLCARET, 0, 0);
+
+    SendMessageW(hwnd, WM_SETREDRAW, TRUE, 0);
+    RedrawWindow(hwnd, NULL, NULL, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
+    SetFocus(doc->hEdit);
+}
+
 // ── Window procedure ───────────────────────────────────────────────────────────
 static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
     switch (msg)
     {
+    case NE_WM_UPDATE_RESULT: {
+        auto* result = (NeUpdateResult*)lParam;
+        if (result) {
+            if (result->ok && NeUpdate_IsNewer(result->latestVersion)) {
+                if (result->manual || NeUpdate_ShouldPromptFor(result->latestVersion)) {
+                    if (!result->manual)
+                        NeUpdate_MarkPrompted(result->latestVersion);
+                    wchar_t message[512];
+                    swprintf_s(message, Ls(L"UPDATE_AVAILABLE"), NE_VERSION,
+                               result->latestVersion.c_str());
+                    NeDialogButtonSpec buttons[2] = {
+                        { IDCANCEL, Ls(L"UPDATE_LATER"), NeBtnTone::Blue, IDI_INFORMATION, 0 },
+                        { IDOK, Ls(L"UPDATE_DOWNLOAD"), NeBtnTone::Green, IDI_INFORMATION, 0 }
+                    };
+                    int choice = Ne_ShowChoiceDialog(hwnd, Ls(L"UPDATE_TITLE"),
+                                                     message, buttons, 2, IDCANCEL);
+                    if (choice == IDOK) NeUpdate_OpenDownloads();
+                }
+            } else if (result->manual && result->ok) {
+                wchar_t message[512];
+                swprintf_s(message, Ls(L"UPDATE_LATEST"), NE_VERSION);
+                NeDialogButtonSpec button = {
+                    IDOK, Ls(L"BTN_OK"), NeBtnTone::Green, IDI_INFORMATION, 0
+                };
+                Ne_ShowChoiceDialog(hwnd, Ls(L"UPDATE_TITLE"),
+                                    message, &button, 1, IDOK);
+            }
+            delete result;
+        }
+        return 0;
+    }
     // ── WM_CREATE ─────────────────────────────────────────────────────────────
     case WM_CREATE: {
         CREATESTRUCTW* cs    = (CREATESTRUCTW*)lParam;
@@ -15021,6 +15589,7 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         if (!g_hLocaleMenuIcon)
             ExtractIconExW(L"shell32.dll", 300, NULL, &g_hLocaleMenuIcon, 1);
         Ne_BuildMainMenu(hwnd);
+        NeUpdate_StartCheck(hwnd, false);
 
         // ── Load RichEdit DLL ─────────────────────────────────────────────────
         if (!s_neRtfDll) {
@@ -15179,6 +15748,10 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         CreateWindowExW(0, L"BUTTON", L"\u2205",
             WS_CHILD|WS_VISIBLE|BS_OWNERDRAW,
             0, 0, wCol, bSz, hwnd, (HMENU)(UINT_PTR)IDC_NE_CLEARFMT, hInst, NULL);
+
+        CreateWindowExW(0, L"BUTTON", L"</>",
+            WS_CHILD|WS_VISIBLE|BS_OWNERDRAW,
+            0, 0, S(48), bSz, hwnd, (HMENU)(UINT_PTR)IDC_NE_MARKDOWN_SOURCE, hInst, NULL);
 
         CreateWindowExW(0, L"BUTTON", L"\u2399",
             WS_CHILD|WS_VISIBLE|BS_OWNERDRAW,
@@ -15442,6 +16015,21 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
 
         // ── Toolbar buttons that forward to menu commands ─────────────────────
         if (wmId == IDC_NE_SAVE)    { Ne_Save(hwnd); return 0; }
+        if (wmId == IDC_NE_MARKDOWN_SOURCE) {
+            NeTabDoc* mdDoc = NeTabs_GetActiveDoc(hwnd);
+            if (mdDoc && mdDoc->isMarkdown) {
+                SendMessageW(hwnd, WM_SETREDRAW, FALSE, 0);
+                if (mdDoc->markdownSourceView)
+                    Ne_ShowMarkdownWysiwyg(hwnd, mdDoc);
+                else
+                    Ne_ShowMarkdownSource(hwnd, mdDoc);
+                Ne_UpdateToolbarMode(hwnd);
+            }
+            SendMessageW(hwnd, WM_SETREDRAW, TRUE, 0);
+            RedrawWindow(hwnd, NULL, NULL,
+                         RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
+            return 0;
+        }
         if (wmId == IDC_NE_SAVE_FTP) { wmId = IDM_SAVE_TO_FTP; } // fall through to IDM_SAVE_TO_FTP handler
         if (wmId == IDC_NE_PREVIEW)  { wmId = IDM_PREVIEW_FTP; } // fall through to IDM_PREVIEW_FTP handler
 
@@ -15683,6 +16271,92 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                                         Ls(L"MSG_CONV_LOSSY"), btns, 2, IDCANCEL) != IDYES)
                     return 0;
             }
+            std::string rtfBeforeStrip = Ne_StreamOut(hEd, true);
+            std::vector<NeEmbeddedImage> embeddedImages =
+                Ne_ExtractRtfImages(rtfBeforeStrip);
+            if (!embeddedImages.empty()) {
+                NeDialogButtonSpec imageBtns[3] = {
+                    { IDYES, Ls(L"BTN_SAVE_IMAGES"), NeBtnTone::Green, IDI_INFORMATION, 0 },
+                    { IDNO, Ls(L"BTN_DELETE_IMAGES"), NeBtnTone::Red, IDI_WARNING, 0 },
+                    { IDCANCEL, Ls(L"BTN_CANCEL"), NeBtnTone::Blue, IDI_ERROR, 0 }
+                };
+                int imageChoice = Ne_ShowChoiceDialog(hwnd,
+                                                      Ls(L"DLG_CONV_IMAGES"),
+                                                      Ls(L"MSG_CONV_IMAGES"),
+                                                      imageBtns, 3, IDCANCEL);
+                if (imageChoice == IDYES) {
+                    Ne_SaveImagesAsPng(hwnd, embeddedImages);
+                } else if (imageChoice == IDNO) {
+                    NeDialogButtonSpec deleteBtns[2] = {
+                        { IDYES, Ls(L"BTN_DELETE"), NeBtnTone::Red, IDI_WARNING, 0 },
+                        { IDCANCEL, Ls(L"BTN_CANCEL"), NeBtnTone::Blue, IDI_INFORMATION, 0 }
+                    };
+                    if (Ne_ShowChoiceDialog(hwnd,
+                                            Ls(L"DLG_DELETE_IMAGES"),
+                                            Ls(L"MSG_DELETE_IMAGES_IRREVERSIBLE"),
+                                            deleteBtns, 2, IDCANCEL) != IDYES) {
+                        return 0;
+                    }
+                } else {
+                    return 0;
+                }
+            }
+            if (doc->isMarkdown) {
+                std::wstring plainSource;
+                if (doc->markdownSourceView && doc->hSci) {
+                    std::string utf8 = Ne_SciGetText(doc->hSci);
+                    int wlen = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                                   utf8.c_str(), (int)utf8.size(), NULL, 0);
+                    plainSource.resize(wlen);
+                    if (wlen > 0) MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                                      utf8.c_str(), (int)utf8.size(),
+                                                      plainSource.data(), wlen);
+                } else {
+                    plainSource = NeMarkdown_MdToPlainText(
+                        NeMarkdown_RichEditToMd(hEd));
+                }
+                if (!doc->markdownSourceView)
+                    plainSource = NeMarkdown_MdToPlainText(doc->markdownSource);
+
+                std::wstring mdText = plainSource;
+
+                if (doc->hSci) {
+                    Ne_DetachSciScrollbars(doc->hSci);
+                    DestroyWindow(doc->hSci);
+                    doc->hSci = NULL;
+                }
+                doc->isMarkdown = false;
+                doc->markdownSource.clear();
+                doc->markdownSourceView = false;
+                doc->encoding = (int)NeEncoding::UTF8;
+                doc->modified = true;
+
+                int u8len = WideCharToMultiByte(CP_UTF8, 0, mdText.c_str(),
+                                                (int)mdText.size(), NULL, 0, NULL, NULL);
+                std::string utf8(u8len, '\0');
+                if (u8len > 0) WideCharToMultiByte(CP_UTF8, 0, mdText.c_str(),
+                                                   (int)mdText.size(), utf8.data(),
+                                                   u8len, NULL, NULL);
+                doc->suppressChange = true;
+                Ne_StreamIn(hEd, utf8, false);
+                doc->suppressChange = false;
+                Ne_ApplyPlainTextLook(hEd);
+                SendMessageW(hEd, EM_SETTARGETDEVICE, 0, 30000);
+
+                if (!doc->path.empty()) {
+                    size_t dot = doc->path.rfind(L'.');
+                    doc->path = (dot != std::wstring::npos
+                        ? doc->path.substr(0, dot) : doc->path) + L".txt";
+                }
+                s_wordWrapOn = false;
+                doc->wordWrap = false;
+                NeTabs_UpdateTabTitle(hwnd, NeTabs_GetActiveIndex(hwnd));
+                Ne_UpdateTitle(hwnd);
+                Ne_UpdateStatusText(hwnd);
+                Ne_UpdateToolbarMode(hwnd);
+                SetFocus(hEd);
+                return 0;
+            }
             // Pull plain text, stream back in as plain, update path/encoding.
             // First remove images at the RTF level so they are SKIPPED (an inline
             // picture otherwise leaves a stray blank in the plain text); tables
@@ -15742,6 +16416,70 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             Ne_UpdateTitle(hwnd);
             Ne_UpdateStatusText(hwnd);
             Ne_UpdateToolbarMode(hwnd);
+            return 0;
+        }
+        if (wmId == IDM_CONV_TO_MARKDOWN) {
+            HWND hEd = NeTabs_GetActiveEdit(hwnd);
+            NeTabDoc* doc = NeTabs_GetActiveDoc(hwnd);
+            if (!hEd || !doc) return 0;
+
+            if (doc->hSci) {
+                int len = (int)SendMessageW(doc->hSci, SCI_GETLENGTH, 0, 0);
+                std::string utf8((size_t)len, '\0');
+                if (len > 0) SendMessageW(doc->hSci, SCI_GETTEXT, (WPARAM)(len + 1), (LPARAM)utf8.data());
+                int wlen = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                               utf8.c_str(), len, NULL, 0);
+                std::wstring markdown(wlen, L'\0');
+                if (wlen > 0) MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                                  utf8.c_str(), len, markdown.data(), wlen);
+                doc->markdownSource = markdown;
+                doc->isMarkdown = true;
+
+                std::string rtf = NeMarkdown_MdToRtf(markdown);
+                if (!rtf.empty()) {
+                    Ne_AttachScrollbars(hEd);
+                    doc->suppressChange = true;
+                    Ne_StreamIn(hEd, rtf, true);
+                    doc->suppressChange = false;
+                    ShowWindow(doc->hSci, SW_HIDE);
+                    ShowWindow(hEd, SW_SHOW);
+                    Ne_DetachSciScrollbars(doc->hSci);
+                    DestroyWindow(doc->hSci);
+                    doc->hSci = NULL;
+                    doc->langId = -1;
+                }
+            } else {
+                doc->isMarkdown = true;
+                if (doc->markdownSource.empty())
+                    doc->markdownSource = Ne_GetEditText(hEd);
+            }
+
+            if (!doc->path.empty()) {
+                size_t dot = doc->path.rfind(L'.');
+                doc->path = (dot != std::wstring::npos
+                    ? doc->path.substr(0, dot) : doc->path) + L".md";
+            }
+            doc->encoding = (int)NeEncoding::UTF8;
+            doc->modified = true;
+
+            SendMessageW(hEd, EM_SETBKGNDCOLOR, 0, RGB(255, 255, 255));
+            CHARFORMAT2W cf = {};
+            cf.cbSize = sizeof(cf);
+            cf.dwMask = CFM_COLOR | CFM_BACKCOLOR | CFM_CHARSET;
+            cf.dwEffects = CFE_AUTOCOLOR;
+            cf.crTextColor = RGB(25, 25, 25);
+            cf.crBackColor = RGB(255, 255, 255);
+            cf.bCharSet = DEFAULT_CHARSET;
+            SendMessageW(hEd, EM_SETCHARFORMAT, SCF_ALL, (LPARAM)&cf);
+            SendMessageW(hEd, EM_SETTARGETDEVICE, 0, 0);
+            SendMessageW(hEd, EM_SETEVENTMASK, 0,
+                         ENM_CHANGE | ENM_SELCHANGE | ENM_LINK | ENM_SCROLL);
+
+            NeTabs_UpdateTabTitle(hwnd, NeTabs_GetActiveIndex(hwnd));
+            Ne_UpdateTitle(hwnd);
+            Ne_UpdateStatusText(hwnd);
+            Ne_UpdateToolbarMode(hwnd);
+            SetFocus(hEd);
             return 0;
         }
         if (wmId == IDM_CONV_TO_HTML5) {
@@ -15847,6 +16585,7 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                          Ls(L"REGEX_GUIDE_SEARCH"),
                          Ls(L"REGEX_GUIDE_CLEAR"),
                          Ls(L"BTN_CLOSE")); return 0; }
+        if (wmId == IDM_CHECK_UPDATE) { NeUpdate_StartCheck(hwnd, true); return 0; }
         if (wmId == IDM_ABOUT)       { ShowNsbAboutDialog(hwnd); return 0; }
         // ── Project menu ──────────────────────────────────────────────────────
         if (wmId == IDM_PROJECT_ADD) {
@@ -15956,36 +16695,66 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
 
         // ── Character formatting buttons ──────────────────────────────────────
         if (wmId == IDC_NE_BOLD) {
+            NeTabDoc* docB = NeTabs_GetActiveDoc(hwnd);
+            if (docB && docB->isMarkdown && docB->markdownSourceView && docB->hSci) {
+                Ne_MdWrapSourceSelection(docB->hSci, "**", "**");
+                SetFocus(docB->hSci); return 0;
+            }
             CHARRANGE cr = {}; SendMessageW(hEdit, EM_EXGETSEL, 0, (LPARAM)&cr);
             Ne_ToggleEffect(hEdit, CFM_BOLD, CFE_BOLD);
             SendMessageW(hEdit, EM_EXSETSEL, 0, (LPARAM)&cr);
             Ne_SyncToolbar(hwnd, hEdit); SetFocus(hEdit); return 0;
         }
         if (wmId == IDC_NE_ITALIC) {
+            NeTabDoc* docI = NeTabs_GetActiveDoc(hwnd);
+            if (docI && docI->isMarkdown && docI->markdownSourceView && docI->hSci) {
+                Ne_MdWrapSourceSelection(docI->hSci, "*", "*");
+                SetFocus(docI->hSci); return 0;
+            }
             CHARRANGE cr = {}; SendMessageW(hEdit, EM_EXGETSEL, 0, (LPARAM)&cr);
             Ne_ToggleEffect(hEdit, CFM_ITALIC, CFE_ITALIC);
             SendMessageW(hEdit, EM_EXSETSEL, 0, (LPARAM)&cr);
             Ne_SyncToolbar(hwnd, hEdit); SetFocus(hEdit); return 0;
         }
         if (wmId == IDC_NE_UNDERLINE) {
+            NeTabDoc* docU = NeTabs_GetActiveDoc(hwnd);
+            if (docU && docU->isMarkdown && docU->markdownSourceView && docU->hSci) {
+                Ne_MdWrapSourceSelection(docU->hSci, "<u>", "</u>");
+                SetFocus(docU->hSci); return 0;
+            }
             CHARRANGE cr = {}; SendMessageW(hEdit, EM_EXGETSEL, 0, (LPARAM)&cr);
             Ne_ToggleEffect(hEdit, CFM_UNDERLINE, CFE_UNDERLINE);
             SendMessageW(hEdit, EM_EXSETSEL, 0, (LPARAM)&cr);
             Ne_SyncToolbar(hwnd, hEdit); SetFocus(hEdit); return 0;
         }
         if (wmId == IDC_NE_STRIKE) {
+            NeTabDoc* docS = NeTabs_GetActiveDoc(hwnd);
+            if (docS && docS->isMarkdown && docS->markdownSourceView && docS->hSci) {
+                Ne_MdWrapSourceSelection(docS->hSci, "~~", "~~");
+                SetFocus(docS->hSci); return 0;
+            }
             CHARRANGE cr = {}; SendMessageW(hEdit, EM_EXGETSEL, 0, (LPARAM)&cr);
             Ne_ToggleEffect(hEdit, CFM_STRIKEOUT, CFE_STRIKEOUT);
             SendMessageW(hEdit, EM_EXSETSEL, 0, (LPARAM)&cr);
             Ne_SyncToolbar(hwnd, hEdit); SetFocus(hEdit); return 0;
         }
         if (wmId == IDC_NE_SUBSCRIPT) {
+            NeTabDoc* docSub = NeTabs_GetActiveDoc(hwnd);
+            if (docSub && docSub->isMarkdown && docSub->markdownSourceView && docSub->hSci) {
+                Ne_MdWrapSourceSelection(docSub->hSci, "<sub>", "</sub>");
+                SetFocus(docSub->hSci); return 0;
+            }
             CHARRANGE cr = {}; SendMessageW(hEdit, EM_EXGETSEL, 0, (LPARAM)&cr);
             Ne_ToggleScript(hEdit, CFE_SUBSCRIPT);
             SendMessageW(hEdit, EM_EXSETSEL, 0, (LPARAM)&cr);
             Ne_SyncToolbar(hwnd, hEdit); SetFocus(hEdit); return 0;
         }
         if (wmId == IDC_NE_SUPERSCRIPT) {
+            NeTabDoc* docSup = NeTabs_GetActiveDoc(hwnd);
+            if (docSup && docSup->isMarkdown && docSup->markdownSourceView && docSup->hSci) {
+                Ne_MdWrapSourceSelection(docSup->hSci, "<sup>", "</sup>");
+                SetFocus(docSup->hSci); return 0;
+            }
             CHARRANGE cr = {}; SendMessageW(hEdit, EM_EXGETSEL, 0, (LPARAM)&cr);
             Ne_ToggleScript(hEdit, CFE_SUPERSCRIPT);
             SendMessageW(hEdit, EM_EXSETSEL, 0, (LPARAM)&cr);
@@ -15994,6 +16763,22 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
 
         // ── Text colour ───────────────────────────────────────────────────────
         if (wmId == IDC_NE_COLOR) {
+            NeTabDoc* docColor = NeTabs_GetActiveDoc(hwnd);
+            if (docColor && docColor->isMarkdown &&
+                docColor->markdownSourceView && docColor->hSci) {
+                static COLORREF s_srcColors[16] = {};
+                CHOOSECOLORW cc = {}; cc.lStructSize = sizeof(cc);
+                cc.hwndOwner = hwnd; cc.lpCustColors = s_srcColors;
+                cc.Flags = CC_FULLOPEN | CC_RGBINIT;
+                cc.rgbResult = RGB(0,0,0);
+                if (ChooseColorW(&cc)) {
+                    char prefix[128];
+                    snprintf(prefix, sizeof(prefix), "<span style=\"color:#%06X\">",
+                             (unsigned)cc.rgbResult & 0xFFFFFF);
+                    Ne_MdWrapSourceSelection(docColor->hSci, prefix, "</span>");
+                }
+                SetFocus(docColor->hSci); return 0;
+            }
             CHARRANGE cr = {}; SendMessageW(hEdit, EM_EXGETSEL, 0, (LPARAM)&cr);
             static COLORREF s_custColors[16] = {};
             CHOOSECOLORW cc = {}; cc.lStructSize = sizeof(cc);
@@ -16015,6 +16800,22 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
 
         // ── Highlight colour ──────────────────────────────────────────────────
         if (wmId == IDC_NE_HIGHLIGHT) {
+            NeTabDoc* docHighlight = NeTabs_GetActiveDoc(hwnd);
+            if (docHighlight && docHighlight->isMarkdown &&
+                docHighlight->markdownSourceView && docHighlight->hSci) {
+                static COLORREF s_srcHighlights[16] = {};
+                CHOOSECOLORW cc = {}; cc.lStructSize = sizeof(cc);
+                cc.hwndOwner = hwnd; cc.lpCustColors = s_srcHighlights;
+                cc.Flags = CC_FULLOPEN | CC_RGBINIT;
+                cc.rgbResult = RGB(255,255,0);
+                if (ChooseColorW(&cc)) {
+                    char prefix[128];
+                    snprintf(prefix, sizeof(prefix), "<mark style=\"background:#%06X\">",
+                             (unsigned)cc.rgbResult & 0xFFFFFF);
+                    Ne_MdWrapSourceSelection(docHighlight->hSci, prefix, "</mark>");
+                }
+                SetFocus(docHighlight->hSci); return 0;
+            }
             CHARRANGE cr = {}; SendMessageW(hEdit, EM_EXGETSEL, 0, (LPARAM)&cr);
             static COLORREF s_hlColors[16] = {};
             CHOOSECOLORW cc = {}; cc.lStructSize = sizeof(cc);
@@ -16042,11 +16843,33 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         if (wmId == IDC_NE_ALIGN_J) { Ne_SetAlignment(hEdit, PFA_JUSTIFY); Ne_SyncToolbar(hwnd, hEdit); SetFocus(hEdit); return 0; }
 
         // ── Lists ─────────────────────────────────────────────────────────────
-        if (wmId == IDC_NE_BULLET)   { Ne_ToggleBullet(hEdit);   Ne_SyncToolbar(hwnd, hEdit); SetFocus(hEdit); return 0; }
-        if (wmId == IDC_NE_NUMBERED) { Ne_ToggleNumbered(hEdit); Ne_SyncToolbar(hwnd, hEdit); SetFocus(hEdit); return 0; }
+        if (wmId == IDC_NE_BULLET) {
+            NeTabDoc* docL = NeTabs_GetActiveDoc(hwnd);
+            if (docL && docL->isMarkdown && docL->markdownSourceView && docL->hSci) {
+                Ne_MdPrefixSourceLines(docL->hSci, "- ");
+                SetFocus(docL->hSci); return 0;
+            }
+            Ne_ToggleBullet(hEdit); Ne_SyncToolbar(hwnd, hEdit); SetFocus(hEdit); return 0;
+        }
+        if (wmId == IDC_NE_NUMBERED) {
+            NeTabDoc* docN = NeTabs_GetActiveDoc(hwnd);
+            if (docN && docN->isMarkdown && docN->markdownSourceView && docN->hSci) {
+                Ne_MdPrefixSourceLines(docN->hSci, "1. ");
+                SetFocus(docN->hSci); return 0;
+            }
+            Ne_ToggleNumbered(hEdit); Ne_SyncToolbar(hwnd, hEdit); SetFocus(hEdit); return 0;
+        }
 
         // ── Insert image ──────────────────────────────────────────────────────
-        if (wmId == IDC_NE_IMAGE) { Ne_InsertImage(hwnd, hEdit); return 0; }
+        if (wmId == IDC_NE_IMAGE) {
+            NeTabDoc* docImage = NeTabs_GetActiveDoc(hwnd);
+            if (docImage && docImage->isMarkdown &&
+                docImage->markdownSourceView && docImage->hSci) {
+                Ne_MdWrapSourceSelection(docImage->hSci, "![", "](image.png)");
+                SetFocus(docImage->hSci); return 0;
+            }
+            Ne_InsertImage(hwnd, hEdit); return 0;
+        }
 
         // ── New toolbar handlers ───────────────────────────────────────────────
         if (wmId == IDC_NE_INDENT_IN)  { Ne_Indent(hEdit, true);  SetFocus(hEdit); return 0; }
@@ -16112,17 +16935,48 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             return 0;
         }
         // ── End spell check commands ──────────────────────────────────────────────
-        if (wmId == IDC_NE_LINK)       { Ne_ShowLinkDialog(hwnd, hEdit);      return 0; }
+        if (wmId == IDC_NE_LINK) {
+            NeTabDoc* docLink = NeTabs_GetActiveDoc(hwnd);
+            if (docLink && docLink->isMarkdown && docLink->markdownSourceView && docLink->hSci) {
+                Ne_MdWrapSourceSelection(docLink->hSci, "[", "](https://)");
+                SetFocus(docLink->hSci); return 0;
+            }
+            Ne_ShowLinkDialog(hwnd, hEdit); return 0;
+        }
         if (wmId == IDC_NE_TABLE) {
+            NeTabDoc* docTable = NeTabs_GetActiveDoc(hwnd);
+            if (docTable && docTable->isMarkdown &&
+                docTable->markdownSourceView && docTable->hSci) {
+                Ne_MdWrapSourceSelection(docTable->hSci,
+                    "| Column 1 | Column 2 |\n|---|---|\n| ",
+                    " |  |\n");
+                SetFocus(docTable->hSci); return 0;
+            }
             Ne_ShowTablePropsDialog(hwnd, hEdit);
             return 0;
         }
         if (wmId == IDC_NE_TABLE_DROP) {
+            NeTabDoc* docTableDrop = NeTabs_GetActiveDoc(hwnd);
+            if (docTableDrop && docTableDrop->isMarkdown &&
+                docTableDrop->markdownSourceView && docTableDrop->hSci) {
+                Ne_MdWrapSourceSelection(docTableDrop->hSci,
+                    "| Column 1 | Column 2 |\n|---|---|\n| ",
+                    " |  |\n");
+                SetFocus(docTableDrop->hSci); return 0;
+            }
             HWND hBtn = GetDlgItem(hwnd, IDC_NE_TABLE_DROP);
             Ne_ShowTablePicker(hwnd, hEdit, hBtn);
             return 0;
         }
-        if (wmId == IDC_NE_HLINE)      { Ne_InsertHRule(hwnd, hEdit); SetFocus(hEdit); return 0; }
+        if (wmId == IDC_NE_HLINE) {
+            NeTabDoc* docHr = NeTabs_GetActiveDoc(hwnd);
+            if (docHr && docHr->isMarkdown &&
+                docHr->markdownSourceView && docHr->hSci) {
+                Ne_MdWrapSourceSelection(docHr->hSci, "\n---\n", "");
+                SetFocus(docHr->hSci); return 0;
+            }
+            Ne_InsertHRule(hwnd, hEdit); SetFocus(hEdit); return 0;
+        }
         if (wmId == IDC_NE_CLEARFMT)   { Ne_ClearFormatting(hEdit); Ne_SyncToolbar(hwnd, hEdit); SetFocus(hEdit); return 0; }
         if (wmId == IDC_NE_PRINT_BTN)  { SendMessageW(hwnd, WM_COMMAND, IDM_PRINT, 0); return 0; }
         if (wmId == IDC_NE_WORDWRAP)   { Ne_ToggleWordWrap(hwnd, hEdit); SetFocus(hEdit); return 0; }
@@ -16157,6 +17011,17 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             HWND hPre = GetDlgItem(hwnd, IDC_NE_PRESET);
             int sel = (int)SendMessageW(hPre, CB_GETCURSEL, 0, 0);
             if (sel >= 0) {   // 0→Normal, 1→H1, 2→H2, 3→H3
+                NeTabDoc* docPreset = NeTabs_GetActiveDoc(hwnd);
+                if (docPreset && docPreset->isMarkdown &&
+                    docPreset->markdownSourceView && docPreset->hSci) {
+                    if (sel == 0) {
+                        Ne_MdWrapSourceSelection(docPreset->hSci, "", "");
+                    } else {
+                        const char* hashes = sel == 1 ? "# " : sel == 2 ? "## " : "### ";
+                        Ne_MdPrefixSourceLines(docPreset->hSci, hashes);
+                    }
+                    SetFocus(docPreset->hSci); return 0;
+                }
                 CHARRANGE cr = {}; SendMessageW(hEdit, EM_EXGETSEL, 0, (LPARAM)&cr);
                 ApplyHeadingStyle(hEdit, sel);
                 SendMessageW(hEdit, EM_EXSETSEL, 0, (LPARAM)&cr);
@@ -16361,7 +17226,30 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                     Ne_UpdateTitle(hwnd);
                     Ne_UpdateStatusText(hwnd);
                 }
+                if (docSci && docSci->isMarkdown) {
+                    std::string utf8 = Ne_SciGetText(docSci->hSci);
+                    int wlen = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                                   utf8.c_str(), (int)utf8.size(), NULL, 0);
+                    docSci->markdownSource.resize(wlen);
+                    if (wlen > 0) {
+                        MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                            utf8.c_str(), (int)utf8.size(),
+                                            docSci->markdownSource.data(), wlen);
+                    }
+                }
             } else if (scn->nmhdr.code == SCN_MODIFIED) {
+                NeTabDoc* docModified = NULL;
+                int nModified = NeTabs_GetCount(hwnd);
+                for (int i = 0; i < nModified; ++i) {
+                    NeTabDoc* d = NeTabs_GetDocByIndex(hwnd, i);
+                    if (d && d->hSci == scn->nmhdr.hwndFrom) {
+                        docModified = d;
+                        break;
+                    }
+                }
+                if (docModified && docModified->isMarkdown) {
+                    Ne_CaptureMarkdownSource(docModified);
+                }
                 // Debounced crash-guard save on user-driven edits (typing, paste,
                 // delete, undo/redo). Programmatic changes (file load) are ignored.
                 if ((scn->modificationType & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT)) &&
@@ -16996,10 +17884,13 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             bool isRtfDoc = Ne_DocIsRtf(doc);
             // "Strip formatting" is only useful when the doc is currently RTF.
             EnableMenuItem(hPop, IDM_CONV_TO_PLAIN,
-                           MF_BYCOMMAND | (isRtfDoc ? MF_ENABLED : MF_GRAYED));
+                           MF_BYCOMMAND | (isRtfDoc || (doc && doc->isMarkdown)
+                                           ? MF_ENABLED : MF_GRAYED));
             // "Add formatting" is only useful when the doc is currently plain text.
             EnableMenuItem(hPop, IDM_CONV_TO_RTF,
                            MF_BYCOMMAND | (!isRtfDoc ? MF_ENABLED : MF_GRAYED));
+            EnableMenuItem(hPop, IDM_CONV_TO_MARKDOWN,
+                           MF_BYCOMMAND | (doc ? MF_ENABLED : MF_GRAYED));
             EnableMenuItem(hPop, IDM_CONV_TO_HTML5,
                            MF_BYCOMMAND | (isRtfDoc ? MF_ENABLED : MF_GRAYED));
             return 0;
