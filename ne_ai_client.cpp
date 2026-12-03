@@ -939,6 +939,168 @@ static std::wstring Web_StripHtml(const std::string& html)
     return Ai_Utf8ToWide(t.substr(a, b - a + 1));
 }
 
+static std::wstring Web_HtmlToText(const std::string& html)
+{
+    std::string t = html;
+    auto stripBlock = [&](const char* tag) {
+        std::string open = std::string("<") + tag;
+        std::string close = std::string("</") + tag + ">";
+        size_t pos = 0;
+        while ((pos = t.find(open, pos)) != std::string::npos) {
+            size_t end = t.find(close, pos);
+            if (end == std::string::npos) break;
+            t.erase(pos, end + close.size() - pos);
+        }
+    };
+    stripBlock("script");
+    stripBlock("style");
+    stripBlock("nav");
+    stripBlock("header");
+    stripBlock("footer");
+    stripBlock("noscript");
+
+    std::string out;
+    bool inTag = false;
+    for (size_t i = 0; i < t.size(); ++i) {
+        char c = t[i];
+        if (c == '<') {
+            inTag = true;
+            size_t end = t.find('>', i + 1);
+            if (end != std::string::npos) {
+                std::string tag = t.substr(i + 1, end - i - 1);
+                std::string lowTag;
+                for (char ch : tag) lowTag += (char)tolower((unsigned char)ch);
+                if (lowTag.rfind("br", 0) == 0 || lowTag.rfind("/p", 0) == 0 ||
+                    lowTag.rfind("p ", 0) == 0 || lowTag.rfind("/li", 0) == 0 ||
+                    lowTag.rfind("/h1", 0) == 0 || lowTag.rfind("/h2", 0) == 0 ||
+                    lowTag.rfind("/h3", 0) == 0 || lowTag.rfind("/div", 0) == 0 ||
+                    lowTag.rfind("/article", 0) == 0) out += '\n';
+                i = end;
+            }
+            continue;
+        }
+        if (!inTag) out += c;
+        inTag = false;
+    }
+
+    auto repl = [&](const char* e, const char* r) {
+        size_t p = 0;
+        while ((p = out.find(e, p)) != std::string::npos) {
+            out.replace(p, strlen(e), r);
+            p += strlen(r);
+        }
+    };
+    repl("&amp;", "&"); repl("&lt;", "<"); repl("&gt;", ">"); repl("&quot;", "\"");
+    repl("&#x27;", "'"); repl("&#39;", "'"); repl("&nbsp;", " ");
+
+    std::string clean;
+    bool lastSpace = false;
+    bool lastNewline = false;
+    for (char c : out) {
+        if (c == '\r') c = '\n';
+        if (c == '\n') {
+            if (!lastNewline && !clean.empty()) clean += '\n';
+            lastNewline = true;
+            lastSpace = false;
+        } else if (c == ' ' || c == '\t') {
+            if (!lastNewline && !lastSpace && !clean.empty()) clean += ' ';
+            lastSpace = true;
+        } else {
+            clean += c;
+            lastNewline = false;
+            lastSpace = false;
+        }
+    }
+
+    size_t a = clean.find_first_not_of(" \t\r\n");
+    size_t b = clean.find_last_not_of(" \t\r\n");
+    if (a == std::string::npos) return L"";
+    clean = clean.substr(a, b - a + 1);
+    if (clean.size() > 60000) clean.resize(60000);
+    return Ai_Utf8ToWide(clean);
+}
+
+bool NeAiClient_FetchUrlText(const std::wstring& url,
+    std::wstring& outText, std::wstring& outError)
+{
+    outText.clear();
+    outError.clear();
+    if (url.empty()) { outError = L"Empty URL."; return false; }
+
+    URL_COMPONENTSW parts = {};
+    wchar_t host[1024] = {};
+    wchar_t path[4096] = {};
+    parts.dwStructSize = sizeof(parts);
+    parts.lpszHostName = host;
+    parts.dwHostNameLength = 1024;
+    parts.lpszUrlPath = path;
+    parts.dwUrlPathLength = 4096;
+    if (!WinHttpCrackUrl(url.c_str(), 0, 0, &parts) ||
+        parts.nScheme == 0 || parts.dwHostNameLength == 0) {
+        outError = L"Invalid HTTP/HTTPS URL.";
+        return false;
+    }
+    if (parts.nScheme != INTERNET_SCHEME_HTTP &&
+        parts.nScheme != INTERNET_SCHEME_HTTPS) {
+        outError = L"Only HTTP and HTTPS URLs are supported.";
+        return false;
+    }
+
+    HINTERNET session = WinHttpOpen(L"NSBEdit/URLReader",
+                                    WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                                    WINHTTP_NO_PROXY_NAME,
+                                    WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!session) { outError = L"Could not open WinHTTP session."; return false; }
+    WinHttpSetTimeouts(session, 8000, 8000, 10000, 15000);
+
+    bool ok = false;
+    HINTERNET connect = WinHttpConnect(session, host,
+                                       parts.nPort, 0);
+    if (connect) {
+        HINTERNET request = WinHttpOpenRequest(connect, L"GET",
+                                               path[0] ? path : L"/",
+                                               NULL, WINHTTP_NO_REFERER,
+                                               WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                               parts.nScheme == INTERNET_SCHEME_HTTPS
+                                                   ? WINHTTP_FLAG_SECURE : 0);
+        if (request) {
+            const wchar_t* headers =
+                L"Accept: text/html,text/plain,*/*\r\n"
+                L"Accept-Language: en-US,en;q=0.9\r\n";
+            if (WinHttpSendRequest(request, headers, (DWORD)-1,
+                                   WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+                WinHttpReceiveResponse(request, NULL)) {
+                DWORD status = 0, statusSize = sizeof(status);
+                if (WinHttpQueryHeaders(request,
+                        WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                        WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize,
+                        WINHTTP_NO_HEADER_INDEX) && status >= 200 && status < 300) {
+                    std::string body;
+                    if (Ai_ReadBody(request, body) && !body.empty()) {
+                        outText = Web_HtmlToText(body);
+                        ok = !outText.empty();
+                        if (!ok) outError = L"The URL returned no readable text.";
+                    } else {
+                        outError = L"Could not read the URL response.";
+                    }
+                } else {
+                    outError = L"URL returned HTTP " + std::to_wstring(status) + L".";
+                }
+            } else {
+                outError = L"Could not reach the URL.";
+            }
+            WinHttpCloseHandle(request);
+        } else {
+            outError = L"Could not create the URL request.";
+        }
+        WinHttpCloseHandle(connect);
+    } else {
+        outError = L"Could not connect to the URL.";
+    }
+    WinHttpCloseHandle(session);
+    return ok;
+}
+
 bool NeAiClient_WebSearch(const std::wstring& query, int maxResults,
     std::vector<NeAiWebResult>& out, std::wstring& outError)
 {

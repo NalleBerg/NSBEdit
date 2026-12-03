@@ -50,6 +50,12 @@ PREF_EDITOR_DARK_BG    = Donkere achtergrond voor platte tekst en code
 MENU_HELP       = &Help
 MENU_SHORTCUTS  = &Sneltoetsen...\tF1
 MENU_ABOUT      = &Over NSBEdit
+MENU_CHECK_UPDATE = &Controleer op nieuwe versie
+UPDATE_TITLE = NSBEdit-update
+UPDATE_AVAILABLE = Er is een nieuwe versie van NSBEdit beschikbaar.\n\nHuidige versie: %s\nNieuwe versie: %s\n\nDe downloadpagina openen?
+UPDATE_LATEST = U hebt al de nieuwste versie.\n\nHuidige versie: %s
+UPDATE_DOWNLOAD = Downloaden
+UPDATE_LATER = Later
 BTN_AI          = AI
 TIP_AI          = Vraag de AI.
 AI_SUMMARY_LOCALHOST = Ollama op localhost
@@ -99,6 +105,8 @@ AI_MENU_MODEL = Model
 AI_MENU_LOG = Logboek
 AI_MENU_HELP = Help
 AI_LOG_USER_PREFIX = Jij:
+AI_URL_READING = 🌐 Webpagina lezen…
+AI_URL_DONE = 🌐 Tekst van de webpagina aan de vraag toegevoegd
 AI_LOG_CLOUD_NEEDS_SIGNIN = Cloudmodus is geselecteerd, maar u bent nog niet aangemeld.
 # ── AI-cloud ──────────────────────────────────────────────
 AI_LOG_CLOUD_MODEL_SELECTED = Cloudmodel geselecteerd:
@@ -134,6 +142,7 @@ REGEX_GUIDE_TEXT = T|Regex-referentiegids\nS|Een kleine leergids voor NSBEdit's 
 MENU_CONVERT        = Con&verteren
 MENU_CONV_TO_PLAIN  = Opmaak verwijderen — opslaan als platte tekst
 MENU_CONV_TO_RTF    = &Opmaak toevoegen — RTF maken
+MENU_CONV_TO_MARKDOWN = Converteren naar &Markdown
 MENU_CONV_TO_HTML5  = Exporteren als &HTML 5...
 MSG_HTML5_ERR       = HTML-conversie mislukt.
 MSG_HTML5_SAVE_ERR  = HTML-bestand kan niet worden geschreven.
@@ -156,6 +165,14 @@ ENC_UNKNOWN     = Platte tekst
 
 # ── Convert messages ─────────────────────────────────────────────────────────
 MSG_CONV_LOSSY  = Door RTF-opmaak te verwijderen worden alle vet, cursief, kleuren en andere effecten gewist.\n\nDoorgaan en opslaan als platte tekst?
+DLG_SAVE_IMAGES = Ingesloten afbeeldingen opslaan
+DLG_CONV_IMAGES = Ingesloten afbeeldingen
+MSG_CONV_IMAGES = Dit document bevat ingesloten afbeeldingen.\n\nAls PNG-bestanden in een map opslaan of permanent verwijderen vóór conversie naar platte tekst?
+BTN_SAVE_IMAGES = Afbeeldingen opslaan
+BTN_DELETE_IMAGES = Afbeeldingen verwijderen
+DLG_DELETE_IMAGES = Ingesloten afbeeldingen verwijderen
+MSG_DELETE_IMAGES_IRREVERSIBLE = Het verwijderen van afbeeldingen kan niet ongedaan worden gemaakt.\n\nAlle ingesloten afbeeldingen permanent verwijderen?
+BTN_DELETE = Verwijderen
 MSG_ENC_LOSSY   = Sommige tekens zijn mogelijk niet beschikbaar in de gekozen codering en worden vervangen door ";" of vergelijkbaar.\n\nDoorgaan?
 MSG_DEL_PLAIN_FILE = Het document is opgeslagen als RTF-bestand.\n\nHet oorspronkelijke platte-tekstbestand verwijderen?
 
@@ -252,6 +269,7 @@ TIP_CASE        = Hoofd-/kleine letters wisselen  (HOOFDLETTERS / kleine letters
 TIP_LINENUM     = Regelnummers in-/uitschakelen
 TIP_PARSPACE    = Alineaafstand...
 TIP_SAVE        = Opslaan  (Ctrl+S)
+TIP_MARKDOWN_SOURCE = Markdown-bron weergeven / bewerken
 TIP_SAVE_FTP    = Opslaan op FTP-server
 TIP_PREVIEW     = Voorvertonen op internet.
 TIP_LANG_UI     = Interfacetaal
@@ -682,7 +700,7 @@ SCF_RELOAD_FILE = Bestand herladen
 SCD_RELOAD_FILE = Het huidige bestand opnieuw laden van schijf of FTP en lokale wijzigingen verwerpen
 
 # ── Added for completeness ──
-CREDITS_CMARK_GFM  = cmark-gfm is een uitgebreide CommonMark-parser met ondersteuning voor GitHub Flavored Markdown. NSBEdit verplaatst de Markdown-renderer van de AI-weergave naar cmark-gfm, zodat de antwoordweergave geen markdown-regels meer verzint in RichEdit. Gelicentieerd onder de BSD 2-Clause-licentie.\n\n
+CREDITS_CMARK_GFM  = cmark-gfm is een uitgebreide CommonMark-parser met ondersteuning voor GitHub Flavored Markdown. NSBEdit gebruikt cmark-gfm voor AI-antwoorden en Markdown-documenten, inclusief HTML→RTF WYSIWYG-weergave. Gelicentieerd onder de BSD 2-Clause-licentie.\n\n
 
 
 MENU_AI_MANAGE_MODELS = 'Manage model's'

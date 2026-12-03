@@ -2534,7 +2534,7 @@ static void Ai_RenderConversation(HWND hwnd)
 
         st->turnAnchors.push_back(GetWindowTextLengthW(hLog));
 
-        Ai_AppendRichRun(hLog, youLabel, &kYou, &kNormal, false);
+        Ai_AppendRichRun(hLog, youLabel + L"\r\n", &kYou, &kNormal, false);
         Ai_AppendRichRun(hLog, prompt + L"\r\n", &kNormal, &kNormal, false);
         for (const std::string& b64 : turn.images) {
             std::string png = Ai_Base64Decode(b64);
@@ -2552,7 +2552,7 @@ static void Ai_RenderConversation(HWND hwnd)
         Ai_UnescapeModelText(md);
         Ai_AppendMarkdownBlocks(hLog, md);
 
-        copyAll += youLabel + prompt + L"\n\n" + ollamaLabel + L"\n" + replyMd + L"\n\n";
+        copyAll += youLabel + L"\n" + prompt + L"\n\n" + ollamaLabel + L"\n" + replyMd + L"\n\n";
     }
 
     st->answerCopyText = copyAll;
@@ -5355,6 +5355,23 @@ static std::wstring Ai_ExtractWebQuery(const std::wstring& prompt)
     return L"";
 }
 
+static std::vector<std::wstring> Ai_ExtractHttpUrls(const std::wstring& text)
+{
+    std::vector<std::wstring> urls;
+    std::wregex urlRe(L"https?://[^\\s<>\"'\\]\\[{}]+", std::regex::icase);
+    std::wsregex_iterator it(text.begin(), text.end(), urlRe);
+    std::wsregex_iterator end;
+    for (; it != end; ++it) {
+        std::wstring url = it->str();
+        while (!url.empty() && (url.back() == L'.' || url.back() == L',' ||
+                                url.back() == L';' || url.back() == L':' ||
+                                url.back() == L')')) url.pop_back();
+        if (std::find(urls.begin(), urls.end(), url) == urls.end())
+            urls.push_back(url);
+    }
+    return urls;
+}
+
 // Grep the project for the search terms and return matching code snippets with a
 // few lines of surrounding context (so a whole small function is captured).  This
 // lets the model rewrite a function without ingesting the entire file.
@@ -6023,6 +6040,7 @@ static void Ai_DoSend(HWND hwnd)
     if (hInput) SetWindowTextW(hInput, L"");
 
     std::wstring userLine = Ne_Ls(L"AI_LOG_USER_PREFIX");
+    userLine += L"\r\n";
     userLine += prompt;
     st->answerIntroText = userLine;
     Ai_AppendLog(hwnd, userLine);
@@ -6102,6 +6120,45 @@ static void Ai_DoSend(HWND hwnd)
             } else {
                 Ai_SearchStatus(hwnd, Ne_Ls(L"AI_SEARCH_WEB_NONE"));
             }
+        }
+
+        std::vector<std::wstring> directUrls = Ai_ExtractHttpUrls(prompt);
+        if (!directUrls.empty()) {
+            Ai_SearchStatus(hwnd, Ne_Ls(L"AI_URL_READING"));
+            bool anyUrlText = false;
+            for (const std::wstring& url : directUrls) {
+                std::wstring pageText, fetchError;
+                if (NeAiClient_FetchUrlText(url, pageText, fetchError) && !pageText.empty()) {
+                    anyUrlText = true;
+                    webBlock += L"[WEB PAGE SOURCE\r\n";
+                    webBlock += L"URL: " + url + L"\r\n";
+                    webBlock += pageText + L"\r\n";
+                    webBlock += L"[END WEB PAGE SOURCE]\r\n\r\n";
+                }
+            }
+            if (anyUrlText)
+                Ai_SearchStatus(hwnd, Ne_Ls(L"AI_URL_DONE"));
+        }
+
+        std::wstring promptWithoutUrls = prompt;
+        for (const std::wstring& url : directUrls) {
+            size_t pos = 0;
+            while ((pos = promptWithoutUrls.find(url, pos)) != std::wstring::npos)
+                promptWithoutUrls.erase(pos, url.size());
+        }
+        while (!promptWithoutUrls.empty() && iswspace(promptWithoutUrls.front()))
+            promptWithoutUrls.erase(promptWithoutUrls.begin());
+        while (!promptWithoutUrls.empty() && iswspace(promptWithoutUrls.back()))
+            promptWithoutUrls.pop_back();
+
+        if (!directUrls.empty() && !promptWithoutUrls.empty()) {
+            webBlock += L"The fetched web-page source above is evidence for the user's request. "
+                        L"Answer the user's question from this source, do not invent facts, and "
+                        L"mention uncertainty if the source is insufficient.\r\n\r\n";
+        } else if (!directUrls.empty()) {
+            webBlock += L"The user supplied only web URL(s). Read the fetched web-page source "
+                        L"above and describe or summarize it concisely. Include the page's main "
+                        L"topic, key facts and conclusion; do not invent facts.\r\n\r\n";
         }
     }
 

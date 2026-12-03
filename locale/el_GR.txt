@@ -52,6 +52,12 @@ PREF_EDITOR_DARK_BG    = Σκοτεινό φόντο για απλό κείμε�
 MENU_HELP       = &Βοήθεια
 MENU_SHORTCUTS  = &Συντομεύσεις πληκτρολογίου...\tF1
 MENU_ABOUT      = &Σχετικά με το NSBEdit
+MENU_CHECK_UPDATE = &Έλεγχος για νέα έκδοση
+UPDATE_TITLE = Ενημέρωση NSBEdit
+UPDATE_AVAILABLE = Διατίθεται νέα έκδοση του NSBEdit.\n\nΤρέχουσα έκδοση: %s\nΝέα έκδοση: %s\n\nΝα ανοίξει η σελίδα λήψης;
+UPDATE_LATEST = Έχετε ήδη την πιο πρόσφατη έκδοση.\n\nΤρέχουσα έκδοση: %s
+UPDATE_DOWNLOAD = Λήψη
+UPDATE_LATER = Αργότερα
 
 BTN_AI          = ΤΝ
 TIP_AI          = Ρώτα το ΤΝ.
@@ -112,6 +118,8 @@ AI_MENU_MODEL = Μοντέλο
 AI_MENU_LOG = Αρχείο καταγραφής
 AI_MENU_HELP = Βοήθεια
 AI_LOG_USER_PREFIX = Εσύ:
+AI_URL_READING = 🌐 Ανάγνωση της ιστοσελίδας…
+AI_URL_DONE = 🌐 Το κείμενο της ιστοσελίδας προστέθηκε στην ερώτηση
 AI_LOG_CLOUD_NEEDS_SIGNIN = Επιλέχθηκε λειτουργία  Σύννεφο, αλλά δεν έχετε συνδεθεί ακόμα.
 # ── AI cloud ──────────────────────────────────────────────
 AI_LOG_CLOUD_MODEL_SELECTED = Επιλέχθηκε μοντέλο  Σύννεφο:
@@ -154,6 +162,7 @@ REGEX_GUIDE_TEXT = T|Οδηγός αναφοράς Regex\nS|Ένας μικρό�
 MENU_CONVERT        = Μετα&τροπή
 MENU_CONV_TO_PLAIN  = Αφαίρεση μορφοποίησης — αποθήκευση ως απλό κείμενο
 MENU_CONV_TO_RTF    = Προσθήκη &μορφοποίησης — δημιουργία RTF
+MENU_CONV_TO_MARKDOWN = Μετατροπή σε &Markdown
 MENU_CONV_TO_HTML5  = Εξαγωγή ως &HTML 5...
 MSG_HTML5_ERR       = Αποτυχία μετατροπής HTML.
 MSG_HTML5_SAVE_ERR  = Αδύνατη η εγγραφή αρχείου HTML.
@@ -176,6 +185,14 @@ ENC_UNKNOWN     = Απλό κείμενο
 
 # ── Convert messages ─────────────────────────────────────────────────────────
 MSG_CONV_LOSSY  = Η αφαίρεση μορφοποίησης RTF θα διαγράψει όλες τις έντονες γραφές, τα πλάγια, τα χρώματα και άλλα εφέ εμπλουτισμένου κειμένου.\n\nΣυνέχεια και αποθήκευση ως απλό κείμενο;
+DLG_SAVE_IMAGES = Αποθήκευση ενσωματωμένων εικόνων
+DLG_CONV_IMAGES = Ενσωματωμένες εικόνες
+MSG_CONV_IMAGES = Αυτό το έγγραφο περιέχει ενσωματωμένες εικόνες.\n\nΝα αποθηκευτούν ως αρχεία PNG σε έναν φάκελο ή να διαγραφούν οριστικά πριν τη μετατροπή σε απλό κείμενο;
+BTN_SAVE_IMAGES = Αποθήκευση εικόνων
+BTN_DELETE_IMAGES = Διαγραφή εικόνων
+DLG_DELETE_IMAGES = Διαγραφή ενσωματωμένων εικόνων
+MSG_DELETE_IMAGES_IRREVERSIBLE = Η διαγραφή των εικόνων δεν μπορεί να αναιρεθεί.\n\nΝα διαγραφούν οριστικά όλες οι ενσωματωμένες εικόνες;
+BTN_DELETE = Διαγραφή
 MSG_ENC_LOSSY   = Ορισμένοι χαρακτήρες μπορεί να μην αναπαρίστανται στην επιλεγμένη κωδικοποίηση και θα αντικατασταθούν με ";" ή παρόμοιο.\n\nΣυνέχεια;
 MSG_DEL_PLAIN_FILE = Το έγγραφο αποθηκεύτηκε ως αρχείο RTF.\n\nΔιαγραφή του αρχικού αρχείου απλού κειμένου;
 
@@ -270,6 +287,7 @@ TIP_CASE        = Εναλλαγή πεζών/κεφαλαίων  (ΚΕΦΑΛΑ�
 TIP_LINENUM     = Εναλλαγή αριθμών γραμμής
 TIP_PARSPACE    = Απόσταση παραγράφου...
 TIP_SAVE        = Αποθήκευση  (Ctrl+S)
+TIP_MARKDOWN_SOURCE = Εμφάνιση / επεξεργασία πηγής Markdown
 TIP_SAVE_FTP    = Αποθήκευση στον διακομιστή FTP
 TIP_PREVIEW     = Προεπισκόπηση στο διαδίκτυο.
 TIP_LANG_UI     = Γλώσσα διεπαφής
@@ -696,7 +714,7 @@ SCF_RELOAD_FILE   = Επαναφόρτωση αρχείου
 SCD_RELOAD_FILE   = Επαναφόρτωση του τρέχοντος αρχείου από τον δίσκο ή το FTP, απορρίπτοντας τις τοπικές αλλαγές
 
 # ── Added for completeness ──
-CREDITS_CMARK_GFM  = Το cmark-gfm είναι ένας εκτεταμένος αναλυτής CommonMark με υποστήριξη GitHub Flavored Markdown. Το NSBEdit μεταφέρει τον renderer Markdown της προβολής AI στο cmark-gfm, ώστε η προβολή απαντήσεων να σταματήσει να εφευρίσκει κανόνες markdown στο RichEdit. Αδειοδοτείται υπό την άδεια BSD 2-Clause.\n\n
+CREDITS_CMARK_GFM  = Το cmark-gfm είναι ένας εκτεταμένος αναλυτής CommonMark με υποστήριξη GitHub Flavored Markdown. Το NSBEdit χρησιμοποιεί το cmark-gfm για απαντήσεις AI και έγγραφα Markdown, συμπεριλαμβανομένης της απόδοσης HTML→RTF WYSIWYG. Αδειοδοτείται υπό την άδεια BSD 2-Clause.\n\n
 
 
 MENU_AI_MANAGE_MODELS = 'Δυατοποίηση Μоделей'

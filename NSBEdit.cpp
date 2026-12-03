@@ -3279,6 +3279,7 @@ bool Ne_ShowInputDialog(HWND parent, const wchar_t* title, const wchar_t* prompt
                         const std::wstring& initialValue = L"", bool password = false); // forward
 static bool Ne_LoadPathIntoEditor(HWND hwnd, const std::wstring& path);
 static void Ne_CaptureMarkdownSource(NeTabDoc* doc);
+static void Ne_SyncMarkdownFromRichEdit(NeTabDoc* doc);
 static void Ne_ShowMarkdownSource(HWND hwnd, NeTabDoc* doc);
 static void Ne_ShowMarkdownWysiwyg(HWND hwnd, NeTabDoc* doc);
 static bool Ne_IsMarkdownPath(const std::wstring& path);
@@ -9263,9 +9264,12 @@ static bool Ne_LoadPathIntoEditor(HWND hwnd, const std::wstring& path)
         doc->langUserSet = false;
 
         std::string rtfBytes = NeMarkdown_MdToRtf(markdown);
+        SendMessageW(hEdit, WM_SETREDRAW, FALSE, 0);
         doc->suppressChange = true;
         Ne_StreamIn(hEdit, rtfBytes, true);
         doc->suppressChange = false;
+        SendMessageW(hEdit, WM_SETREDRAW, TRUE, 0);
+        RedrawWindow(hEdit, NULL, NULL, RDW_INVALIDATE | RDW_UPDATENOW);
 
         SendMessageW(hEdit, EM_SETBKGNDCOLOR, 0, RGB(255, 255, 255));
         SendMessageW(hEdit, EM_SETTARGETDEVICE, 0, 0);
@@ -9555,7 +9559,7 @@ static bool Ne_SaveToPath(HWND hwnd, const std::wstring& path)
                                     doc->markdownSource.data(), wlen);
             }
         } else if (doc->hEdit) {
-            doc->markdownSource = NeMarkdown_RichEditToMd(doc->hEdit);
+            Ne_SyncMarkdownFromRichEdit(doc);
         }
 
         int u8len = WideCharToMultiByte(CP_UTF8, 0,
@@ -10042,9 +10046,8 @@ static void Ne_SessionSave(HWND hwnd)
             std::wstring markdown = doc->markdownSource;
             if (doc->markdownSourceView && doc->hSci)
                 Ne_CaptureMarkdownSource(doc);
-            else if (doc->hEdit) {
-                doc->markdownSource = NeMarkdown_RichEditToMd(doc->hEdit);
-            }
+            else if (doc->hEdit)
+                Ne_SyncMarkdownFromRichEdit(doc);
             markdown = doc->markdownSource;
             int u8len = WideCharToMultiByte(CP_UTF8, 0, markdown.c_str(),
                                             (int)markdown.size(), NULL, 0, NULL, NULL);
@@ -15391,6 +15394,14 @@ static void Ne_CaptureMarkdownSource(NeTabDoc* doc)
     }
 }
 
+static void Ne_SyncMarkdownFromRichEdit(NeTabDoc* doc)
+{
+    if (!doc || !doc->isMarkdown || !doc->hEdit) return;
+    // Markdown source is the persisted truth. Capture RichEdit formatting only
+    // at explicit boundaries (mode switch/save), never during EN_CHANGE typing.
+    doc->markdownSource = NeMarkdown_RichEditToMd(doc->hEdit);
+}
+
 static bool Ne_ConfigureMarkdownSource(HWND hSci)
 {
     if (!hSci) return false;
@@ -15404,7 +15415,7 @@ static void Ne_ShowMarkdownSource(HWND hwnd, NeTabDoc* doc)
     if (!hwnd || !doc || !doc->isMarkdown) return;
     SendMessageW(hwnd, WM_SETREDRAW, FALSE, 0);
     if (!doc->markdownSourceView && doc->hEdit)
-        doc->markdownSource = NeMarkdown_RichEditToMd(doc->hEdit);
+        Ne_SyncMarkdownFromRichEdit(doc);
 
     if (doc->hSci) {
         Ne_DetachSciScrollbars(doc->hSci);
@@ -15474,10 +15485,12 @@ static void Ne_ShowMarkdownWysiwyg(HWND hwnd, NeTabDoc* doc)
     }
 
     std::string rtf = NeMarkdown_MdToRtf(doc->markdownSource);
+    SendMessageW(doc->hEdit, WM_SETREDRAW, FALSE, 0);
     doc->suppressChange = true;
     Ne_StreamIn(doc->hEdit, rtf, true);
     doc->suppressChange = false;
     doc->markdownSourceView = false;
+    SendMessageW(doc->hEdit, WM_SETREDRAW, TRUE, 0);
     SendMessageW(doc->hEdit, EM_SETBKGNDCOLOR, 0, RGB(255,255,255));
     SendMessageW(doc->hEdit, EM_SETTARGETDEVICE, 0, 0);
     ShowWindow(doc->hEdit, SW_SHOW);
@@ -16698,11 +16711,16 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             NeTabDoc* docB = NeTabs_GetActiveDoc(hwnd);
             if (docB && docB->isMarkdown && docB->markdownSourceView && docB->hSci) {
                 Ne_MdWrapSourceSelection(docB->hSci, "**", "**");
+                Ne_CaptureMarkdownSource(docB);
                 SetFocus(docB->hSci); return 0;
             }
             CHARRANGE cr = {}; SendMessageW(hEdit, EM_EXGETSEL, 0, (LPARAM)&cr);
             Ne_ToggleEffect(hEdit, CFM_BOLD, CFE_BOLD);
             SendMessageW(hEdit, EM_EXSETSEL, 0, (LPARAM)&cr);
+            // Bold changed RichEdit formatting; capture it into the sole Markdown
+            // source immediately so switching views cannot lose the marker.
+            if (docB && docB->isMarkdown)
+                Ne_SyncMarkdownFromRichEdit(docB);
             Ne_SyncToolbar(hwnd, hEdit); SetFocus(hEdit); return 0;
         }
         if (wmId == IDC_NE_ITALIC) {
@@ -17075,6 +17093,14 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                 NeTabs_UpdateTabTitle(hwnd, idx);
                 Ne_UpdateTitle(hwnd);
                 Ne_UpdateStatusText(hwnd);
+                // Markdown WYSIWYG is rendered once from markdownSource. A typed
+                // character must not rebuild horizontal rules, gutters or squiggles
+                // across the whole document, which visibly flickers letter-by-letter.
+                if (doc->isMarkdown && !doc->markdownSourceView) {
+                    KillTimer(hwnd, NE_TIMER_SESSION_SAVE);
+                    SetTimer(hwnd, NE_TIMER_SESSION_SAVE, 1200, NULL);
+                    break;
+                }
                 // Notify custom scrollbars that content dimensions may have changed
                 auto ih = s_sbH.find(hSrcEdit);
                 if (ih != s_sbH.end() && ih->second) msb_notify_content_changed(ih->second);

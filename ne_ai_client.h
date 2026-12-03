@@ -64,6 +64,11 @@ struct NeAiWebResult {
 bool NeAiClient_WebSearch(const std::wstring& query, int maxResults,
 	std::vector<NeAiWebResult>& out, std::wstring& outError);
 
+// Fetches a direct HTTP/HTTPS URL and converts a plain-text or HTML response
+// into readable UTF-16 text. Returns false on network, status or parsing failure.
+bool NeAiClient_FetchUrlText(const std::wstring& url,
+	std::wstring& outText, std::wstring& outError);
+
 typedef void (*NeAiOllamaChunkFn)(void* context, const std::wstring& chunk);
 bool NeAiClient_PullOllamaModel(const std::wstring& model, void* context,
 	NeAiPullProgressFn onProgress, std::wstring& outError);

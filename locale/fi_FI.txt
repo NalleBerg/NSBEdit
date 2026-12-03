@@ -41,6 +41,12 @@ MENU_HELP       = &Ohje
 MENU_SHORTCUTS  = &Pikanäppäimet...\tF1
 MENU_REGEX_GUIDE = &Regex-opas
 MENU_ABOUT      = &Tietoja NSBEditistä
+MENU_CHECK_UPDATE = &Tarkista uusi versio
+UPDATE_TITLE = NSBEdit-päivitys
+UPDATE_AVAILABLE = Uusi NSBEdit-versio on saatavilla.\n\nNykyinen versio: %s\nUusi versio: %s\n\nAvataanko lataussivu?
+UPDATE_LATEST = Sinulla on jo uusin versio.\n\nNykyinen versio: %s
+UPDATE_DOWNLOAD = Lataa
+UPDATE_LATER = Myöhemmin
 BTN_AI          = AI
 TIP_AI          = Kysy tekoälyltä
 AI_WAKING_OLLAMA = Kysytään Ollamalta, odota hetki!
@@ -99,6 +105,8 @@ AI_MENU_MODEL = Malli
 AI_MENU_LOG = Loki
 AI_MENU_HELP = Ohje
 AI_LOG_USER_PREFIX = Sinä:
+AI_URL_READING = 🌐 Luetaan verkkosivua…
+AI_URL_DONE = 🌐 Verkkosivun teksti lisättiin kysymykseen
 AI_LOG_CLOUD_NEEDS_SIGNIN = Pilvitila on valittu, mutta et ole vielä kirjautunut sisään.
 # ── AI cloud ──────────────────────────────────────────────
 AI_LOG_CLOUD_MODEL_SELECTED = Pilvimalli valittu:
@@ -150,6 +158,7 @@ REGEX_GUIDE_CLEAR = Tyhjennä haku
 MENU_CONVERT        = &Muunna
 MENU_CONV_TO_PLAIN  = Poista muotoilu — tallenna tekstitiedostona
 MENU_CONV_TO_RTF    = Lisää &muotoilu — tee RTF
+MENU_CONV_TO_MARKDOWN = Muunna &Markdowniksi
 MENU_CONV_TO_HTML5  = Vie &HTML 5 -muotoon...
 MSG_HTML5_ERR       = HTML-muunnos epäonnistui.
 MSG_HTML5_SAVE_ERR  = HTML-tiedostoa ei voitu kirjoittaa.
@@ -172,6 +181,14 @@ ENC_UNKNOWN     = Pelkkä teksti
 
 # ── Convert messages ─────────────────────────────────────────────────────────
 MSG_CONV_LOSSY  = RTF-muotoilun poistaminen hylkää kaikki lihavoinnit, kursiivit, värit ja muut tehosteet.\n\nJatketaanko ja tallennetaan pelkkänä tekstinä?
+DLG_SAVE_IMAGES = Tallenna upotetut kuvat
+DLG_CONV_IMAGES = Upotetut kuvat
+MSG_CONV_IMAGES = Tämä asiakirja sisältää upotettuja kuvia.\n\nTallennetaanko ne PNG-tiedostoina kansioon vai poistetaanko ne pysyvästi ennen tekstimuotoon muuttamista?
+BTN_SAVE_IMAGES = Tallenna kuvat
+BTN_DELETE_IMAGES = Poista kuvat
+DLG_DELETE_IMAGES = Poista upotetut kuvat
+MSG_DELETE_IMAGES_IRREVERSIBLE = Kuvien poistamista ei voi perua.\n\nPoistetaanko kaikki upotetut kuvat pysyvästi?
+BTN_DELETE = Poista
 MSG_ENC_LOSSY   = Joitakin merkkejä ei ehkä voida esittää valitussa merkistökoodauksessa, ja ne korvataan merkillä "?" tai vastaavalla.\n\nJatketaanko?
 MSG_DEL_PLAIN_FILE = Asiakirja on tallennettu RTF-tiedostona.\n\nPoistetaanko alkuperäinen tekstitiedosto?
 
@@ -269,6 +286,7 @@ TIP_CASE        = Vaihda kirjainkoko  (ISOT / pienet / Otsikko)
 TIP_LINENUM     = Rivinumerot
 TIP_PARSPACE    = Kappaleväli...
 TIP_SAVE        = Tallenna  (Ctrl+S)
+TIP_MARKDOWN_SOURCE = Näytä / muokkaa Markdown-lähdettä
 TIP_SAVE_FTP    = Tallenna FTP-palvelimelle
 TIP_PREVIEW     = Esikatsele verkossa.
 TIP_LANG_UI     = Käyttöliittymän kieli
@@ -520,7 +538,7 @@ CREDITS_MINGW      = MinGW-W64-projekti tarjoaa täydellisen ajonaikaisen ympär
 CREDITS_SQLITE     = SQLite on pieni, nopea ja itsenäinen, public domain -lisensoitu SQL-tietokantamoottori, jonka on tehnyt D. Richard Hipp. NSBEdit sisällyttää SQLite-amalgaamin ja tallentaa lähes kaiken pysyvän tilansa yhteen paikalliseen tietokantaan: sovelluksen asetukset ja määritykset, FTP/SFTP-yhteysprofiilit, viimeisimpien tiedostojen luettelon, projektimääritykset (tyyppi, käännös- ja suorituskomennot), sisäänrakennetut lisenssitekstit, tallennetut tekoälykeskustelut ja istunnon täyden palautuksen — jokaisen avoimen välilehden kohdistimen ja vierityksen sijainnin sekä mahdollisen tallentamattoman sisällön kera.\n\n
 CREDITS_CURL       = libcurl on ilmainen, avoimen lähdekoodin URL-siirtokirjasto, jonka on tehnyt Daniel Stenberg. libssh2 on avoimen lähdekoodin SSH2-protokollakirjasto. NSBEdit käyttää molempia FTP- ja SFTP-tiedostonsiirtoon etämuokkausta varten.\n\n
 CREDITS_RTF2HTML   = rtf2html on avoimen lähdekoodin RTF-HTML-muunninkirjasto, jonka on tehnyt Valentyn Lavrinenko. NSBEdit käyttää sitä Rich Text -dokumenttien viemiseen HTML5-muotoon. Lisensoitu GNU Lesser General Public License v2.1 (LGPLv2.1) -lisenssillä.\n\n
-CREDITS_CMARK_GFM  = cmark-gfm on laajennettu CommonMark-jäsennin, jossa on GitHub Flavored Markdown -tuki. NSBEdit siirtää AI-näkymän Markdown-renderöijän cmark-gfmiin, jotta vastausnäkymän ei tarvitse keksiä markdown-sääntöjä RichEditissä. Lisensoitu BSD 2-Clause License -lisenssillä.\n\n
+CREDITS_CMARK_GFM  = cmark-gfm on laajennettu CommonMark-jäsennin, jossa on GitHub Flavored Markdown -tuki. NSBEdit käyttää cmark-gfmiä AI-vastauksissa ja Markdown-asiakirjoissa, mukaan lukien HTML→RTF WYSIWYG-esitys. Lisensoitu BSD 2-Clause License -lisenssillä.\n\n
 CREDITS_OLLAMA     = Ollama on avoimen lähdekoodin paikallinen AI-ajoympäristö. NSBEdit käyttää sitä valinnaisiin paikallisiin AI-ehdotuksiin ja agenttitilaan.\n\n
 
 # ── Projekti (AI-työtila) ────────────────────────────────────────────────────

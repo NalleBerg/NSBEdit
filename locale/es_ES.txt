@@ -41,6 +41,12 @@ MENU_HELP       = &Ayuda
 MENU_SHORTCUTS  = &Atajos de teclado...\tF1
 MENU_REGEX_GUIDE = &Guía de regex
 MENU_ABOUT      = &Acerca de NSBEdit
+MENU_CHECK_UPDATE = &Buscar nueva versión
+UPDATE_TITLE = Actualización de NSBEdit
+UPDATE_AVAILABLE = Hay una nueva versión de NSBEdit disponible.\n\nVersión actual: %s\nVersión nueva: %s\n\n¿Abrir la página de descarga?
+UPDATE_LATEST = Ya tiene la versión más reciente.\n\nVersión actual: %s
+UPDATE_DOWNLOAD = Descargar
+UPDATE_LATER = Más tarde
 BTN_AI          = IA
 TIP_AI          = Preguntar a la IA
 AI_WAKING_OLLAMA = Preguntando a Ollama, espere por favor.
@@ -99,6 +105,8 @@ AI_MENU_MODEL = Modelo
 AI_MENU_LOG = Registro
 AI_MENU_HELP = Ayuda
 AI_LOG_USER_PREFIX = Tú:
+AI_URL_READING = 🌐 Leyendo la página web…
+AI_URL_DONE = 🌐 El texto de la página web se añadió a la pregunta
 AI_LOG_CLOUD_NEEDS_SIGNIN = El modo nube está seleccionado, pero aún no has iniciado sesión.
 # ── Nube de IA ──────────────────────────────────────────────
 AI_LOG_CLOUD_MODEL_SELECTED = Modelo de nube seleccionado:
@@ -142,6 +150,7 @@ REGEX_GUIDE_CLEAR = Limpiar búsqueda
 MENU_CONVERT        = Con&vertir
 MENU_CONV_TO_PLAIN  = Quitar formato — guardar como texto plano
 MENU_CONV_TO_RTF    = Añadir &formato — crear RTF
+MENU_CONV_TO_MARKDOWN = Convertir a &Markdown
 MENU_CONV_TO_HTML5  = Exportar como &HTML 5...
 MSG_HTML5_ERR       = La conversión a HTML falló.
 MSG_HTML5_SAVE_ERR  = No se pudo escribir el archivo HTML.
@@ -164,6 +173,14 @@ ENC_UNKNOWN     = Texto plano
 
 # ── Mensajes de conversión ───────────────────────────────────────────────────
 MSG_CONV_LOSSY  = Quitar el formato RTF descartará toda la negrita, cursiva, colores y demás efectos de texto enriquecido.\n\n¿Continuar y guardar como texto plano?
+DLG_SAVE_IMAGES = Guardar imágenes incrustadas
+DLG_CONV_IMAGES = Imágenes incrustadas
+MSG_CONV_IMAGES = Este documento contiene imágenes incrustadas.\n\n¿Guardarlas como PNG en una carpeta o eliminarlas permanentemente antes de convertir a texto plano?
+BTN_SAVE_IMAGES = Guardar imágenes
+BTN_DELETE_IMAGES = Eliminar imágenes
+DLG_DELETE_IMAGES = Eliminar imágenes incrustadas
+MSG_DELETE_IMAGES_IRREVERSIBLE = Eliminar las imágenes es irreversible.\n\n¿Eliminar permanentemente todas las imágenes incrustadas?
+BTN_DELETE = Eliminar
 MSG_ENC_LOSSY   = Puede que algunos caracteres no se puedan representar en la codificación elegida y se reemplacen por "?" o similar.\n\n¿Continuar?
 MSG_DEL_PLAIN_FILE = El documento se ha guardado como archivo RTF.\n\n¿Eliminar el archivo de texto plano original?
 
@@ -261,6 +278,7 @@ TIP_CASE        = Cambiar mayúsculas/minúsculas  (MAYÚS / minús / Título)
 TIP_LINENUM     = Mostrar/ocultar números de línea
 TIP_PARSPACE    = Espaciado entre párrafos...
 TIP_SAVE        = Guardar  (Ctrl+S)
+TIP_MARKDOWN_SOURCE = Mostrar / editar fuente Markdown
 TIP_SAVE_FTP    = Guardar en servidor FTP
 TIP_PREVIEW     = Vista previa en línea.
 TIP_LANG_UI     = Idioma de la interfaz
@@ -511,7 +529,7 @@ CREDITS_MINGW      = El proyecto MinGW-W64 proporciona un entorno de ejecución 
 CREDITS_SQLITE     = SQLite es un motor de base de datos SQL pequeño, rápido y autónomo, de dominio público, creado por D. Richard Hipp. NSBEdit incorpora la amalgama de SQLite y guarda casi todo su estado persistente en una única base de datos local: los ajustes y preferencias de la aplicación, los perfiles de conexión FTP/SFTP, la lista de archivos recientes, las definiciones de proyectos (tipo, comandos de compilación y ejecución), los textos de licencia integrados, las conversaciones de IA guardadas y la restauración completa de la sesión: cada pestaña abierta con su posición de cursor y de desplazamiento y cualquier contenido sin guardar.\n\n
 CREDITS_CURL       = libcurl es una biblioteca libre y de código abierto de transferencia de URL de Daniel Stenberg. libssh2 es una biblioteca de código abierto del protocolo SSH2. NSBEdit usa ambas para implementar la transferencia de archivos FTP y SFTP en la edición remota.\n\n
 CREDITS_RTF2HTML   = rtf2html es una biblioteca de código abierto de conversión de RTF a HTML de Valentyn Lavrinenko. NSBEdit la usa para exportar documentos de texto enriquecido como HTML5. Bajo la Licencia Pública General Reducida de GNU v2.1 (LGPLv2.1).\n\n
-CREDITS_CMARK_GFM  = cmark-gfm es un analizador CommonMark ampliado con compatibilidad con GitHub Flavored Markdown. NSBEdit está trasladando el renderizador de Markdown de la vista de IA a cmark-gfm para que la vista de respuestas deje de inventar reglas de markdown en RichEdit. Bajo la licencia BSD de 2 cláusulas.\n\n
+CREDITS_CMARK_GFM  = cmark-gfm es un analizador CommonMark ampliado con compatibilidad con GitHub Flavored Markdown. NSBEdit usa cmark-gfm para respuestas de IA y documentos Markdown, incluida la representación WYSIWYG HTML→RTF. Bajo la licencia BSD de 2 cláusulas.\n\n
 CREDITS_OLLAMA     = Ollama es un entorno de ejecución de IA local y de código abierto. NSBEdit lo usa para sugerencias de IA locales opcionales y el modo agente.\n\n
 
 # ── Project (AI workspace) ────────────────────────────────────────────────────

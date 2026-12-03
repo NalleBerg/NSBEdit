@@ -60,6 +60,8 @@ AI_MENU_MODEL = Modell
 AI_MENU_LOG = Protokoll
 AI_MENU_HELP = Hilfe
 AI_LOG_USER_PREFIX = Du:
+AI_URL_READING = 🌐 Webseite wird gelesen…
+AI_URL_DONE = 🌐 Webseitentext wurde zur Anfrage hinzugefügt
 AI_LOG_CLOUD_NEEDS_SIGNIN = Cloud-Modus ist ausgewählt, aber Sie sind noch nicht angemeldet.
 # ── KI-Cloud ──────────────────────────────────────────────
 AI_LOG_CLOUD_MODEL_SELECTED = Cloud-Modell ausgewählt:
@@ -132,6 +134,12 @@ PREF_EDITOR_DARK_BG    = Dunkler Hintergrund für reinen Text und Code
 MENU_HELP       = &Hilfe
 MENU_SHORTCUTS  = &Tastenkürzel...\tF1
 MENU_ABOUT      = &Über NSBEdit
+MENU_CHECK_UPDATE = &Nach neuer Version suchen
+UPDATE_TITLE = NSBEdit-Aktualisierung
+UPDATE_AVAILABLE = Eine neue NSBEdit-Version ist verfügbar.\n\nAktuelle Version: %s\nNeue Version: %s\n\nDownloadseite öffnen?
+UPDATE_LATEST = Sie verwenden bereits die neueste Version.\n\nAktuelle Version: %s
+UPDATE_DOWNLOAD = Herunterladen
+UPDATE_LATER = Später
 BTN_AI          = KI
 TIP_AI          = Frag nach KI.
 REGEX_GUIDE_TITLE = Regex-Leitfaden
@@ -145,6 +153,7 @@ REGEX_GUIDE_TEXT = T|Regex-Referenzleitfaden\nS|Ein kleiner Lernleitfaden für N
 MENU_CONVERT        = K&onvertieren
 MENU_CONV_TO_PLAIN  = Formatierung entfernen — als Nur-Text speichern
 MENU_CONV_TO_RTF    = &Formatierung hinzufügen — RTF erstellen
+MENU_CONV_TO_MARKDOWN = In &Markdown konvertieren
 MENU_CONV_TO_HTML5  = Als &HTML 5 exportieren...
 MSG_HTML5_ERR       = HTML-Konvertierung fehlgeschlagen.
 MSG_HTML5_SAVE_ERR  = HTML-Datei konnte nicht geschrieben werden.
@@ -167,6 +176,14 @@ ENC_UNKNOWN     = Nur-Text
 
 # ── Convert messages ─────────────────────────────────────────────────────────
 MSG_CONV_LOSSY  = Durch das Entfernen der RTF-Formatierung gehen alle Fettschrift-, Kursiv-, Farb- und anderen Texteffekte verloren.\n\nFortfahren und als Nur-Text speichern?
+DLG_SAVE_IMAGES = Eingebettete Bilder speichern
+DLG_CONV_IMAGES = Eingebettete Bilder
+MSG_CONV_IMAGES = Dieses Dokument enthält eingebettete Bilder.\n\nAls PNG-Dateien in einem Ordner speichern oder vor der Textkonvertierung dauerhaft löschen?
+BTN_SAVE_IMAGES = Bilder speichern
+BTN_DELETE_IMAGES = Bilder löschen
+DLG_DELETE_IMAGES = Eingebettete Bilder löschen
+MSG_DELETE_IMAGES_IRREVERSIBLE = Das Löschen der Bilder kann nicht rückgängig gemacht werden.\n\nAlle eingebetteten Bilder dauerhaft löschen?
+BTN_DELETE = Löschen
 MSG_ENC_LOSSY   = Einige Zeichen können in der gewählten Kodierung möglicherweise nicht dargestellt werden und werden durch «?» oder ähnliches ersetzt.\n\nFortfahren?
 MSG_DEL_PLAIN_FILE = Das Dokument wurde als RTF-Datei gespeichert.\n\nSoll die ursprüngliche Nur-Text-Datei gelöscht werden?
 
@@ -263,6 +280,7 @@ TIP_CASE        = Groß-/Kleinschreibung wechseln  (GROSS / klein / Erster Buchs
 TIP_LINENUM     = Zeilennummern umschalten
 TIP_PARSPACE    = Absatzabstand...
 TIP_SAVE        = Speichern  (Ctrl+S)
+TIP_MARKDOWN_SOURCE = Markdown-Quelle anzeigen / bearbeiten
 TIP_SAVE_FTP    = Auf FTP-Server speichern
 TIP_PREVIEW     = Online-Vorschau
 TIP_LANG_UI     = Oberflächensprache
@@ -688,7 +706,7 @@ SCF_RELOAD_FILE   = Datei neu laden
 SCD_RELOAD_FILE   = Aktuelle Datei von Datenträger oder FTP neu laden und lokale Änderungen verwerfen
 
 # ── Added for completeness ──
-CREDITS_CMARK_GFM  = cmark-gfm ist ein erweiterter CommonMark-Parser mit Unterstützung für GitHub Flavored Markdown. NSBEdit stellt den Markdown-Renderer der KI-Ansicht auf cmark-gfm um, damit die Antwortansicht keine Markdown-Regeln mehr in RichEdit erfindet. Lizenziert unter der BSD-2-Clause-Lizenz.\n\n
+CREDITS_CMARK_GFM  = cmark-gfm ist ein erweiterter CommonMark-Parser mit Unterstützung für GitHub Flavored Markdown. NSBEdit verwendet cmark-gfm für KI-Antworten und Markdown-Dokumente, einschließlich HTML→RTF-WYSIWYG-Darstellung. Lizenziert unter der BSD-2-Clause-Lizenz.\n\n
 
 
 

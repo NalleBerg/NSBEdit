@@ -41,6 +41,20 @@
 
   File                                          Description
   ──────────────────────────────────────────────────────────────────────────────
+  ne_update.h / ne_update.cpp                   NSBEdit application update checker.
+                                                Checks https://nsbedit.nalle.no/apps/
+                                                asynchronously for NSBEdit_vYYYY.MM.DD.HH zip
+                                                names, compares against NE_VERSION, and shows
+                                                an update popup only once per new version at
+                                                startup. Help -> Check for new version runs
+                                                the same check manually. Download opens
+                                                https://nsbedit.nalle.no/downloads.php in
+                                                the browser. Network failures and no-new-
+                                                version startup checks stay silent. Uses the
+                                                existing dynamic Ne_ShowChoiceDialog style
+                                                and locale keys. Full API:
+                                                API_INTERNALS\API\ne_update_API.txt.
+
   NSBEdit.cpp                                   Main application — single-file Win32 app.
                                                 WinMain, Ne_WndProc, File menu (New/Open/
                                                 Save/SaveAs/Print/Export as PDF/Exit),
@@ -786,6 +800,19 @@
                                                 each uddg= redirect back to the real URL into a
                                                 vector<NeAiWebResult>{title,url,snippet} — no API
                                                 key, used for the AI's internet-search feature.
+                                                Direct URL reading:
+                                                NeAiClient_FetchUrlText(url, outText, outError)
+                                                cracks HTTP/HTTPS, reads the response through
+                                                WinHTTP, and converts HTML to bounded readable
+                                                UTF-16 text (removes scripts/styles/navigation and
+                                                normalizes tags/whitespace). Ai_ExtractHttpUrls
+                                                extracts direct URLs from the developer prompt;
+                                                Ai_DoSend fetches each one and adds it as
+                                                "[WEB PAGE SOURCE]" context. A URL-only query
+                                                instructs the model to summarize the fetched page;
+                                                URL plus question asks the model to answer from
+                                                the source without inventing facts. Failed fetches
+                                                remain silent and do not replace the original prompt.
                                                 ALL localhost daemon calls go through
                                                 Ai_OpenLocalDaemonSession() which opens WinHTTP with
                                                 WINHTTP_ACCESS_TYPE_NO_PROXY — loopback must never be
@@ -1134,6 +1161,11 @@
                                                 AI_SEARCH_WEB / _DONE / _NONE, and folds a
                                                 "[INTERNET SEARCH RESULTS — DuckDuckGo]" block
                                                 into the prompt.
+                                                Query display: the live answer header and complete
+                                                conversation copy/render now place the localized
+                                                "You/Du/..." prefix on one line, followed by "\r\n"
+                                                and the prompt on the next line. This is used for
+                                                every locale and for copy-all text.
                                                 A large named file with no matching symbol is
                                                 read in batches (Ai_PlanBigFileChunks) and
                                                 answered map-reduce style; the spinner shows a

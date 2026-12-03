@@ -1,15 +1,25 @@
-* Fikse søk i regex guide
-* Fix copy and paste into search windows
-Let ollama look for code in file tree and find files - verbose, so I know it's actuelly searhing -
-Now it says it cannot find text i KNOW is in the project files, but I do not get any delay for search through files -
-or any feedback that it is looking through a file. I asked it to return an URL - 
-(that I know I have several of in Credits) but it returned that I have no URLs in the project.
-Fix URLs so they open URL in browser i get the pinting finger, but not the action.
-* Sjekk at RTF-funksjonaliteten er 100% (konvertering også)
-* Forbedre forover/bakover i query history (virker bare bakover nå)
-* [Ctrl]+0/+/- for AI window
-* Make it possible to copy tooltip for tab full path in editor
-Complete the sqlite3 credit.
-* Check that cloud models updates every time the AI-window is opened
-* Make the local Models aslo update when the AI window is opened, so if I install one with Ollama's interface-
-* it will show up in the AI-menu in NSBEdit next time the AI-window is opened.
+- Make the vision-enabled model understand the context (the query text) and describe the image with that context.
+	Like if the developer points to an error in th image or the selected item in a list (that is white on blue).
+	Then the vision-enabled model must understnd that and dercribe that for accuracy.
+- Image reading, file reading -> verbose
+- Add check for new version, and automatic check at startup of app, with pop-up 1 time
+- All thinking shown in another font, so the developer see that something is happening. 
+	Just stream it in the answer window, behind the spinner. 
+	I do not want the thinking to disappear like it does for you, as I often want to see how the AI
+	thought to get to the answer. (maybe use a weak yellow background on the thinking). maybe a window for 
+	thinking (popup/split window?)
+- To the convert in the NSBEdit editor, we need to be able to paste rendered AI answers (and thinking) 
+	and make them appear and be saved in the same format, i guess it's markdown (.md)
+	So it seems we need to add markdown to the convert menu, so we can write that - with it's own button row and WYSIWYG.
+- Fix
+	Du: (add \n here) https://sisyblog.nalle.no/index.php/component/content/article/fuge-solsamleren-26-november-2026?catid=2
+
+	Ollama:
+	I cannot access external URLs or browse the internet to read the content from that link. 
+	If you copy and paste the article text, I can help summarize or answer questions about it.
+		It seems we must teach ollama that.
+
+
+- Fix version number in «skip» in WinUpdate
+- Fix right click and open window flaw
+
