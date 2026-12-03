@@ -132,8 +132,6 @@ g++ -v -std=c++17 -O2 -Wall -mwindows -municode ^
     ne_projects.cpp ^
     ne_proj_templates.cpp ^
     ne_licenses.cpp ^
-    ne_markdown.cpp ^
-    ne_update.cpp ^
     spinner\spinner_dialog.cpp ^
     ai_markdown_helper.cpp ^
     copy_ai_code.cpp ^

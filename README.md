@@ -3,7 +3,7 @@
 
 # NSBEdit
 
-A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.01.11**
+A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.01.09**
 
 
 ## Download
@@ -11,8 +11,6 @@ A lightweight, standalone RTF notepad and programming editor for Windows. **v202
 Just grab **[NSBEdit.exe](NSBEdit.exe)** — no installer, no extra files, no dependencies. Drop it anywhere and run it.
 
 ## Features
-
-- **MILESTONE: Markdown editing** — open and save `.md`/`.markdown` files in a rendered white-page WYSIWYG view, or press the **`</>`** source button after the Save to FTP controls to edit syntax-highlighted Markdown in Scintilla. Switching back re-renders the source with cmark-gfm, including headings, bold/italic, links, lists, code spans, fenced code blocks and block quotes. Converting RTF or Markdown to plain text shows a loss warning and then an image dialog: save embedded PNG/JPEG images as numbered PNG files in a chosen folder, delete them with an irreversible-delete warning, or cancel. Images and object payloads are stripped from plain text instead of appearing as binary/code.
 
 - **AI: provider-neutral tooltip and query-aware image descriptions** — the AI toolbar tooltip now says **“Ask AI”** in English and uses provider-neutral AI wording in every locale, with native `ΤΝ` and `ШІ` for Greek and Ukrainian. When a text-only model receives an attached image, the vision describer now considers the developer’s original question when describing visible details, producing a more useful description without guessing or inventing content.
 

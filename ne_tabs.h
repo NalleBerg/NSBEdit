@@ -13,9 +13,6 @@
 struct NeTabDoc {
     HWND hEdit = NULL;
     std::wstring path;
-    bool isMarkdown = false;
-    std::wstring markdownSource;
-    bool markdownSourceView = false;
     bool modified = false;
     bool suppressChange = false;
     bool hasDiskStamp = false;

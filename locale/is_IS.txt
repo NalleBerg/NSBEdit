@@ -41,12 +41,6 @@ MENU_HELP       = &Hjálp
 MENU_SHORTCUTS  = &Flýtilyklar...\tF1
 MENU_REGEX_GUIDE = &Regex leiðarvísir
 MENU_ABOUT      = &Um NSBEdit
-MENU_CHECK_UPDATE = &Leita að nýrri útgáfu
-UPDATE_TITLE = Uppfærsla NSBEdit
-UPDATE_AVAILABLE = Ný útgáfa af NSBEdit er tiltæk.\n\nNúverandi útgáfa: %s\nNý útgáfa: %s\n\nOpna niðurhalssíðuna?
-UPDATE_LATEST = Þú ert þegar með nýjustu útgáfuna.\n\nNúverandi útgáfa: %s
-UPDATE_DOWNLOAD = Sækja
-UPDATE_LATER = Síðar
 BTN_AI          = AI
 TIP_AI          = Spyrja gervigreind
 AI_WAKING_OLLAMA = Spyr Ollama, vinsamlegast bíðið!
@@ -105,8 +99,6 @@ AI_MENU_MODEL = Gerð
 AI_MENU_LOG = Annáll
 AI_MENU_HELP = Hjálp
 AI_LOG_USER_PREFIX = Þú:
-AI_URL_READING = 🌐 Les vefsíðuna…
-AI_URL_DONE = 🌐 Texta vefsíðunnar var bætt við spurninguna
 AI_LOG_CLOUD_NEEDS_SIGNIN = Skýhamur er valinn, en þú ert ekki innskráður ennþá.
 # ── AI cloud ──────────────────────────────────────────────
 AI_LOG_CLOUD_MODEL_SELECTED = Skýgerð valin:
@@ -159,7 +151,6 @@ REGEX_GUIDE_CLEAR = Hreinsa leit
 MENU_CONVERT        = &Umbreyta
 MENU_CONV_TO_PLAIN  = Fjarlægja snið — vista sem hreinan texta
 MENU_CONV_TO_RTF    = Bæta við &sniði — búa til RTF
-MENU_CONV_TO_MARKDOWN = Umbreyta í &Markdown
 MENU_CONV_TO_HTML5  = Flytja út sem &HTML 5...
 MSG_HTML5_ERR       = HTML umbreyting mistókst.
 MSG_HTML5_SAVE_ERR  = Gat ekki skrifað HTML skrá.
@@ -182,14 +173,6 @@ ENC_UNKNOWN     = Hreinn texti
 
 # ── Convert messages ─────────────────────────────────────────────────────────
 MSG_CONV_LOSSY  = Fjarlæging RTF-sniðs mun eyða öllu feitletri, skáletri, litum og öðrum auðugum textaáhrifum.\n\nHalda áfram og vista sem hreinan texta?
-DLG_SAVE_IMAGES = Vista innfelldar myndir
-DLG_CONV_IMAGES = Innfelldar myndir
-MSG_CONV_IMAGES = Skjalið inniheldur innfelldar myndir.\n\nViltu vista þær sem PNG-skrár í möppu eða eyða þeim varanlega áður en skipt er í hreinan texta?
-BTN_SAVE_IMAGES = Vista myndir
-BTN_DELETE_IMAGES = Eyða myndum
-DLG_DELETE_IMAGES = Eyða innfelldum myndum
-MSG_DELETE_IMAGES_IRREVERSIBLE = Það er óafturkræft að eyða myndunum.\n\nViltu eyða öllum innfelldum myndum varanlega?
-BTN_DELETE = Eyða
 MSG_ENC_LOSSY   = Sumir stafir gætu ekki verið táknaðir í völdu kóðuninni og verða skipt út fyrir "?" eða því líkt.\n\nHalda áfram?
 MSG_DEL_PLAIN_FILE = Skjalið hefur verið vistað sem RTF skrá.\n\nEyða upprunalegu hreintextaskránni?
 
@@ -287,7 +270,6 @@ TIP_CASE        = Víxla há/lágstöfum  (UPPER / lower / Title)
 TIP_LINENUM     = Víxla línunúmerum
 TIP_PARSPACE    = Málsgreinabil...
 TIP_SAVE        = Vista  (Ctrl+S)
-TIP_MARKDOWN_SOURCE = Sýna / breyta Markdown-grein
 TIP_SAVE_FTP    = Vista á FTP-þjón
 TIP_PREVIEW     = Forskoða á netinu.
 TIP_LANG_UI     = Tungumál viðmóts
@@ -544,7 +526,7 @@ CREDITS_MINGW      = MinGW-W64 verkefnið veitir fullkomið keyrsluumhverfi fyri
 CREDITS_SQLITE     = SQLite er lítil, hröð og sjálfstæð SQL-gagnagrunnsvél í almenningseign, gerð af D. Richard Hipp. NSBEdit fellir SQLite-samsafnið inn og geymir nánast allt viðvarandi ástand sitt í einum staðbundnum gagnagrunni: stillingar og kjörstillingar forritsins, FTP/SFTP-tengiprófíla, listann yfir nýleg skjöl, verkefnaskilgreiningar (tegund, bygginga- og keyrsluskipanir), texta innbyggðra leyfa, vistuð gervigreindarsamtöl og fulla endurheimt setu — hvern opinn flipa með stöðu bendils og skruns ásamt öllu óvistuðu efni.\n\n
 CREDITS_CURL       = libcurl er ókeypis, opinn hugbúnaður fyrir skráaflutning eftir Daniel Stenberg. libssh2 er opinn SSH2 samskiptaregluhugbúnaður. NSBEdit notar báða til að framkvæma FTP og SFTP skráaflutning fyrir fjartengda ritun.\n\n
 CREDITS_RTF2HTML   = rtf2html er opinn RTF-til-HTML breytir eftir Valentyn Lavrinenko. NSBEdit notar það til að flytja út RTF skjöl sem HTML5. Leyfi: GNU Lesser General Public License v2.1 (LGPLv2.1).\n\n
-CREDITS_CMARK_GFM  = cmark-gfm er útvíkkuð CommonMark þáttun með GitHub Flavored Markdown stuðningi. NSBEdit notar cmark-gfm fyrir AI svör og Markdown skjöl, þar með talda HTML→RTF WYSIWYG birtingu. Leyfi: BSD 2-Clause License.\n\n
+CREDITS_CMARK_GFM  = cmark-gfm er útvíkkuð CommonMark þáttun með GitHub Flavored Markdown stuðningi. NSBEdit er að færa Markdown birtingu AI-svæðisins yfir í cmark-gfm svo svarsvæðið hætti að finna upp markdown reglur í RichEdit. Leyfi: BSD 2-Clause License.\n\n
 CREDITS_OLLAMA     = Ollama er opinn staðvær AI keyrsluforrit. NSBEdit notar það fyrir valfrjálsar staðværar AI tillögur og sjálfvirkan ham.\n\n
 
 # ── Project (AI workspace) ────────────────────────────────────────────────────

@@ -2,12 +2,6 @@
 
 # Changelog
 
-## v2026.12.01.11 (MILESTONE: Markdown editing — rendered WYSIWYG and editable syntax-highlighted source) - 01.12.2026 11:28
-- **MILESTONE: Markdown is now a supported NSBEdit document format.** `Convert → Convert to Markdown` turns the active document into a Markdown tab; opening or saving `.md`/`.markdown` files keeps the source as real Markdown. The Markdown toolbar button placed after Save to FTP toggles between the rendered white-page WYSIWYG view and an editable Scintilla source view.
-- **Rendered Markdown and source stay synchronized.** Switching to source mode extracts the current rendered text and formatting into Markdown. Switching back parses the source with cmark-gfm and renders headings, bold, italic, strikethrough, links, lists, block quotes, code spans and fenced code blocks with the formatting reset correctly between spans. Source mode uses Scintilla Markdown lexer syntax highlighting and follows dark/light source-editor settings.
-- **Plain-text conversion is now image-aware for RTF and Markdown.** Convert to plain text first asks for confirmation that formatting and rich content will be lost. When embedded PNG/JPEG images exist, the dialog offers **Save images** (choose a folder and export numbered PNG files), **Delete images**, or Cancel. Delete images requires a second warning stating that deletion is irreversible.
-- **Image payloads are never leaked into plain text.** RTF image/object groups and their binary hex are stripped before conversion. Residual object-replacement characters are removed, so embedded images do not appear as code-like text in `.txt` files.
-
 ## v2026.12.01.09 (Provider-neutral AI tooltip and query-aware image descriptions) - 01.12.2026 09:03
 - **AI controls are no longer presented as Ollama-only.** The AI toolbar tooltip is now “Ask AI” in English and is translated as a provider-neutral AI label in all 15 locale files, including Greek and Ukrainian native scripts (`ΤΝ` and `ШІ`). Provider-specific Ollama setup, cloud and model-management labels remain unchanged.
 - **Vision descriptions now use the developer’s question as context.** When a text-only answer model receives pasted images, the vision describer receives the original question along with the image. It preserves relevant visible details while the existing factual/no-invention rules prevent guessed labels or content. Project context and web search blocks remain answer-model context and are not added to the vision description prompt.

@@ -38,12 +38,6 @@ MENU_HELP       = &Help
 MENU_SHORTCUTS  = &Sneltoetsen...\tF1
 MENU_REGEX_GUIDE = &Regex-gids
 MENU_ABOUT      = &Over NSBEdit
-MENU_CHECK_UPDATE = &Nieuwe versie zoeken
-UPDATE_TITLE = NSBEdit-update
-UPDATE_AVAILABLE = Er is een nieuwe versie van NSBEdit beschikbaar.\n\nHuidige versie: %s\nNieuwe versie: %s\n\nDownloadpagina openen?
-UPDATE_LATEST = Je hebt al de meest recente versie.\n\nHuidige versie: %s
-UPDATE_DOWNLOAD = Downloaden
-UPDATE_LATER = Later
 BTN_AI          = AI
 TIP_AI          = Vraag de AI
 AI_WAKING_OLLAMA = Bezig met Ollama, even geduld!
@@ -102,8 +96,6 @@ AI_MENU_MODEL = Model
 AI_MENU_LOG = Log
 AI_MENU_HELP = Help
 AI_LOG_USER_PREFIX = Jij:
-AI_URL_READING = 🌐 Webpagina lezen…
-AI_URL_DONE = 🌐 Tekst van de webpagina aan de vraag toegevoegd
 AI_LOG_CLOUD_NEEDS_SIGNIN = Cloudmodus is geselecteerd, maar u bent nog niet aangemeld.
 # ── AI cloud ──────────────────────────────────────────────
 AI_LOG_CLOUD_MODEL_SELECTED = Cloudmodel geselecteerd:
@@ -147,7 +139,6 @@ REGEX_GUIDE_TEXT = T|Regex-referentiegids\nS|Een kleine leergids voor NSBEdit's 
 MENU_CONVERT        = Con&verteren
 MENU_CONV_TO_PLAIN  = Opmaak verwijderen — opslaan als platte tekst
 MENU_CONV_TO_RTF    = &Opmaak toevoegen — RTF maken
-MENU_CONV_TO_MARKDOWN = Omzetten naar &Markdown
 MENU_CONV_TO_HTML5  = Exporteren als &HTML 5...
 MSG_HTML5_ERR       = HTML-conversie mislukt.
 MSG_HTML5_SAVE_ERR  = Kan HTML-bestand niet schrijven.
@@ -170,14 +161,6 @@ ENC_UNKNOWN     = Platte tekst
 
 # ── Convert messages ─────────────────────────────────────────────────────────
 MSG_CONV_LOSSY  = Het verwijderen van RTF-opmaak verwijdert alle vetgedrukte, cursieve, kleur- en andere rich text-effecten.\n\nDoorgaan en opslaan als platte tekst?
-DLG_SAVE_IMAGES = Ingesloten afbeeldingen opslaan
-DLG_CONV_IMAGES = Ingesloten afbeeldingen
-MSG_CONV_IMAGES = Dit document bevat ingesloten afbeeldingen.\n\nAls PNG-bestanden in een map opslaan of permanent verwijderen vóór omzetting naar platte tekst?
-BTN_SAVE_IMAGES = Afbeeldingen opslaan
-BTN_DELETE_IMAGES = Afbeeldingen verwijderen
-DLG_DELETE_IMAGES = Ingesloten afbeeldingen verwijderen
-MSG_DELETE_IMAGES_IRREVERSIBLE = Het verwijderen van afbeeldingen kan niet ongedaan worden gemaakt.\n\nAlle ingesloten afbeeldingen permanent verwijderen?
-BTN_DELETE = Verwijderen
 MSG_ENC_LOSSY   = Sommige tekens kunnen niet worden weergegeven in de gekozen codering en worden vervangen door "?" of iets dergelijks.\n\nDoorgaan?
 MSG_DEL_PLAIN_FILE = Het document is opgeslagen als een RTF-bestand.\n\nHet oorspronkelijke platte tekstbestand verwijderen?
 
@@ -275,7 +258,6 @@ TIP_CASE        = Hoofdlettergebruik wijzigen  (HOOFDLETTERS / kleine letters / 
 TIP_LINENUM     = Regelnummers in-/uitschakelen
 TIP_PARSPACE    = Alinea-afstand...
 TIP_SAVE        = Opslaan  (Ctrl+S)
-TIP_MARKDOWN_SOURCE = Markdown-bron tonen / bewerken
 TIP_SAVE_FTP    = Opslaan op FTP-server
 TIP_PREVIEW     = Voorbeeld online.
 TIP_LANG_UI     = GUI-taal
@@ -529,7 +511,7 @@ CREDITS_MINGW      = Het MinGW-W64-project biedt een complete runtime-omgeving v
 CREDITS_SQLITE     = SQLite is een kleine, snelle en zelfstandige SQL-database-engine in het publieke domein, gemaakt door D. Richard Hipp. NSBEdit integreert de SQLite-amalgamatie en bewaart vrijwel zijn volledige persistente toestand in één lokale database: de instellingen en voorkeuren van de toepassing, FTP/SFTP-verbindingsprofielen, de lijst met recente bestanden, projectdefinities (type, bouw- en uitvoeropdrachten), de ingebouwde licentieteksten, opgeslagen AI-gesprekken en volledig sessieherstel — elk geopend tabblad met zijn cursor- en schuifpositie en eventuele niet-opgeslagen inhoud.\n\n
 CREDITS_CURL       = libcurl is een gratis, open-source URL-overdrachtbibliotheek van Daniel Stenberg. libssh2 is een open-source SSH2-protocolbibliotheek. NSBEdit gebruikt beide om FTP- en SFTP-bestandsoverdracht te implementeren voor extern bewerken.\n\n
 CREDITS_RTF2HTML   = rtf2html is een open-source RTF-naar-HTML-conversiebibliotheek van Valentyn Lavrinenko. NSBEdit gebruikt het om Rich Text-documenten te exporteren als HTML5. Gelicentieerd onder de GNU Lesser General Public License v2.1 (LGPLv2.1).\n\n
-CREDITS_CMARK_GFM  = cmark-gfm is een uitgebreide CommonMark-parser met GitHub Flavored Markdown-ondersteuning. NSBEdit gebruikt cmark-gfm voor AI-antwoorden en Markdown-documenten, inclusief HTML→RTF WYSIWYG-weergave. Gelicentieerd onder de BSD 2-Clause License.\n\n
+CREDITS_CMARK_GFM  = cmark-gfm is een uitgebreide CommonMark-parser met GitHub Flavored Markdown-ondersteuning. NSBEdit migreert de Markdown-renderer van de AI-weergave naar cmark-gfm, zodat het antwoordvenster geen eigen markdown-regels meer hoeft te verzinnen in RichEdit. Gelicentieerd onder de BSD 2-Clause License.\n\n
 CREDITS_OLLAMA     = Ollama is een open-source lokale AI-runtime. NSBEdit gebruikt het voor optionele lokale AI-suggesties en agentmodus.\n\n
 
 # ── Project (AI-werkruimte) ────────────────────────────────────────────────────
