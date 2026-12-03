@@ -179,6 +179,8 @@ ENC_UNKNOWN     = Plain text
 
 # ── Convert messages ─────────────────────────────────────────────────────────
 MSG_CONV_LOSSY  = Stripping RTF formatting will discard all bold, italic, colours and other rich text effects.\n\nContinue and save as plain text?
+MSG_CONV_RTF_ERR = Could not convert the text to RTF. The original text is still available.
+MSG_CONV_PLAIN_ERR = Could not convert the document to plain text. The original text is still available.
 MSG_ENC_LOSSY   = Some characters may not be representable in the chosen encoding and will be replaced with "?" or similar.\n\nContinue?
 MSG_DEL_PLAIN_FILE = The document has been saved as an RTF file.\n\nDelete the original plain text file?
 

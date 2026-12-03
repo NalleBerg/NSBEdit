@@ -1,6 +1,15 @@
 <h2 style="text-align: center; background-color: #e8f4f8; padding: 15px; border-radius: 5px; margin-bottom: 20px;"><span style="color: #0066cc;">&#x1F4DD; NSBEdit &mdash; Standalone RTF Notepad and Programming Editor</span></h2>
 <h3 style="text-align: center;">&nbsp;</h3>
-<p style="text-align: center; font-size: 14px; color: #666; margin-bottom: 30px;"><strong>Latest Update:</strong> 1 December 2026 &mdash; 01.12.2026 (09:03)<br />Lightweight portable RTF notepad and programming editor for Windows. Drop the exe anywhere and run.</p>
+<p style="text-align: center; font-size: 14px; color: #666; margin-bottom: 30px;"><strong>Latest Update:</strong> 3 December 2026 &mdash; 03.12.2026 (10:01)<br />Lightweight portable RTF notepad and programming editor for Windows. Drop the exe anywhere and run.</p>
+
+<h3 style="text-align: center;"><span style="color: #ff0000;">NSBEdit Version 2026.12.03.10 (Edition 4 &mdash; Edition 5 foundation: stable RTF conversion and save milestone)</span></h3>
+<p><strong>Edition 4 &mdash; Edition 5 foundation (03.12.2026 10:01):</strong></p>
+<ul>
+<li><strong>This remains Edition 4.</strong> The release establishes the stable foundation for the upcoming Edition 5 Agent Mode without changing the Edition 4 About-dialog edition marker.</li>
+<li><strong>Fix: RTF conversion now owns the text consistently.</strong> Converting plain-text or code tabs to RTF transfers UTF-8 text into RichEdit before retiring Scintilla. Converting back to plain text preserves visible text, removes stale mixed-editor state, reapplies plain-text appearance and redraws immediately.</li>
+<li><strong>Fix: regular Save and Ctrl+S now clear the unsaved state.</strong> RichEdit saves use the same successful-write path as Save As, clear RichEdit and application modified state only after disk write success, and refresh the tab title, window title and status bar immediately.</li>
+<li><strong>Agent work remains next.</strong> The read-only Agent phase is planned in <code>ImplementAgentSteps.txt</code> and <code>ImplementAgentToDo.txt</code>; no Agent implementation is included in this milestone.</li>
+</ul>
 
 <h3 style="text-align: center;"><span style="color: #ff0000;">NSBEdit Version 2026.12.01.09 (Provider-neutral AI tooltip and query-aware image descriptions)</span></h3>
 <p><strong>Provider-neutral AI tooltip and query-aware image descriptions (01.12.2026 09:03):</strong></p>

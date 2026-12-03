@@ -1802,6 +1802,15 @@ static void Ne_StreamIn(HWND hEdit, const std::string& bytes, bool asRtf)
     SendMessageW(hEdit, EM_STREAMIN, asRtf ? SF_RTF : (SF_TEXT | SF_UNICODE), (LPARAM)&es);
 }
 
+static bool Ne_StreamInUtf8(HWND hEdit, const std::string& bytes)
+{
+    NeStreamBuf rb = { &bytes, 0 };
+    EDITSTREAM es = { (DWORD_PTR)&rb, 0, Ne_ReadCb };
+    SendMessageW(hEdit, EM_STREAMIN,
+                 SF_TEXT | SF_USECODEPAGE | (CP_UTF8 << 16), (LPARAM)&es);
+    return es.dwError == 0;
+}
+
 static std::string Ne_StreamOut(HWND hEdit, bool asRtf)
 {
     std::string s;
@@ -9284,6 +9293,8 @@ static bool Ne_SaveToPath(HWND hwnd, const std::wstring& path)
         // IDYES → fall through and save as plain text, losing formatting.
     }
 
+    bool previousSuppressChange = doc->suppressChange;
+    doc->suppressChange = true;
     std::string bytes = Ne_StreamOut(hEdit, asRtf);
 
     // For plain text, Ne_StreamOut gives UTF-16LE bytes; convert to chosen encoding.
@@ -9316,11 +9327,21 @@ static bool Ne_SaveToPath(HWND hwnd, const std::wstring& path)
 
     FILE* f = nullptr;
     if (_wfopen_s(&f, savePath.c_str(), L"wb") != 0 || !f) {
+        doc->suppressChange = previousSuppressChange;
         MessageBoxW(hwnd, Ls(L"MSG_SAVE_ERR"), Ls(L"APP_NAME"), MB_OK | MB_ICONERROR);
         return false;
     }
     fwrite(writeBytes.c_str(), 1, writeBytes.size(), f);
     fclose(f);
+
+    // Commit the clean state only after the file write succeeds.  RichEdit
+    // needs both its internal MODIFY flag and the app-level modified flag
+    // cleared; otherwise an EN_CHANGE or a stale notification can leave the
+    // tab marked unsaved immediately after Ctrl+S or Save.
+    SendMessageW(hEdit, EM_SETMODIFY, FALSE, 0);
+    doc->path = savePath;
+    doc->modified = false;
+    doc->suppressChange = previousSuppressChange;
 
     // Update stored encoding.
     {
@@ -9351,10 +9372,9 @@ static bool Ne_SaveToPath(HWND hwnd, const std::wstring& path)
     }
 
     // If we redirected to a different path (e.g. plain→rtf), refresh the UI.
-    if (savePath != path) {
-        NeTabs_UpdateTabTitle(hwnd, NeTabs_GetActiveIndex(hwnd));
-        Ne_UpdateTitle(hwnd);
-    }
+    NeTabs_UpdateTabTitle(hwnd, NeTabs_GetActiveIndex(hwnd));
+    Ne_UpdateTitle(hwnd);
+    Ne_UpdateStatusText(hwnd);
     return true;
 }
 
@@ -9435,6 +9455,7 @@ static bool Ne_Save(HWND hwnd)
         doc->modified = false;
         NeTabs_UpdateTabTitle(hwnd, NeTabs_GetActiveIndex(hwnd));
         Ne_UpdateTitle(hwnd);
+        Ne_UpdateStatusText(hwnd);
         // ── Success notification ──────────────────────────────────────────
         NeDialogButtonSpec okBtn = { IDOK, Ls(L"BTN_OK"), NeBtnTone::Green,
                                      IDI_INFORMATION, 0 };
@@ -9449,6 +9470,7 @@ static bool Ne_Save(HWND hwnd)
     Ne_RememberDiskStamp(doc);
     NeTabs_UpdateTabTitle(hwnd, NeTabs_GetActiveIndex(hwnd));
     Ne_UpdateTitle(hwnd);
+    Ne_UpdateStatusText(hwnd);
     return true;
 }
 
@@ -15687,18 +15709,37 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             // First remove images at the RTF level so they are SKIPPED (an inline
             // picture otherwise leaves a stray blank in the plain text); tables
             // are kept — RichEdit exports their cells as TABs.
+            doc->suppressChange = true;
+            if (doc->hSci && IsWindowVisible(doc->hSci)) {
+                // A stale mixed tab can still have Scintilla visible. Preserve
+                // what the user can actually see before stripping formatting.
+                NeAutoComplete_Hide();
+                std::string utf8 = Ne_SciGetText(doc->hSci);
+                if (!Ne_StreamInUtf8(hEd, utf8)) {
+                    doc->suppressChange = false;
+                    MessageBoxW(hwnd, Ls(L"MSG_CONV_PLAIN_ERR"), Ls(L"APP_NAME"),
+                                MB_OK | MB_ICONERROR);
+                    return 0;
+                }
+            }
             std::string rtf = Ne_StreamOut(hEd, true);
             Ne_RtfStripImages(rtf);
-            doc->suppressChange = true;
             Ne_StreamIn(hEd, rtf, true);              // reload the doc without pictures
             std::string plain = Ne_StreamOut(hEd, false);
             Ne_StripObjChars(plain);                  // drop any residual U+FFFC
             Ne_StreamIn(hEd, plain, false);
-            doc->suppressChange = false;
-                        Ne_ApplyPlainTextLook(hEd);
+            if (doc->hSci) {
+                Ne_DetachSciScrollbars(doc->hSci);
+                DestroyWindow(doc->hSci);
+                doc->hSci = NULL;
+                doc->langId = -1;
+                doc->langUserSet = false;
+                Ne_AttachScrollbars(hEd);
+            }
+            Ne_ApplyPlainTextLook(hEd);
             doc->encoding = (int)NeEncoding::UTF8;
             // If the file had a .rtf extension, change it to .txt.
-                        if (!doc->path.empty()) {
+            if (!doc->path.empty()) {
                 size_t dot = doc->path.rfind(L'.');
                 doc->path = (dot != std::wstring::npos ? doc->path.substr(0, dot) : doc->path) + L".txt";
             }
@@ -15709,16 +15750,48 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             SendMessageW(hEd, EM_SETTARGETDEVICE, 0, 30000);
             { HWND hWBtn = GetDlgItem(hwnd, IDC_NE_WORDWRAP);
               if (hWBtn) { SendMessageW(hWBtn, BM_SETCHECK, BST_UNCHECKED, 0); InvalidateRect(hWBtn, NULL, FALSE); } }
+            SendMessageW(hEd, EM_SETEVENTMASK, 0,
+                         ENM_CHANGE | ENM_SELCHANGE | ENM_LINK | ENM_SCROLL);
+            doc->suppressChange = false;
+            ShowWindow(hEd, SW_SHOW);
             NeTabs_UpdateTabTitle(hwnd, NeTabs_GetActiveIndex(hwnd));
             Ne_UpdateTitle(hwnd);
             Ne_UpdateStatusText(hwnd);
             Ne_UpdateToolbarMode(hwnd);
+            Ne_SyncToolbar(hwnd, hEd);
+            Ne_SyncScrollbarVisibility(hwnd);
+            Ne_SyncRichGutters(hwnd);
+            SetFocus(hEd);
+            RedrawWindow(hEd, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
             return 0;
         }
         if (wmId == IDM_CONV_TO_RTF) {
             HWND hEd = NeTabs_GetActiveEdit(hwnd);
             NeTabDoc* doc = NeTabs_GetActiveDoc(hwnd);
             if (!hEd || !doc || Ne_DocIsRtf(doc)) return 0;
+            doc->suppressChange = true;
+            if (doc->hSci) {
+                // Opened text files live in Scintilla, not its hidden RichEdit.
+                // Keep the source alive until RichEdit has accepted the text.
+                std::string utf8 = Ne_SciGetText(doc->hSci);
+                if (!Ne_StreamInUtf8(hEd, utf8)) {
+                    doc->suppressChange = false;
+                    MessageBoxW(hwnd, Ls(L"MSG_CONV_RTF_ERR"), Ls(L"APP_NAME"),
+                                MB_OK | MB_ICONERROR);
+                    return 0;
+                }
+                NeAutoComplete_Hide();
+                Ne_DetachSciScrollbars(doc->hSci);
+                DestroyWindow(doc->hSci);
+                doc->hSci = NULL;
+                doc->langId = -1;
+                doc->langUserSet = false;
+                Ne_AttachScrollbars(hEd);
+                SendMessageW(hEd, EM_SETEVENTMASK, 0,
+                             ENM_CHANGE | ENM_SELCHANGE | ENM_LINK | ENM_SCROLL);
+                SendMessageW(hEd, EM_SETZOOM, (WPARAM)g_zoomRtf, 100);
+                SendMessageW(hEd, EM_SETTARGETDEVICE, 0, doc->wordWrap ? 0 : 30000);
+            }
             // Build the .rtf path and remember the old plain path.
             std::wstring oldPath = doc->path;
             size_t dot = doc->path.rfind(L'.');
@@ -15733,15 +15806,16 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
               cf.crTextColor = g_darkMode ? RGB(220,220,220) : 0;
               SendMessageW(hEd, EM_SETCHARFORMAT, SCF_ALL, (LPARAM)&cf);
               SendMessageW(hEd, EM_SETBKGNDCOLOR, 0, g_darkMode ? RGB(25,26,27) : RGB(255,255,255)); }
-            // Switch the Scintilla viewport to white — RTF docs show their own colours.
-            if (doc->hSci) {
-                Ne_SetupScintillaStyle(doc->hSci, true);
-                Ne_ApplyLang(doc->hSci, doc->langId);
-            }
+            doc->suppressChange = false;
+            ShowWindow(hEd, SW_SHOW);
+            Ne_UpdateLangMenuCheck(-1);
             NeTabs_UpdateTabTitle(hwnd, NeTabs_GetActiveIndex(hwnd));
             Ne_UpdateTitle(hwnd);
             Ne_UpdateStatusText(hwnd);
             Ne_UpdateToolbarMode(hwnd);
+            Ne_SyncToolbar(hwnd, hEd);
+            SetFocus(hEd);
+            RedrawWindow(hEd, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
             return 0;
         }
         if (wmId == IDM_CONV_TO_HTML5) {

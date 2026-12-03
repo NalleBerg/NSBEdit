@@ -65,4 +65,55 @@ Tab strip painting (ne_tabs.cpp NeTabs_TabProc WM_PAINT) — v2026.08.01.10:
     custom paint leaves the PREVIOUS active tab still drawn green. NeTabs_SetActive
     (and the drag-reorder path) therefore call InvalidateRect(hTab, NULL, FALSE)
     to repaint the WHOLE strip so exactly one tab shows the active styling.
+
+Text-to-RTF conversion (2026-12-03):
+  Symptom:
+    Convert -> Add formatting showed an empty white page. Switching to another
+    tab and back made the text reappear.
+
+  Cause:
+    Opened text/code files own their text in hSci; hEdit is a hidden companion.
+    IDM_CONV_TO_RTF changed the path, encoding and hidden RichEdit formatting,
+    but never transferred the text or retired Scintilla. EN_CHANGE could also
+    run Ne_RebuildHRList on the hidden companion: WM_SETREDRAW(TRUE) can make a
+    hidden window visible. Tab switching hid that companion and showed hSci
+    again. Save still preferred hSci, so repainting alone was not a safe fix.
+
+  Required invariant and fix:
+    - An RTF tab must own its content in hEdit and have hSci == NULL.
+    - Suppress EN_CHANGE during the transition. Stream Scintilla UTF-8 into
+      RichEdit using SF_TEXT | SF_USECODEPAGE with CP_UTF8. On stream failure,
+      report the error and keep the original Scintilla and document identity.
+    - Only after successful transfer, detach Scintilla scrollbars and destroy
+      hSci. Clear language state, attach RichEdit scrollbars and re-assert
+      ENM_CHANGE | ENM_SELCHANGE | ENM_LINK | ENM_SCROLL after attachment.
+    - Apply the RTF background/text colours, show RichEdit, finish toolbar and
+      gutter layout, then explicitly RedrawWindow with RDW_INVALIDATE |
+      RDW_ERASE | RDW_UPDATENOW. Existing RichEdit text tabs need this final
+      repaint too. Do not simulate a tab switch or recreate the whole tab.
+
+  RTF-to-plain conversion:
+    - If recovering a stale mixed tab and Scintilla is visible, transfer its
+      UTF-8 text to RichEdit before stripping formatting; if Scintilla is
+      hidden, RichEdit remains authoritative. Keep Scintilla alive until the
+      transfer succeeds, then detach its scrollbars and destroy it.
+    - Show RichEdit, re-assert its notification mask, synchronize toolbar,
+      scrollbar and gutter layout, and force an immediate repaint.
+
+  RichEdit save state:
+    - Ne_SaveToPath streams and writes the active RichEdit only after
+      suppressing EN_CHANGE notifications. Only after fclose succeeds does it
+      set EM_SETMODIFY(FALSE), set the app-level modified flag false, and
+      refresh the tab title, window title and status bar.
+    - A failed stream or write restores the pre-save modified state instead of
+      reporting success. Ctrl+S and Save therefore share the same save writer
+      and clean-state invariant as Save As.
+
+  Regression checks:
+    - Open UTF-8 text with multiple lines and non-ASCII characters, convert,
+      and verify the text appears immediately without switching tabs.
+    - Select text and apply Bold: the visible text must actually become bold.
+    - Save as .rtf, verify the file starts with "{\rtf", reopen and check text
+      and formatting. Switch tabs and close/reopen the app; content must persist.
+    - Repeat from a new unsaved RichEdit text tab and with an empty document.
 ================================================================================

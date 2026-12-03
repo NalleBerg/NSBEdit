@@ -2,6 +2,12 @@
 
 # Changelog
 
+## v2026.12.03.10 (Edition 4 — Edition 5 foundation: stable RTF conversion and save milestone) - 03.12.2026 10:01
+- **Edition 4 foundation for Edition 5.** This remains an Edition 4 release, but it establishes the stable foundation for the upcoming Edition 5 Agent Mode. Existing Edition 4 functionality remains in place, and current functionality continues to receive bug fixes.
+- **Fix: RTF conversion now owns the text consistently.** Converting plain-text/code tabs to RTF transfers UTF-8 text into RichEdit before retiring Scintilla. Converting back to plain text preserves visible text, removes stale mixed-editor state, reapplies plain-text appearance and redraws immediately.
+- **Fix: regular Save and Ctrl+S now clear the unsaved state.** RichEdit saves use the same successful-write path as Save As, set RichEdit and application modified state clean only after disk write success, and refresh the tab title, window title and status bar immediately.
+- **Agent work remains next.** The read-only Agent phase is planned in `ImplementAgentSteps.txt` and `ImplementAgentToDo.txt`; no Agent implementation is included in this milestone.
+
 ## v2026.12.01.09 (Provider-neutral AI tooltip and query-aware image descriptions) - 01.12.2026 09:03
 - **AI controls are no longer presented as Ollama-only.** The AI toolbar tooltip is now “Ask AI” in English and is translated as a provider-neutral AI label in all 15 locale files, including Greek and Ukrainian native scripts (`ΤΝ` and `ШІ`). Provider-specific Ollama setup, cloud and model-management labels remain unchanged.
 - **Vision descriptions now use the developer’s question as context.** When a text-only answer model receives pasted images, the vision describer receives the original question along with the image. It preserves relevant visible details while the existing factual/no-invention rules prevent guessed labels or content. Project context and web search blocks remain answer-model context and are not added to the vision description prompt.

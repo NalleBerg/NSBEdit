@@ -3,7 +3,7 @@
 
 # NSBEdit
 
-A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.01.09**
+A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.03.10**
 
 
 ## Download
@@ -11,6 +11,8 @@ A lightweight, standalone RTF notepad and programming editor for Windows. **v202
 Just grab **[NSBEdit.exe](NSBEdit.exe)** — no installer, no extra files, no dependencies. Drop it anywhere and run it.
 
 ## Features
+
+- **Edition 4 — Edition 5 foundation** — this release stabilizes Edition 4 and establishes the foundation for the upcoming Edition 5 Agent Mode. RTF/plain-text conversion now consistently owns and shows the active text, while Ctrl+S, File → Save and Save As synchronize the RichEdit modified state and status immediately after successful writes.
 
 - **AI: provider-neutral tooltip and query-aware image descriptions** — the AI toolbar tooltip now says **“Ask AI”** in English and uses provider-neutral AI wording in every locale, with native `ΤΝ` and `ШІ` for Greek and Ukrainian. When a text-only model receives an attached image, the vision describer now considers the developer’s original question when describing visible details, producing a more useful description without guessing or inventing content.
 
