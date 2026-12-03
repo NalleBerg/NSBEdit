@@ -448,9 +448,25 @@ static std::wstring Prj_Canonical(const std::wstring& path)
     return Prj_Lower(std::wstring(buf, n));
 }
 
+// Return true only when canonChild is canonRoot or a descendant of canonRoot.
+// Canonical paths include the "\\?\" namespace from GetFinalPathNameByHandleW,
+// so compare path components rather than a raw prefix.
+static bool Prj_IsWithinCanonical(const std::wstring& canonRoot,
+                                  const std::wstring& canonChild)
+{
+    if (canonRoot.empty() || canonChild.empty()) return false;
+    if (canonChild.size() < canonRoot.size()) return false;
+    if (_wcsnicmp(canonChild.c_str(), canonRoot.c_str(), canonRoot.size()) != 0)
+        return false;
+    if (canonChild.size() == canonRoot.size()) return true;
+    wchar_t separator = canonChild[canonRoot.size()];
+    return separator == L'\\' || separator == L'/';
+}
+
 static void Prj_Walk(const std::wstring& dir, const std::wstring& rel,
                      std::vector<NeProjectFile>& out, int depth,
-                     std::set<std::wstring>& visited, int maxFiles)
+                     std::set<std::wstring>& visited,
+                     const std::wstring& canonRoot, int maxFiles)
 {
     if ((int)out.size() >= maxFiles || depth > 32) return;
     std::wstring pattern = dir + L"\\*";
@@ -467,13 +483,19 @@ static void Prj_Walk(const std::wstring& dir, const std::wstring& rel,
             // Follow symlinks / junctions, guarding against cycles.
             if (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
                 std::wstring canon = Prj_Canonical(full);
-                if (canon.empty() || visited.count(canon)) continue;
+                if (canon.empty() || !Prj_IsWithinCanonical(canonRoot, canon) ||
+                    visited.count(canon)) continue;
                 visited.insert(canon);
             }
-            Prj_Walk(full, childRel, out, depth + 1, visited, maxFiles);
+            Prj_Walk(full, childRel, out, depth + 1, visited, canonRoot, maxFiles);
             if ((int)out.size() >= maxFiles) break;
         } else if (Prj_IsTextFile(nm)) {
             if (Prj_SkipFile(nm)) continue;
+            if (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
+                std::wstring canon = Prj_Canonical(full);
+                if (canon.empty() || !Prj_IsWithinCanonical(canonRoot, canon))
+                    continue;
+            }
             ULONGLONG sz = ((ULONGLONG)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
             if (sz <= 64ull * 1024ull * 1024ull) {   // skip files larger than 64 MB
                 NeProjectFile f;
@@ -496,9 +518,19 @@ bool NeProjects_CollectFiles(const std::wstring& rootPath,
         return false;
     std::set<std::wstring> visited;
     std::wstring canon = Prj_Canonical(rootPath);
-    if (!canon.empty()) visited.insert(canon);
-    Prj_Walk(rootPath, L"", out, 0, visited, maxFiles);
+    if (canon.empty()) return false;
+    visited.insert(canon);
+    Prj_Walk(rootPath, L"", out, 0, visited, canon, maxFiles);
     return true;
+}
+
+bool NeProjects_IsPathInRoot(const std::wstring& rootPath,
+                             const std::wstring& fullPath)
+{
+    if (rootPath.empty() || fullPath.empty()) return false;
+    std::wstring canonRoot = Prj_Canonical(rootPath);
+    std::wstring canonFull = Prj_Canonical(fullPath);
+    return Prj_IsWithinCanonical(canonRoot, canonFull);
 }
 
 bool NeProjects_ReadTextFile(const std::wstring& fullPath, std::wstring& out, size_t maxBytes)

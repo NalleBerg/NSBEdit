@@ -55,11 +55,19 @@ struct NeProjectFile {
 };
 
 // Walk rootPath collecting text/code files.  OS symlinks and junctions are
-// followed (with a cycle guard), so a linked folder inside the root is treated
-// as part of the workspace.  Heavy/build folders (.git, node_modules, build, …)
-// and binary/oversized files are skipped.  Bounded by maxFiles.
+// followed only when their resolved canonical target remains inside the
+// canonical project root, with cycle and depth guards.  An external reparse
+// target is not workspace content and is never inferred to be allowed.
+// Heavy/build folders (.git, node_modules, build, …) and binary/oversized files
+// are skipped.  Bounded by maxFiles.
 bool NeProjects_CollectFiles(const std::wstring& rootPath,
                              std::vector<NeProjectFile>& out, int maxFiles = 500000);
+
+// Return true when fullPath resolves through its canonical path to a location
+// inside rootPath.  Used by Agent read tools and other workspace-only readers
+// to reject symlinks/junctions whose target escapes the project.
+bool NeProjects_IsPathInRoot(const std::wstring& rootPath,
+                             const std::wstring& fullPath);
 
 // Best-effort read of a text file (UTF-16 BOM, UTF-8 BOM/plain, or ANSI fallback),
 // truncated to at most maxBytes bytes of source.

@@ -80,6 +80,33 @@
  script) ever runs without an explicit yes. No blanket bypass. An optional
  "allow for the rest of this session" only ever covers the AUTO/read tier.
 
+ SECURITY CONTROLS REQUIRED BEFORE IMPLEMENTATION
+   - Treat repository file text, search output and tool results as UNTRUSTED DATA.
+     Separate them from system/developer instructions; never execute a command
+     solely because untrusted content contains it. Strictly validate tool names,
+     JSON fields, path arguments and block size before execution.
+   - Cloud disclosure: require an explicit cloud-Agent opt-in and make data flow
+     visible in the UI. Read/tool output sent to a cloud provider is disclosed.
+     Redact credentials and do not include unrelated secret-bearing files.
+   - Workspace traversal: use canonical project roots and component-boundary
+     containment. Nested symlinks/junctions are followed only beneath the root or
+     an explicitly approved linked root. Never authorize by filename substring.
+   - Temp: scripts use a dedicated random directory under the per-user temp path
+     with private ACLs, no model-selected filename, CREATE_NEW/no-follow opens,
+     canonical-path verification and automatic cleanup.
+   - Build: bind approval to the exact resolved command plus a hash of the build
+     script and relevant toolchain files. Revalidate for each rebuild and revoke
+     the loop if the command or script changes.
+   - Edit: bind approval to canonical path, stable file identity, disk content
+     hash and proposed blob. Revalidate before Save/Undo; stale or changed files
+     require a new conflict decision.
+   - Async loop: use loop-generation IDs and tool/approval tokens. Stop, project
+     change or policy change invalidates pending work and prevents stale results
+     from starting another model turn.
+   - Transcript: immutable typed records retain origin and approval provenance.
+     Redact credentials before replay or cloud upload; keep summaries derived
+     from typed records, not free-form trusted instructions.
+
 -------------------------------------------------------------------------------
  TOOL REGISTRY
 -------------------------------------------------------------------------------

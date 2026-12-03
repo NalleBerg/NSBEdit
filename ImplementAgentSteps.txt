@@ -45,6 +45,10 @@
         tool_search(query)   -> reuse Ai_SearchSnippets / Ai_ExtractSearchTerms
     - In-workspace only for now; out-of-workspace paths return a "not permitted"
       result (real gating comes later).
+    - Follow nested symlinks/junctions recursively only when the resolved
+      canonical target remains in the active project root or an explicitly
+      approved linked MyStyle root. Reject canonical escapes, cycles, depth
+      overflow and unreadable reparse targets. Re-check containment on file read.
     - Not wired into any loop yet. Test via the hidden debug path.
     - Build + run. No visible change. Commit.
 

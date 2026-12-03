@@ -850,6 +850,12 @@
                                                 returns 0. NeProjects_CollectFiles walks the
                                                 root following OS symlinks/junctions (cycle-
                                                 guarded via GetFinalPathNameByHandleW),
+                                                only when each resolved target stays beneath
+                                                the canonical project root. Nested linked files
+                                                and directories are checked recursively; external
+                                                reparse targets are excluded. NeProjects_IsPathInRoot
+                                                provides the canonical containment check for Agent
+                                                and other workspace-only file reads.
                                                 skipping heavy dirs — including dependency
                                                 caches vcpkg/buildtrees/installed/.conan/.cargo
                                                 alongside node_modules/vendor/packages — and
