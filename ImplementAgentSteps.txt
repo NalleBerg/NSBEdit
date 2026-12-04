@@ -63,7 +63,7 @@
       results).
     - Build + run. Public UI unchanged; test agent via the dev gate. Commit.
 
-[ ] STEP 5 — Reveal the read-only Agent menu item
+[x] STEP 5 — Reveal the read-only Agent menu item — 2026-12-04
     - In Ai_BuildMenu, add Ai_AddModelMenuItem(..., AiMenuRole::Agent) for local
       AND cloud, but ONLY expose read-only tools so far.
     - First VISIBLE agent feature: pick "<model> Agent", ask a question, it

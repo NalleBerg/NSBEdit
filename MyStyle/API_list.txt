@@ -1190,14 +1190,20 @@
                                                 Nested project links are accepted only when
                                                 NeProjects_IsPathInRoot confirms canonical containment.
                                                 They remain disconnected from send and public UI.
-                                                Step 4 groundwork: the dev-gated Agent loop starts
-                                                only with ai_agent_dev=1 and the persisted Agent role.
+                                                Step 4 groundwork: the Agent loop starts with the
+                                                persisted Agent role. It is also exercised through
+                                                the hidden ai_agent_dev diagnostic path.
                                                 WM_AI_SEND_COMPLETE parses a complete tool call,
                                                 executes list_dir/read_file/search on the UI thread,
                                                 appends the result to an in-memory transcript and
                                                 resends the turn. It caps tool iterations at 12 and
                                                 elapsed loop time at 5 minutes, while Stop invalidates
                                                 the generation and rejects late worker completions.
+                                                Step 5: every local and enabled cloud model in
+                                                Ai_BuildMenu has both Suggest and Agent entries.
+                                                Selecting Agent requires an active project, disables
+                                                web search and exposes only read-only project tools.
+                                                No write, script, build or git tool is registered.
 
   locale\en_GB.txt                              Embedded locale (RCDATA 10). All user-
                                                 visible strings. Format: KEY = value,

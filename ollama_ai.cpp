@@ -5144,6 +5144,7 @@ static HMENU Ai_BuildMenu(const AiWindowState* st)
     Ai_AppendMenuOD(hModel, MF_STRING | MF_GRAYED | MF_DISABLED, 0, Ne_Ls(L"AI_MENU_LOCAL_HEADER"), false);
     for (const std::wstring& model : models) {
         Ai_AddModelMenuItem(hModel, model, AiMenuRole::Suggest);
+        Ai_AddModelMenuItem(hModel, model, AiMenuRole::Agent);
     }
 
     // “Check local models” belongs with the Local models: place it between the
@@ -5160,6 +5161,7 @@ static HMENU Ai_BuildMenu(const AiWindowState* st)
         bool cloudEnabled = st && st->signedIn;
         for (const std::wstring& cm : Ai_CloudModelCandidates()) {
             Ai_AddModelMenuItem(hModel, cm, AiMenuRole::Suggest, true, cloudEnabled);
+            Ai_AddModelMenuItem(hModel, cm, AiMenuRole::Agent, true, cloudEnabled);
         }
     }
 
@@ -6551,6 +6553,17 @@ static void Ai_DoSend(HWND hwnd)
     }
     if (prompt.empty() && st->pendingImages.empty()) return;
 
+    // Step 5: read-only Agent is public now.  It requires an active project;
+    // the loop has no edit/script/git/web tool and cannot operate in no-project
+    // mode.  This check happens before any worker or web request is started.
+    if (st->role == AiMenuRole::Agent) {
+        std::wstring projectRoot;
+        if (!Ai_AgentGetProjectRoot(projectRoot)) {
+            Ai_AppendLog(hwnd, Ne_Ls(L"AI_LOG_NO_PROJECT"));
+            return;
+        }
+    }
+
     // The input box is the single source of truth for attached images: extract
     // exactly what is currently embedded (respects pastes AND deletions) instead
     // of a side vector that could hold stale/duplicate entries.
@@ -6638,7 +6651,7 @@ static void Ai_DoSend(HWND hwnd)
     }
     // Optional internet search (DuckDuckGo) when the user explicitly asks for it.
     std::wstring webBlock;
-    {
+    if (st->role != AiMenuRole::Agent) {
         std::wstring wq = Ai_ExtractWebQuery(prompt);
         if (wq.empty() && st && st->webSearch) wq = prompt;
         if (!wq.empty()) {
@@ -6672,10 +6685,10 @@ static void Ai_DoSend(HWND hwnd)
         promptForModel = projectCtx + webBlock + prompt;
     }
 
-    // Phase 1 Agent loop (dev-gated).  No Agent menu or role UI exists yet:
-    // this path activates only for a persisted ai.role=Agent and ai_agent_dev=1.
-    if (st->agentDevEnabled &&
-        st->role == AiMenuRole::Agent &&
+    // Phase 1 Agent loop.  This public read-only role activates for local and
+    // cloud model entries selected through the Agent menu.  It exposes only
+    // list_dir/read_file/search tools and never runs web search or writes.
+    if (st->role == AiMenuRole::Agent &&
         !chunkPlan.chunked) {
         std::wstring preamble =
             L"You are NSBEdit's read-only Agent. Work only with the tools allowed "
