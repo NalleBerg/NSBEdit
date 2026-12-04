@@ -964,6 +964,7 @@ struct AiModelPickerEntry {
     std::wstring name;
     bool isCloud = false;
     bool enabled = true;
+    AiMenuRole mode = AiMenuRole::Suggest;
 };
 
 struct AiModelPickerState {
@@ -976,6 +977,10 @@ struct AiModelPickerState {
     AiDialogData* dd = NULL;
     std::vector<AiModelPickerEntry> entries;
     int draftIndex = -1;
+    bool agentTooltipTracking = false;
+    UINT_PTR agentTooltipTimer = 0;
+    HWND hPopupTooltipOwner = NULL;
+    HFONT hPopupTooltipFont = NULL;
 };
 
 
@@ -2492,6 +2497,26 @@ static LRESULT CALLBACK Ai_AnswerHostSubclassProc(HWND hwnd, UINT msg, WPARAM wP
 {
     AiWindowState* st = (AiWindowState*)GetWindowLongPtrW(GetParent(hwnd), GWLP_USERDATA);
     switch (msg) {
+    case WM_MENUSELECT: {
+        UINT item = LOWORD(wParam);
+        UINT flags = HIWORD(wParam);
+        if (!(flags & MF_POPUP)) {
+            if (item == 2) {
+                Ai_ShowMenuTip(hwnd, Ne_Ls(L"AI_AGENT_NOT_AVAILABLE"));
+            } else {
+                Ai_HideMenuTip();
+            }
+        }
+        break;
+    }
+    case WM_MEASUREITEM: {
+        MEASUREITEMSTRUCT* mis = (MEASUREITEMSTRUCT*)lParam;
+        if (mis && mis->CtlType == ODT_MENU) {
+            mis->itemHeight = S(26);
+            mis->itemWidth = S(180);
+        }
+        return TRUE;
+    }
     case WM_SIZE: {
         if (st) {
             Ai_SetWrapToWindow(hwnd);
@@ -4131,19 +4156,28 @@ static void Ai_ShowMenuTip(HWND owner, const std::wstring& text)
     int maxW = S(900);
     if (GetMonitorInfo(hmM, &miM)) maxW = (miM.rcWork.right - miM.rcWork.left) - S(40);
 
+    RECT border = {};
+    AdjustWindowRectEx(&border, WS_POPUP | WS_BORDER, FALSE,
+                       WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+    int borderW = border.right - border.left;
+    int borderH = border.bottom - border.top;
+    int paddingW = 2 * S(8);
+    int paddingH = 2 * S(6);
+    int maxTextW = std::max(1, maxW - borderW - paddingW);
+
     HDC hdc = GetDC(s_hAiTipWnd);
     HFONT old = s_hAiTipFont ? (HFONT)SelectObject(hdc, s_hAiTipFont) : NULL;
     RECT one = { 0, 0, 0, 0 };
     DrawTextW(hdc, text.c_str(), -1, &one, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
     int w, h;
-    if ((one.right - one.left) + S(16) <= maxW) {
-        w = (one.right - one.left) + S(16);
-        h = (one.bottom - one.top) + S(12);
+    if (one.right - one.left <= maxTextW) {
+        w = (one.right - one.left) + paddingW + borderW;
+        h = (one.bottom - one.top) + paddingH + borderH;
     } else {
-        RECT calc = { 0, 0, maxW - S(16), 0 };
+        RECT calc = { 0, 0, maxTextW, 0 };
         DrawTextW(hdc, text.c_str(), -1, &calc, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
-        w = (calc.right - calc.left) + S(16);
-        h = (calc.bottom - calc.top) + S(12);
+        w = (calc.right - calc.left) + paddingW + borderW;
+        h = (calc.bottom - calc.top) + paddingH + borderH;
     }
     if (old) SelectObject(hdc, old);
     ReleaseDC(s_hAiTipWnd, hdc);
@@ -5128,6 +5162,30 @@ static bool Ai_PickFolder(HWND owner, const wchar_t* title, std::wstring& outPat
     return ok;
 }
 
+static std::string Ai_ModelPickerModeKey(const AiModelPickerEntry& entry)
+{
+    std::wstring key = L"ai.model_mode.";
+    key += entry.isCloud ? L"cloud." : L"local.";
+    key += entry.name;
+    return Ai_WideToUtf8(key);
+}
+
+static AiMenuRole Ai_ModelPickerLoadMode(const AiModelPickerEntry& entry)
+{
+    std::string key = Ai_ModelPickerModeKey(entry);
+    int role = 0;
+    NeProfiles_GetIntSetting(key.c_str(), 0, role);
+    return role == (int)AiMenuRole::Agent
+        ? AiMenuRole::Agent
+        : AiMenuRole::Suggest;
+}
+
+static void Ai_ModelPickerSaveMode(const AiModelPickerEntry& entry)
+{
+    std::string key = Ai_ModelPickerModeKey(entry);
+    NeProfiles_SetIntSetting(key.c_str(), (int)AiMenuRole::Suggest);
+}
+
 static void Ai_ModelPickerRefreshTicks(AiModelPickerState* st)
 {
     if (!st || !st->hList) return;
@@ -5139,29 +5197,102 @@ static void Ai_ModelPickerRefreshTicks(AiModelPickerState* st)
     }
 }
 
-static void Ai_ModelPickerPositionMode(HWND hwnd, AiModelPickerState* st)
+static void CALLBACK Ai_ModelPickerAgentTooltipTimer(
+    HWND hwnd, UINT, UINT_PTR id, DWORD)
 {
-    if (!st || !st->hList || !st->hMode) return;
-    if (st->draftIndex < 0) {
-        ShowWindow(st->hMode, SW_HIDE);
+    AiModelPickerState* st =
+        (AiModelPickerState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    if (!st || !st->hList) {
+        KillTimer(hwnd, id);
         return;
     }
-    RECT rc = {};
-    if (!ListView_GetSubItemRect(st->hList, st->draftIndex, 2,
-                                 LVIR_BOUNDS, &rc))
+
+    POINT pt = {};
+    GetCursorPos(&pt);
+    LVHITTESTINFO hit = {};
+    hit.pt = pt;
+    ScreenToClient(st->hList, &hit.pt);
+    ListView_HitTest(st->hList, &hit);
+    bool overMode = hit.iItem >= 0 &&
+                    hit.iSubItem == 2 &&
+                    hit.iItem < (int)st->entries.size();
+
+    if (!overMode) {
+        if (st->hPopupTooltipOwner)
+            DestroyWindow(st->hPopupTooltipOwner);
+        st->hPopupTooltipOwner = NULL;
+        KillTimer(hwnd, id);
+        st->agentTooltipTracking = false;
+        st->agentTooltipTimer = 0;
         return;
-    InflateRect(&rc, -S(2), -S(2));
-    SetWindowPos(st->hMode, NULL, rc.left, rc.top,
-                 std::max(S(90), (int)(rc.right - rc.left)),
-                 std::max(S(24), (int)(rc.bottom - rc.top)),
-                 SWP_NOZORDER | SWP_NOACTIVATE);
-    ShowWindow(st->hMode, SW_SHOW);
+    }
+
+    RECT rc = {};
+    if (ListView_GetSubItemRect(st->hList, hit.iItem, 2,
+                                LVIR_BOUNDS, &rc))
+        ClientToScreen(st->hList, (LPPOINT)&rc);
 }
 
 static LRESULT CALLBACK Ai_ModelPickerWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
     AiModelPickerState* st = (AiModelPickerState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     switch (msg) {
+    case WM_MENUSELECT: {
+        UINT item = LOWORD(wParam);
+        UINT flags = HIWORD(wParam);
+        if (!(flags & MF_POPUP)) {
+            if (item == 2 && !(flags & (MF_GRAYED | MF_DISABLED))) {
+                Ai_ShowMenuTip(hwnd, Ne_Ls(L"AI_AGENT_NOT_AVAILABLE"));
+            } else if (item == 2) {
+                Ai_ShowMenuTip(hwnd, Ne_Ls(L"AI_AGENT_NOT_AVAILABLE"));
+            } else {
+                Ai_HideMenuTip();
+            }
+        } else if (flags == 0xFFFF) {
+            Ai_HideMenuTip();
+        }
+        break;
+    }
+    case WM_MOUSEMOVE: {
+        if (!st || !st->hList) break;
+        POINT pt = {};
+        GetCursorPos(&pt);
+        ScreenToClient(st->hList, &pt);
+        LVHITTESTINFO hit = {};
+        hit.pt = pt;
+        ListView_HitTest(st->hList, &hit);
+        if (hit.iItem >= 0 && hit.iSubItem == 2 &&
+            !st->agentTooltipTracking) {
+            st->agentTooltipTracking = true;
+            st->agentTooltipTimer =
+                SetTimer(hwnd, 0xA902, 60,
+                         Ai_ModelPickerAgentTooltipTimer);
+        }
+        break;
+    }
+    case WM_MEASUREITEM: {
+        MEASUREITEMSTRUCT* mis = (MEASUREITEMSTRUCT*)lParam;
+        if (mis && mis->CtlType == ODT_MENU) {
+            AiMenuItemData* d = (AiMenuItemData*)(ULONG_PTR)mis->itemData;
+            mis->itemHeight = d ? S(26) : S(24);
+            mis->itemWidth = S(120);
+            if (d) {
+                HDC hdc = GetDC(hwnd);
+                if (!s_hAiMenuFont) s_hAiMenuFont = Ai_MakeMenuFont(hwnd);
+                HFONT old = s_hAiMenuFont
+                    ? (HFONT)SelectObject(hdc, s_hAiMenuFont) : NULL;
+                RECT tr = {};
+                DrawTextW(hdc, d->text.c_str(), -1, &tr,
+                          DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+                mis->itemWidth = std::max((int)S(120),
+                                          (int)(tr.right - tr.left) + S(32));
+                if (old) SelectObject(hdc, old);
+                ReleaseDC(hwnd, hdc);
+            }
+            return TRUE;
+        }
+        break;
+    }
     case WM_CREATE: {
         auto* cs = (CREATESTRUCTW*)lParam;
         st = (AiModelPickerState*)cs->lpCreateParams;
@@ -5182,19 +5313,23 @@ static LRESULT CALLBACK Ai_ModelPickerWndProc(HWND hwnd, UINT msg, WPARAM wParam
         };
 
         const int pad = S(12);
+        const int lvNeededW =
+            S(36) + S(390) + S(130) +
+            GetSystemMetrics(SM_CXVSCROLL) +
+            2 * GetSystemMetrics(SM_CXEDGE);
         HWND hTitle = CreateWindowExW(0, L"STATIC", Ne_Ls(L"AI_MODEL_PICK_TITLE"),
             WS_CHILD | WS_VISIBLE | SS_LEFTNOWORDWRAP,
-            pad, S(12), S(620), S(24), hwnd, NULL, GetModuleHandleW(NULL), NULL);
+            pad, S(12), lvNeededW, S(24), hwnd, NULL, GetModuleHandleW(NULL), NULL);
         if (hTitle && st->hFont)
             SendMessageW(hTitle, WM_SETFONT, (WPARAM)st->hFont, TRUE);
 
         st->hList = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"",
             WS_CHILD | WS_VISIBLE | LVS_REPORT | LVS_SINGLESEL |
             LVS_SHOWSELALWAYS | LVS_NOCOLUMNHEADER | LVS_NOSORTHEADER | WS_VSCROLL,
-            pad, S(44), S(620), S(280), hwnd,
+            pad, S(44), lvNeededW, S(280), hwnd,
             (HMENU)(UINT_PTR)100, GetModuleHandleW(NULL), NULL);
         SendMessageW(st->hList, LVM_SETEXTENDEDLISTVIEWSTYLE, 0,
-                     LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES);
+                     LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES | LVS_EX_TRACKSELECT);
         if (st->hFont)
             SendMessageW(st->hList, WM_SETFONT, (WPARAM)st->hFont, TRUE);
         st->hScroll = msb_attach(st->hList, MSB_VERTICAL);
@@ -5203,21 +5338,22 @@ static LRESULT CALLBACK Ai_ModelPickerWndProc(HWND hwnd, UINT msg, WPARAM wParam
         col.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM;
         col.pszText = (LPWSTR)Ne_Ls(L"AI_MODEL_PICK_SELECTED");
         col.iSubItem = 0;
-        col.cx = S(44);
+        col.cx = S(36);
         ListView_InsertColumn(st->hList, 0, &col);
         col.pszText = (LPWSTR)Ne_Ls(L"AI_MODEL_PICK_MODEL");
         col.iSubItem = 1;
-        col.cx = S(430);
+        col.cx = S(390);
         ListView_InsertColumn(st->hList, 1, &col);
         col.pszText = (LPWSTR)Ne_Ls(L"AI_MODEL_PICK_MODE");
         col.iSubItem = 2;
-        col.cx = S(146);
+        col.cx = S(130);
         ListView_InsertColumn(st->hList, 2, &col);
 
         AiWindowState* parentState =
             (AiWindowState*)GetWindowLongPtrW(st->parent, GWLP_USERDATA);
         int initialIndex = -1;
         for (int i = 0; i < (int)st->entries.size(); ++i) {
+            st->entries[i].mode = Ai_ModelPickerLoadMode(st->entries[i]);
             LVITEMW item = {};
             item.mask = LVIF_TEXT | LVIF_PARAM;
             item.iItem = i;
@@ -5227,8 +5363,12 @@ static LRESULT CALLBACK Ai_ModelPickerWndProc(HWND hwnd, UINT msg, WPARAM wParam
             ListView_InsertItem(st->hList, &item);
             ListView_SetItemText(st->hList, i, 1,
                                  (LPWSTR)st->entries[i].name.c_str());
+            std::wstring modeText =
+                Ne_Ls(st->entries[i].mode == AiMenuRole::Agent
+                        ? L"AI_ROLE_AGENT"
+                        : L"AI_ROLE_SUGGEST") + std::wstring(L" \u25bc");
             ListView_SetItemText(st->hList, i, 2,
-                                 (LPWSTR)Ne_Ls(L"AI_ROLE_SUGGEST"));
+                                 (LPWSTR)modeText.c_str());
 
             if (parentState &&
                 st->entries[i].enabled &&
@@ -5245,16 +5385,6 @@ static LRESULT CALLBACK Ai_ModelPickerWndProc(HWND hwnd, UINT msg, WPARAM wParam
                                   LVIS_SELECTED | LVIS_FOCUSED,
                                   LVIS_SELECTED | LVIS_FOCUSED);
 
-        st->hMode = CreateWindowExW(0, L"COMBOBOX", L"",
-            WS_CHILD | CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP,
-            0, 0, S(140), S(200), hwnd, (HMENU)(UINT_PTR)101,
-            GetModuleHandleW(NULL), NULL);
-        SendMessageW(st->hMode, CB_ADDSTRING, 0, (LPARAM)Ne_Ls(L"AI_ROLE_SUGGEST"));
-        SendMessageW(st->hMode, CB_SETCURSEL, 0, 0);
-        if (st->hFont)
-            SendMessageW(st->hMode, WM_SETFONT, (WPARAM)st->hFont, TRUE);
-        Ai_ModelPickerPositionMode(hwnd, st);
-
         int btnY = S(334);
         int okW = st->dd->buttons[0].width;
         int cancelW = st->dd->buttons[1].width;
@@ -5262,11 +5392,11 @@ static LRESULT CALLBACK Ai_ModelPickerWndProc(HWND hwnd, UINT msg, WPARAM wParam
         int total = okW + cancelW + gap;
         CreateWindowExW(0, L"BUTTON", st->dd->buttons[0].text.c_str(),
             WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
-            (S(644) - total) / 2, btnY, okW, S(34), hwnd,
+            ((lvNeededW + S(24)) - total) / 2, btnY, okW, S(34), hwnd,
             (HMENU)(UINT_PTR)IDOK, GetModuleHandleW(NULL), NULL);
         CreateWindowExW(0, L"BUTTON", st->dd->buttons[1].text.c_str(),
             WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
-            (S(644) - total) / 2 + okW + gap, btnY, cancelW, S(34),
+            ((lvNeededW + S(24)) - total) / 2 + okW + gap, btnY, cancelW, S(34),
             hwnd, (HMENU)(UINT_PTR)IDCANCEL, GetModuleHandleW(NULL), NULL);
         for (int i = 0; i < st->dd->buttonCount; ++i) {
             HWND hBtn = GetDlgItem(hwnd, st->dd->buttons[i].id);
@@ -5284,7 +5414,11 @@ static LRESULT CALLBACK Ai_ModelPickerWndProc(HWND hwnd, UINT msg, WPARAM wParam
                          std::max(S(300), (int)rc.right - S(24)),
                          std::max(S(120), (int)rc.bottom - S(118)),
                          SWP_NOZORDER | SWP_NOACTIVATE);
-        Ai_ModelPickerPositionMode(hwnd, st);
+        if (st->hList) {
+            ListView_SetColumnWidth(st->hList, 0, S(36));
+            ListView_SetColumnWidth(st->hList, 1, S(390));
+            ListView_SetColumnWidth(st->hList, 2, S(130));
+        }
         if (st->dd) {
             int okW = st->dd->buttons[0].width;
             int cancelW = st->dd->buttons[1].width;
@@ -5305,6 +5439,60 @@ static LRESULT CALLBACK Ai_ModelPickerWndProc(HWND hwnd, UINT msg, WPARAM wParam
     case WM_NOTIFY: {
         NMHDR* hdr = (NMHDR*)lParam;
         if (hdr && hdr->idFrom == 100 &&
+            hdr->code == LVN_HOTTRACK) {
+            NMLISTVIEW* hot = (NMLISTVIEW*)lParam;
+            if (hot && hot->iSubItem == 2 &&
+                hot->iItem >= 0 &&
+                hot->iItem < (int)st->entries.size() &&
+                !st->agentTooltipTracking) {
+                st->agentTooltipTracking = true;
+                st->agentTooltipTimer =
+                    SetTimer(hwnd, 0xA901, 60,
+                             Ai_ModelPickerAgentTooltipTimer);
+            }
+            if (!hot || hot->iSubItem != 2) {
+                Ai_HideMenuTip();
+                if (st->agentTooltipTimer) {
+                    KillTimer(hwnd, st->agentTooltipTimer);
+                    st->agentTooltipTimer = 0;
+                    st->agentTooltipTracking = false;
+                }
+            }
+        }
+        if (hdr && hdr->idFrom == 100 &&
+            hdr->code == NM_CLICK) {
+            NMITEMACTIVATE* act = (NMITEMACTIVATE*)lParam;
+            if (act && act->iSubItem == 2 &&
+                act->iItem >= 0 &&
+                act->iItem < (int)st->entries.size()) {
+                st->draftIndex = act->iItem;
+                Ai_ModelPickerRefreshTicks(st);
+                ListView_SetItemState(st->hList, act->iItem,
+                                      LVIS_SELECTED | LVIS_FOCUSED,
+                                      LVIS_SELECTED | LVIS_FOCUSED);
+
+                HMENU hPopup = CreatePopupMenu();
+                Ai_AppendMenuOD(hPopup, MF_STRING, 1,
+                                Ne_Ls(L"AI_ROLE_SUGGEST"), false);
+                Ai_AppendMenuOD(hPopup, MF_STRING | MF_GRAYED, 2,
+                                Ne_Ls(L"AI_ROLE_AGENT"), false);
+                POINT pt = act->ptAction;
+                ClientToScreen(st->hList, &pt);
+                UINT cmd = TrackPopupMenu(hPopup,
+                    TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                    pt.x, pt.y, 0, hwnd, NULL);
+                DestroyMenu(hPopup);
+                Ai_HideMenuTip();
+                if (cmd == 1) {
+                    st->entries[act->iItem].mode = AiMenuRole::Suggest;
+                    wchar_t text[128] = {};
+                    swprintf_s(text, L"%s \u25bc", Ne_Ls(L"AI_ROLE_SUGGEST"));
+                    ListView_SetItemText(st->hList, act->iItem, 2, text);
+                    Ai_ModelPickerSaveMode(st->entries[act->iItem]);
+                }
+            }
+        }
+        if (hdr && hdr->idFrom == 100 &&
             hdr->code == LVN_ITEMCHANGED) {
             NMLISTVIEW* lv = (NMLISTVIEW*)lParam;
             if (lv->uNewState & LVIS_SELECTED) {
@@ -5313,7 +5501,6 @@ static LRESULT CALLBACK Ai_ModelPickerWndProc(HWND hwnd, UINT msg, WPARAM wParam
                     st->entries[idx].enabled) {
                     st->draftIndex = idx;
                     Ai_ModelPickerRefreshTicks(st);
-                    Ai_ModelPickerPositionMode(hwnd, st);
                 }
             }
         }
@@ -5329,7 +5516,7 @@ static LRESULT CALLBACK Ai_ModelPickerWndProc(HWND hwnd, UINT msg, WPARAM wParam
                     (AiWindowState*)GetWindowLongPtrW(st->parent, GWLP_USERDATA);
                 if (parentState) {
                     const AiModelPickerEntry& e = st->entries[st->draftIndex];
-                    parentState->role = AiMenuRole::Suggest;
+                    parentState->role = e.mode;
                     parentState->cloudMode = e.isCloud;
                     if (e.isCloud)
                         parentState->cloudModel = e.name;
@@ -5351,6 +5538,34 @@ static LRESULT CALLBACK Ai_ModelPickerWndProc(HWND hwnd, UINT msg, WPARAM wParam
         break;
     case WM_DRAWITEM: {
         DRAWITEMSTRUCT* dis = (DRAWITEMSTRUCT*)lParam;
+        if (dis && dis->CtlType == ODT_MENU) {
+            if (Ai_DrawMenuItem(hwnd, dis))
+                return TRUE;
+            HDC hdc = dis->hDC;
+            bool disabled = (dis->itemState & ODS_GRAYED) != 0;
+            bool selected = (dis->itemState & ODS_SELECTED) != 0;
+            FillRect(hdc, &dis->rcItem,
+                     GetSysColorBrush(selected ? COLOR_HIGHLIGHT : COLOR_WINDOW));
+            const wchar_t* text =
+                dis->itemID == 1
+                    ? Ne_Ls(L"AI_ROLE_SUGGEST")
+                    : Ne_Ls(L"AI_ROLE_AGENT");
+            if (text) {
+                HFONT hf = (HFONT)SendMessageW(hwnd, WM_GETFONT, 0, 0);
+                HFONT old = hf ? (HFONT)SelectObject(hdc, hf) : NULL;
+                SetBkMode(hdc, TRANSPARENT);
+                SetTextColor(hdc, disabled ? RGB(130,130,130)
+                                           : selected ? RGB(255,255,255) : RGB(0,0,0));
+                RECT tr = dis->rcItem;
+                tr.left += S(12); tr.right -= S(12);
+                DrawTextW(hdc, text, -1, &tr,
+                          DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                if (old) SelectObject(hdc, old);
+            }
+            if (dis->itemState & ODS_FOCUS)
+                DrawFocusRect(hdc, &dis->rcItem);
+            return TRUE;
+        }
         if (st && st->dd && dis &&
             Ai_ButtonIndexById(st->dd, dis->CtlID) >= 0) {
             Ai_DrawButton(dis, st->dd);
@@ -5359,10 +5574,16 @@ static LRESULT CALLBACK Ai_ModelPickerWndProc(HWND hwnd, UINT msg, WPARAM wParam
         break;
     }
     case WM_CLOSE:
+        Ai_HideMenuTip();
         DestroyWindow(hwnd);
         return 0;
     case WM_DESTROY:
         if (st) {
+            Ai_HideMenuTip();
+            if (st->agentTooltipTimer) {
+                KillTimer(hwnd, st->agentTooltipTimer);
+                st->agentTooltipTimer = 0;
+            }
             if (st->hScroll) msb_detach(st->hScroll);
             if (st->hFont) DeleteObject(st->hFont);
             if (st->dd) delete st->dd;
@@ -5400,8 +5621,16 @@ static void Ai_ShowModelPickerDialog(HWND parent)
 
     RECT pr = {};
     GetWindowRect(parent, &pr);
-    const int winW = S(644);
-    const int winH = S(380);
+    const int totalColW = S(36) + S(390) + S(130);
+    const int lvHBorder = 2 * GetSystemMetrics(SM_CXEDGE);
+    const int lvNeededW = totalColW +
+                          GetSystemMetrics(SM_CXVSCROLL) + lvHBorder;
+    const int clientW = lvNeededW + S(24);
+    RECT wr = { 0, 0, clientW, S(380) };
+    AdjustWindowRectEx(&wr, WS_POPUP | WS_CAPTION | WS_SYSMENU, FALSE,
+                       WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE);
+    const int winW = wr.right - wr.left;
+    const int winH = wr.bottom - wr.top;
     int x = pr.left + std::max(0, (int)((pr.right - pr.left - winW) / 2));
     int y = pr.top + std::max(0, (int)((pr.bottom - pr.top - winH) / 2));
 

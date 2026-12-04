@@ -60,6 +60,7 @@ AI_SUMMARY_LOCALHOST = Ollama á staðværum vefþjóni
 AI_SUMMARY_CURRENT = Núverandi:
 AI_ROLE_AGENT = Umboðsmaður
 AI_ROLE_SUGGEST = Leggja til
+AI_AGENT_NOT_AVAILABLE = Umboðshamur er ekki tiltækur ennþá
 AI_SUMMARY_CLOUD = Ský:
 AI_MODE_CLOUD_SUBSCRIPTION = Skýáskrift
 AI_MODE_LOCAL_ONLY = Aðeins staðvært

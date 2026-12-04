@@ -60,6 +60,7 @@ AI_SUMMARY_LOCALHOST = Ollama sur localhost
 AI_SUMMARY_CURRENT = Actuel :
 AI_ROLE_AGENT = Agent
 AI_ROLE_SUGGEST = Suggérer
+AI_AGENT_NOT_AVAILABLE = Le mode agent n’est pas encore disponible
 AI_SUMMARY_CLOUD = Cloud :
 AI_MODE_CLOUD_SUBSCRIPTION = Abonnement cloud
 AI_MODE_LOCAL_ONLY = Local uniquement

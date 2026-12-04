@@ -60,6 +60,7 @@ AI_SUMMARY_LOCALHOST = Ollama на localhost
 AI_SUMMARY_CURRENT = Поточна:
 AI_ROLE_AGENT = Агент
 AI_ROLE_SUGGEST = Пропозиція
+AI_AGENT_NOT_AVAILABLE = Режим агента ще не доступний
 AI_SUMMARY_CLOUD = Хмара:
 AI_MODE_CLOUD_SUBSCRIPTION = Підписка на хмару
 AI_MODE_LOCAL_ONLY = Лише локально

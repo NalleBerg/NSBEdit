@@ -73,6 +73,7 @@ AI_SUMMARY_LOCALHOST       = Ollama på localhost
 AI_SUMMARY_CURRENT         = Aktuell:
 AI_ROLE_AGENT              = Agent
 AI_ROLE_SUGGEST            = Föreslå
+AI_AGENT_NOT_AVAILABLE = Agentläget är inte tillgängligt ännu
 AI_SUMMARY_CLOUD           = Moln:
 AI_MODE_CLOUD_SUBSCRIPTION = Moln‑abonnemang
 AI_MODE_LOCAL_ONLY         = Endast lokalt

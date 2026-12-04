@@ -122,6 +122,7 @@ AI_SUMMARY_LOCALHOST = Ollama på localhost
 AI_SUMMARY_CURRENT = Nåværende:
 AI_ROLE_AGENT = Agent
 AI_ROLE_SUGGEST = Foreslå
+AI_AGENT_NOT_AVAILABLE = Agentmodus er ikke tilgjengelig ennå
 AI_SUMMARY_CLOUD = Sky:
 AI_MODE_CLOUD_SUBSCRIPTION = Skye-pakke
 AI_MODE_LOCAL_ONLY = Bare lokalt

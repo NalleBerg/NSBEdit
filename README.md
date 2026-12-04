@@ -3,7 +3,7 @@
 
 # NSBEdit
 
-A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.03.10**
+A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.04.13**
 
 
 ## Download
@@ -11,6 +11,8 @@ A lightweight, standalone RTF notepad and programming editor for Windows. **v202
 Just grab **[NSBEdit.exe](NSBEdit.exe)** — no installer, no extra files, no dependencies. Drop it anywhere and run it.
 
 ## Features
+
+- **Edition 4 — Edition 5 Agent foundation** — NSBEdit includes a read-only Agent foundation for listing, reading and searching the active project. Agent mode is visible but disabled in the model picker until it is available; its localized tooltip explains this. The long model list has been replaced with a compact model-selection dialog showing selected model, model name and mode, plus a cleaned Local/Cloud model menu and improved translations in all 14 locales.
 
 - **Edition 4 — Edition 5 foundation** — this release stabilizes Edition 4 and establishes the foundation for the upcoming Edition 5 Agent Mode. RTF/plain-text conversion now consistently owns and shows the active text, while Ctrl+S, File → Save and Save As synchronize the RichEdit modified state and status immediately after successful writes.
 

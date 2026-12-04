@@ -1,10 +1,10 @@
 @echo off
 setlocal enabledelayedexpansion
 
-taskkill /F /IM NSBEdit.exe 2>nul
-
 :: Re-invoke ourselves with output mirrored to makeit.log
 if "%1" neq "__logged__" (
+    powershell -NoProfile -Command "$processes = @(Get-Process -Name 'NSBEdit' -ErrorAction SilentlyContinue); foreach ($process in $processes) { Stop-Process -Id $process.Id -Force }; if (@(Get-Process -Name 'NSBEdit' -ErrorAction SilentlyContinue).Count -eq 0) { Write-Output 'NSBEdit instances closed' }"
+    timeout /T 1 /NOBREAK >nul
     call "%~f0" __logged__ 2>&1 | tee makeit.log
     exit /b !ERRORLEVEL!
 )
@@ -23,20 +23,13 @@ echo ============================================================
 echo.
 
 :: ─────────────────────────────────────────────────────────────────────────────
-echo [STEP 1/6] Prepare  --  version header  +  kill running instance
+echo [STEP 1/6] Prepare  --  version header
 :: Clean stale build logs so they don't pile up or mislead the AI's project scan
 :: (makeit.log is preserved -- it is the current run's log).
 del /q build*.txt build*.log output.txt makeit_fresh.log 2>nul
 powershell -NoProfile -Command "& { $l = gc 'curver.txt'; $p = ($l -match '^Published: ')[0] -replace '^Published: ',''; $v = ($l -match '^Version: ')[0] -replace '^Version: ',''; $q = [char]34; [IO.File]::WriteAllText([IO.Path]::GetFullPath('ne_version.h'), '#pragma once' + [char]10 + '#define NE_PUBLISHED L' + $q + $p + $q + [char]10 + '#define NE_VERSION   L' + $q + $v + $q, [Text.Encoding]::UTF8) }"
 @if !ERRORLEVEL! neq 0 ( echo [ERROR] ne_version.h generation FAILED & exit /b 1 )
 echo   ne_version.h  OK
-taskkill /F /IM NSBEdit.exe 2>nul
-if !ERRORLEVEL! equ 0 (
-    echo   NSBEdit.exe killed  --  waiting 1 s for handles to release
-    timeout /T 1 /NOBREAK >nul
-) else (
-    echo   NSBEdit.exe not running
-)
 echo [STEP_DONE 1/6]
 echo.
 

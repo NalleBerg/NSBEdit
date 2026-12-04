@@ -60,6 +60,7 @@ AI_SUMMARY_LOCALHOST = Ollama en localhost
 AI_SUMMARY_CURRENT = Actual:
 AI_ROLE_AGENT = Agente
 AI_ROLE_SUGGEST = Sugerir
+AI_AGENT_NOT_AVAILABLE = El modo agente todavía no está disponible
 AI_SUMMARY_CLOUD = Nube:
 AI_MODE_CLOUD_SUBSCRIPTION = Suscripción a la nube
 AI_MODE_LOCAL_ONLY = Solo local

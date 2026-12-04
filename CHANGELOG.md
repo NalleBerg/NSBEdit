@@ -2,6 +2,15 @@
 
 # Changelog
 
+## v2026.12.04.13 (Edition 4 — AI model picker and Agent foundation) - 04.12.2026 13:22
+- **Read-only Agent foundation.** The Agent loop supports `list_dir`, `read_file` and `search`, restricts access to the active project, and stops after 12 tool iterations or 5 minutes. Agent mode is shown but disabled in the model picker until it is available.
+- **Model menu simplified.** The growing per-model Suggest/Agent rows are replaced by a compact dialog with selected tick, model name and mode columns. The menu now separates **Local models**, update/manage local-model actions, and **Cloud models**.
+- **Locale cleanup.** The new model-picker and model-menu strings are available in all 14 locales. Norwegian now uses **Lokale modeller**, **Oppdater lokale modeller**, **Håndter lokale modeller**, and **Skymodeller**.
+- **Modal focus corrected.** The model picker uses the established NSBEdit modal-pump and parent-focus restoration pattern, preventing the AI window from freezing after Local or Cloud model selection.
+- **Unavailable Agent tooltip.** The localized hint now includes the full message, with tooltip sizing allowing for the window border.
+- **Build and installer workflow.** The build no longer closes running editor instances. The installer preserves existing Open-with registrations and skips the association prompt when registration is already complete.
+- **Edition 4 remains the published edition.** This release continues Edition 4 and establishes the foundation for Edition 5; Agent editing, builds, scripts and Git/push remain planned future phases.
+
 ## v2026.12.03.10 (Edition 4 — Edition 5 foundation: stable RTF conversion and save milestone) - 03.12.2026 10:01
 - **Edition 4 foundation for Edition 5.** This remains an Edition 4 release, but it establishes the stable foundation for the upcoming Edition 5 Agent Mode. Existing Edition 4 functionality remains in place, and current functionality continues to receive bug fixes.
 - **Fix: RTF conversion now owns the text consistently.** Converting plain-text/code tabs to RTF transfers UTF-8 text into RichEdit before retiring Scintilla. Converting back to plain text preserves visible text, removes stale mixed-editor state, reapplies plain-text appearance and redraws immediately.

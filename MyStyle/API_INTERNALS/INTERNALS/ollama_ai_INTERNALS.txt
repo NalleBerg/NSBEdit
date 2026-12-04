@@ -63,6 +63,12 @@ FILES:
       control width.
     - WM_SIZE reapplies the wrap target after the controls are resized.
 
+  AI menu tooltip:
+    - Ai_ShowMenuTip measures the text with the tooltip font and includes both
+      the popup border and the scaled drawing padding in the window size.
+      Long text wraps to the monitor work area. The model picker's disabled
+      Agent item uses the localized AI_AGENT_NOT_AVAILABLE message.
+
   Reply rendering:
     - The reply parser normalises model escape text like u003c/u003e before
       it reaches RichEdit so sample HTML-like spans do not print literally.

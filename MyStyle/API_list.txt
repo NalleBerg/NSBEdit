@@ -992,6 +992,10 @@
                                                 (the editor) and would pull the editor forward, sending
                                                 the AI window behind.  Same yellow COLOR_INFOBK look,
                                                 WS_EX_NOACTIVATE, destroyed with the window.
+                                                Tooltip measurements include window borders and the
+                                                same scaled padding used for drawing, avoiding clipped
+                                                final words. The model picker uses this tooltip for
+                                                the localized unavailable-Agent hint.
                                                 The Cloud menu also includes a modal Check
                                                 local models maintenance action that streams
                                                 progress while it checks the installed
@@ -1163,8 +1167,9 @@
                                                 (WM_AI_PROGRESS). Answer markdown now uses one
                                                 renderer with fixed bold/italic masks (no leak),
                                                 inline `code`, headings, quotes and bullets.
-                                                Agent mode is removed from the Model menu
-                                                (Suggest-only build).
+                                                Agent mode is visible but disabled in the model picker.
+                                                The menu is reduced to Local models, update/manage
+                                                local-model actions, and Cloud models.
                                                 Step 1 groundwork: ollama_ai.cpp now defines
                                                 WM_AI_AGENT_RUN_TOOL / TOOL_RESULT / LOOP_DONE,
                                                 the `tool` fence marker and list_dir/read_file/
@@ -1212,6 +1217,9 @@
                                                 Update local models, Manage local models, and Cloud models.
                                                 Manage-model labels are unquoted and locale strings are
                                                 maintained across all 14 interface languages.
+                                                Per-model mode is persisted in the shared settings table
+                                                under ai.model_mode.local.<model> or
+                                                ai.model_mode.cloud.<model>, with Agent disabled for now.
 
   locale\en_GB.txt                              Embedded locale (RCDATA 10). All user-
                                                 visible strings. Format: KEY = value,

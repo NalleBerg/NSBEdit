@@ -60,6 +60,7 @@ AI_SUMMARY_LOCALHOST = Ollama paikallisessa koneessa
 AI_SUMMARY_CURRENT = Nykyinen:
 AI_ROLE_AGENT = Agentti
 AI_ROLE_SUGGEST = Ehdota
+AI_AGENT_NOT_AVAILABLE = Agenttitila ei ole vielä saatavilla
 AI_SUMMARY_CLOUD = Pilvi:
 AI_MODE_CLOUD_SUBSCRIPTION = Pilvitilaus
 AI_MODE_LOCAL_ONLY = Vain paikallinen

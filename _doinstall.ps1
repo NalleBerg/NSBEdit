@@ -6,6 +6,18 @@
 
 $ErrorActionPreference = 'Stop'
 
+# Close every running NSBEdit instance before replacing or installing files.
+try {
+    $running = Get-Process -Name 'NSBEdit' -ErrorAction SilentlyContinue
+    if ($running) {
+        Write-Host "  + Closing $($running.Count) running NSBEdit instance(s)..."
+        $running | Stop-Process -Force
+        Start-Sleep -Milliseconds 750
+    }
+} catch {
+    Write-Host "  ~ could not close an existing NSBEdit instance: $_" -ForegroundColor Yellow
+}
+
 # -- UAC elevation -------------------------------------------------------------
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 
@@ -244,7 +256,34 @@ $exts = @(
     'py','pyw','pyi','rb','rbw','gemspec','rs','sql','ts','tsx','vbs',
     'xml','xsl','xslt','xsd','svg','plist','resx','yaml','yml'
 )
-$doAssoc = Read-Host "  Register NSBEdit for its $($exts.Count) supported file types? [Y/n]"
+$assocAlreadyRegistered = $true
+foreach ($root in @('HKLM:\SOFTWARE\Classes', 'HKCU:\Software\Classes')) {
+    $appKey = Join-Path $root 'Applications\NSBEdit.exe'
+    $cmdKey = Join-Path $appKey 'shell\open\command'
+    $stKey  = Join-Path $appKey 'SupportedTypes'
+    $rootComplete = $true
+    try {
+        $existingCmd = (Get-ItemProperty -LiteralPath $cmdKey -Name '(Default)' -ErrorAction Stop).'(Default)'
+        if ([string]::IsNullOrWhiteSpace([string]$existingCmd)) { $rootComplete = $false }
+    } catch { $rootComplete = $false }
+    try {
+        $supportedProps = Get-ItemProperty -LiteralPath $stKey -ErrorAction Stop
+        foreach ($e in $exts) {
+            $supportedName = ".$e"
+            if ($null -eq $supportedProps.PSObject.Properties[$supportedName]) {
+                $rootComplete = $false
+                break
+            }
+        }
+    } catch { $rootComplete = $false }
+    if (-not $rootComplete) { $assocAlreadyRegistered = $false }
+}
+if ($assocAlreadyRegistered) {
+    Write-Host "  + NSBEdit file associations already exist; registration prompt skipped"
+    $doAssoc = 'n'
+} else {
+    $doAssoc = Read-Host "  Register NSBEdit for its $($exts.Count) supported file types? [Y/n]"
+}
 if ($doAssoc -notmatch '^[nN]') {
     foreach ($root in @('HKLM:\SOFTWARE\Classes', 'HKCU:\Software\Classes')) {
         $appKey = Join-Path $root 'Applications\NSBEdit.exe'
@@ -252,11 +291,36 @@ if ($doAssoc -notmatch '^[nN]') {
         $stKey  = Join-Path $appKey 'SupportedTypes'
         try {
             New-Item -Path $cmdKey -Force | Out-Null
-            Set-ItemProperty -Path $cmdKey -Name '(Default)' -Value $openCmd
-            New-ItemProperty -Path $appKey -Name 'FriendlyAppName' -Value 'NSBEdit' -PropertyType String -Force | Out-Null
+            $existingOpenCmd = $null
+            try {
+                $existingOpenCmd = (Get-ItemProperty -LiteralPath $cmdKey -Name '(Default)' -ErrorAction Stop).'(Default)'
+            } catch {}
+            if ([string]::IsNullOrWhiteSpace([string]$existingOpenCmd)) {
+                Set-ItemProperty -Path $cmdKey -Name '(Default)' -Value $openCmd
+                Write-Host "  + Added Open-with command under $root"
+            } else {
+                Write-Host "  ~ Preserved existing Open-with command under $root"
+            }
+
+            $existingFriendly = $null
+            try {
+                $existingFriendly = (Get-ItemProperty -LiteralPath $appKey -Name 'FriendlyAppName' -ErrorAction Stop).FriendlyAppName
+            } catch {}
+            if ([string]::IsNullOrWhiteSpace([string]$existingFriendly)) {
+                New-ItemProperty -Path $appKey -Name 'FriendlyAppName' -Value 'NSBEdit' -PropertyType String -Force | Out-Null
+            }
+
             New-Item -Path $stKey -Force | Out-Null
             foreach ($e in $exts) {
-                New-ItemProperty -Path $stKey -Name (".{0}" -f $e) -Value '' -PropertyType String -Force | Out-Null
+                $supportedName = ".{0}" -f $e
+                $alreadySupported = $false
+                try {
+                    $supportedProps = Get-ItemProperty -LiteralPath $stKey -ErrorAction Stop
+                    $alreadySupported = $null -ne $supportedProps.PSObject.Properties[$supportedName]
+                } catch {}
+                if (-not $alreadySupported) {
+                    New-ItemProperty -Path $stKey -Name $supportedName -Value '' -PropertyType String -Force | Out-Null
+                }
             }
         } catch {
             Write-Host "  ~ could not update associations under $root : $_" -ForegroundColor Yellow
