@@ -72,6 +72,16 @@
       goes into all 15 locales in this step.
     - Build + run. Ship-worthy. Commit + (optional) release.
 
+[x] STEP 5.1 — Model-selection dialog and menu cleanup — 2026-12-04
+    - Replace the long model/Agent rows in the Model menu with a compact dialog.
+    - Dialog has Selected (✓), Model and Mode columns. Mode starts with
+      Suggest only; Agent is added in a later tested step.
+    - Menu contains Local models, separator, Update local models,
+      Manage local models, separator, Cloud models.
+    - Remove menu checkmarks and quote artifacts from Manage-model labels.
+    - Sweep all interface locales for the new menu/picker strings.
+    - Build + run. Test local/cloud selection and normal AI behavior. Commit.
+
 [ ] STEP 6 — Tool-activity rendering
     - Render each tool call/result in the answer pane as a distinct block
       ("Read ne_tabs.h", "Searched 'Ai_DoSend' -> 4 hits"), owner-draw styling,

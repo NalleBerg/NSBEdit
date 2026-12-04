@@ -67,6 +67,8 @@
 #define IDM_AI_SET_API_KEY        1924
 #define IDM_AI_MANAGE_MODELS      1925
 #define IDM_AI_WEB_SEARCH         1926
+#define IDM_AI_SELECT_LOCAL_MODELS 1927
+#define IDM_AI_SELECT_CLOUD_MODELS 1928
 #define IDM_AI_LOG_CLEAR          1930
 #define IDM_AI_LOG_COPY           1931
 #define IDM_AI_SEND               1932
@@ -957,6 +959,24 @@ static void Ai_AppendMarkdownBlocks(HWND hLog, const std::wstring& reply);
 static void Ai_ApplyButtons(AiWindowState* st);
 static void Ai_ShowModelCheckDialog(HWND parent);
 static void Ai_ShowManageModelsDialog(HWND parent);
+
+struct AiModelPickerEntry {
+    std::wstring name;
+    bool isCloud = false;
+    bool enabled = true;
+};
+
+struct AiModelPickerState {
+    HWND hwnd = NULL;
+    HWND parent = NULL;
+    HWND hList = NULL;
+    HWND hMode = NULL;
+    HFONT hFont = NULL;
+    HMSB hScroll = NULL;
+    AiDialogData* dd = NULL;
+    std::vector<AiModelPickerEntry> entries;
+    int draftIndex = -1;
+};
 
 
 static void Ai_SavePrefs(const AiWindowState* st)
@@ -4641,14 +4661,6 @@ static std::vector<std::wstring> Ai_GetModelCandidates()
     return models;
 }
 
-static std::wstring Ai_ModelMenuLabel(const std::wstring& model, AiMenuRole role)
-{
-    std::wstring label = model;
-    label += L" ";
-    label += (role == AiMenuRole::Suggest) ? Ne_Ls(L"AI_ROLE_SUGGEST") : Ne_Ls(L"AI_ROLE_AGENT");
-    return label;
-}
-
 static std::wstring Ai_CurrentModeLabel(const AiWindowState* st)
 {
     if (!st) return Ai_DefaultModelName() + L" " + Ne_Ls(L"AI_ROLE_SUGGEST");
@@ -4664,20 +4676,6 @@ static std::wstring Ai_CurrentModeLabel(const AiWindowState* st)
     return label;
 }
 
-static void Ai_AddModelMenuItem(HMENU hMenu, const std::wstring& model, AiMenuRole role, bool isCloud = false, bool enabled = true)
-{
-    AiModelMenuItem entry;
-    entry.id = s_aiNextModelMenuId++;
-    entry.model = model;
-    entry.role = role;
-    entry.isCloud = isCloud;
-    s_aiModelMenuItems.push_back(entry);
-    UINT flags = MF_STRING;
-    if (!enabled) {
-        flags |= MF_GRAYED;
-    }
-    Ai_AppendMenuOD(hMenu, flags, entry.id, Ai_ModelMenuLabel(model, role).c_str(), false);
-}
 
 static const AiModelMenuItem* Ai_FindModelMenuItem(UINT id)
 {
@@ -5130,6 +5128,320 @@ static bool Ai_PickFolder(HWND owner, const wchar_t* title, std::wstring& outPat
     return ok;
 }
 
+static void Ai_ModelPickerRefreshTicks(AiModelPickerState* st)
+{
+    if (!st || !st->hList) return;
+    int count = (int)ListView_GetItemCount(st->hList);
+    for (int i = 0; i < count; ++i) {
+        wchar_t tick = i == st->draftIndex ? L'\u2713' : L' ';
+        wchar_t text[2] = { tick, 0 };
+        ListView_SetItemText(st->hList, i, 0, text);
+    }
+}
+
+static void Ai_ModelPickerPositionMode(HWND hwnd, AiModelPickerState* st)
+{
+    if (!st || !st->hList || !st->hMode) return;
+    if (st->draftIndex < 0) {
+        ShowWindow(st->hMode, SW_HIDE);
+        return;
+    }
+    RECT rc = {};
+    if (!ListView_GetSubItemRect(st->hList, st->draftIndex, 2,
+                                 LVIR_BOUNDS, &rc))
+        return;
+    InflateRect(&rc, -S(2), -S(2));
+    SetWindowPos(st->hMode, NULL, rc.left, rc.top,
+                 std::max(S(90), (int)(rc.right - rc.left)),
+                 std::max(S(24), (int)(rc.bottom - rc.top)),
+                 SWP_NOZORDER | SWP_NOACTIVATE);
+    ShowWindow(st->hMode, SW_SHOW);
+}
+
+static LRESULT CALLBACK Ai_ModelPickerWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    AiModelPickerState* st = (AiModelPickerState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    switch (msg) {
+    case WM_CREATE: {
+        auto* cs = (CREATESTRUCTW*)lParam;
+        st = (AiModelPickerState*)cs->lpCreateParams;
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)st);
+        if (!st) return -1;
+        st->hwnd = hwnd;
+        st->hFont = Ai_MakeDlgFont(hwnd, false);
+        st->dd = new AiDialogData();
+        if (!st->dd) return -1;
+        st->dd->buttonCount = 2;
+        st->dd->buttons[0] = AiButtonSpec{
+            IDOK, Ne_Ls(L"BTN_OK"), AiBtnTone::Green,
+            Ai_MeasureButtonWidth(Ne_Ls(L"BTN_OK")), true
+        };
+        st->dd->buttons[1] = AiButtonSpec{
+            IDCANCEL, Ne_Ls(L"BTN_CANCEL"), AiBtnTone::Blue,
+            Ai_MeasureButtonWidth(Ne_Ls(L"BTN_CANCEL")), true
+        };
+
+        const int pad = S(12);
+        HWND hTitle = CreateWindowExW(0, L"STATIC", Ne_Ls(L"AI_MODEL_PICK_TITLE"),
+            WS_CHILD | WS_VISIBLE | SS_LEFTNOWORDWRAP,
+            pad, S(12), S(620), S(24), hwnd, NULL, GetModuleHandleW(NULL), NULL);
+        if (hTitle && st->hFont)
+            SendMessageW(hTitle, WM_SETFONT, (WPARAM)st->hFont, TRUE);
+
+        st->hList = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"",
+            WS_CHILD | WS_VISIBLE | LVS_REPORT | LVS_SINGLESEL |
+            LVS_SHOWSELALWAYS | LVS_NOCOLUMNHEADER | LVS_NOSORTHEADER | WS_VSCROLL,
+            pad, S(44), S(620), S(280), hwnd,
+            (HMENU)(UINT_PTR)100, GetModuleHandleW(NULL), NULL);
+        SendMessageW(st->hList, LVM_SETEXTENDEDLISTVIEWSTYLE, 0,
+                     LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES);
+        if (st->hFont)
+            SendMessageW(st->hList, WM_SETFONT, (WPARAM)st->hFont, TRUE);
+        st->hScroll = msb_attach(st->hList, MSB_VERTICAL);
+
+        LVCOLUMNW col = {};
+        col.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM;
+        col.pszText = (LPWSTR)Ne_Ls(L"AI_MODEL_PICK_SELECTED");
+        col.iSubItem = 0;
+        col.cx = S(44);
+        ListView_InsertColumn(st->hList, 0, &col);
+        col.pszText = (LPWSTR)Ne_Ls(L"AI_MODEL_PICK_MODEL");
+        col.iSubItem = 1;
+        col.cx = S(430);
+        ListView_InsertColumn(st->hList, 1, &col);
+        col.pszText = (LPWSTR)Ne_Ls(L"AI_MODEL_PICK_MODE");
+        col.iSubItem = 2;
+        col.cx = S(146);
+        ListView_InsertColumn(st->hList, 2, &col);
+
+        AiWindowState* parentState =
+            (AiWindowState*)GetWindowLongPtrW(st->parent, GWLP_USERDATA);
+        int initialIndex = -1;
+        for (int i = 0; i < (int)st->entries.size(); ++i) {
+            LVITEMW item = {};
+            item.mask = LVIF_TEXT | LVIF_PARAM;
+            item.iItem = i;
+            item.iSubItem = 0;
+            item.lParam = i;
+            item.pszText = (LPWSTR)L" ";
+            ListView_InsertItem(st->hList, &item);
+            ListView_SetItemText(st->hList, i, 1,
+                                 (LPWSTR)st->entries[i].name.c_str());
+            ListView_SetItemText(st->hList, i, 2,
+                                 (LPWSTR)Ne_Ls(L"AI_ROLE_SUGGEST"));
+
+            if (parentState &&
+                st->entries[i].enabled &&
+                ((st->entries[i].isCloud && parentState->cloudMode &&
+                  st->entries[i].name == parentState->cloudModel) ||
+                 (!st->entries[i].isCloud && !parentState->cloudMode &&
+                  st->entries[i].name == parentState->model)))
+                initialIndex = i;
+        }
+        st->draftIndex = initialIndex;
+        Ai_ModelPickerRefreshTicks(st);
+        if (initialIndex >= 0)
+            ListView_SetItemState(st->hList, initialIndex,
+                                  LVIS_SELECTED | LVIS_FOCUSED,
+                                  LVIS_SELECTED | LVIS_FOCUSED);
+
+        st->hMode = CreateWindowExW(0, L"COMBOBOX", L"",
+            WS_CHILD | CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP,
+            0, 0, S(140), S(200), hwnd, (HMENU)(UINT_PTR)101,
+            GetModuleHandleW(NULL), NULL);
+        SendMessageW(st->hMode, CB_ADDSTRING, 0, (LPARAM)Ne_Ls(L"AI_ROLE_SUGGEST"));
+        SendMessageW(st->hMode, CB_SETCURSEL, 0, 0);
+        if (st->hFont)
+            SendMessageW(st->hMode, WM_SETFONT, (WPARAM)st->hFont, TRUE);
+        Ai_ModelPickerPositionMode(hwnd, st);
+
+        int btnY = S(334);
+        int okW = st->dd->buttons[0].width;
+        int cancelW = st->dd->buttons[1].width;
+        int gap = S(10);
+        int total = okW + cancelW + gap;
+        CreateWindowExW(0, L"BUTTON", st->dd->buttons[0].text.c_str(),
+            WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+            (S(644) - total) / 2, btnY, okW, S(34), hwnd,
+            (HMENU)(UINT_PTR)IDOK, GetModuleHandleW(NULL), NULL);
+        CreateWindowExW(0, L"BUTTON", st->dd->buttons[1].text.c_str(),
+            WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+            (S(644) - total) / 2 + okW + gap, btnY, cancelW, S(34),
+            hwnd, (HMENU)(UINT_PTR)IDCANCEL, GetModuleHandleW(NULL), NULL);
+        for (int i = 0; i < st->dd->buttonCount; ++i) {
+            HWND hBtn = GetDlgItem(hwnd, st->dd->buttons[i].id);
+            if (hBtn && st->hFont)
+                SendMessageW(hBtn, WM_SETFONT, (WPARAM)st->hFont, TRUE);
+        }
+        return 0;
+    }
+    case WM_SIZE: {
+        if (!st) break;
+        RECT rc = {};
+        GetClientRect(hwnd, &rc);
+        if (st->hList)
+            SetWindowPos(st->hList, NULL, S(12), S(44),
+                         std::max(S(300), (int)rc.right - S(24)),
+                         std::max(S(120), (int)rc.bottom - S(118)),
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+        Ai_ModelPickerPositionMode(hwnd, st);
+        if (st->dd) {
+            int okW = st->dd->buttons[0].width;
+            int cancelW = st->dd->buttons[1].width;
+            int gap = S(10);
+            int total = okW + cancelW + gap;
+            int left = std::max(S(12), ((int)rc.right - total) / 2);
+            HWND hOk = GetDlgItem(hwnd, IDOK);
+            HWND hCancel = GetDlgItem(hwnd, IDCANCEL);
+            if (hOk) SetWindowPos(hOk, NULL, left,
+                                  rc.bottom - S(46), okW, S(34),
+                                  SWP_NOZORDER | SWP_NOACTIVATE);
+            if (hCancel) SetWindowPos(hCancel, NULL, left + okW + gap,
+                                      rc.bottom - S(46), cancelW, S(34),
+                                      SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        return 0;
+    }
+    case WM_NOTIFY: {
+        NMHDR* hdr = (NMHDR*)lParam;
+        if (hdr && hdr->idFrom == 100 &&
+            hdr->code == LVN_ITEMCHANGED) {
+            NMLISTVIEW* lv = (NMLISTVIEW*)lParam;
+            if (lv->uNewState & LVIS_SELECTED) {
+                int idx = lv->iItem;
+                if (idx >= 0 && idx < (int)st->entries.size() &&
+                    st->entries[idx].enabled) {
+                    st->draftIndex = idx;
+                    Ai_ModelPickerRefreshTicks(st);
+                    Ai_ModelPickerPositionMode(hwnd, st);
+                }
+            }
+        }
+        break;
+    }
+    case WM_COMMAND:
+        if (HIWORD(wParam) == CBN_SELCHANGE && LOWORD(wParam) == 101)
+            return 0;
+        if (LOWORD(wParam) == IDOK) {
+            if (st && st->draftIndex >= 0 &&
+                st->draftIndex < (int)st->entries.size()) {
+                AiWindowState* parentState =
+                    (AiWindowState*)GetWindowLongPtrW(st->parent, GWLP_USERDATA);
+                if (parentState) {
+                    const AiModelPickerEntry& e = st->entries[st->draftIndex];
+                    parentState->role = AiMenuRole::Suggest;
+                    parentState->cloudMode = e.isCloud;
+                    if (e.isCloud)
+                        parentState->cloudModel = e.name;
+                    else {
+                        parentState->model = e.name;
+                        Ai_NormalizeModelNameLocal(parentState->model);
+                    }
+                    Ai_SavePrefs(parentState);
+                    Ai_RefreshUi(st->parent);
+                }
+            }
+            DestroyWindow(hwnd);
+            return 0;
+        }
+        if (LOWORD(wParam) == IDCANCEL) {
+            DestroyWindow(hwnd);
+            return 0;
+        }
+        break;
+    case WM_DRAWITEM: {
+        DRAWITEMSTRUCT* dis = (DRAWITEMSTRUCT*)lParam;
+        if (st && st->dd && dis &&
+            Ai_ButtonIndexById(st->dd, dis->CtlID) >= 0) {
+            Ai_DrawButton(dis, st->dd);
+            return TRUE;
+        }
+        break;
+    }
+    case WM_CLOSE:
+        DestroyWindow(hwnd);
+        return 0;
+    case WM_DESTROY:
+        if (st) {
+            if (st->hScroll) msb_detach(st->hScroll);
+            if (st->hFont) DeleteObject(st->hFont);
+            if (st->dd) delete st->dd;
+        }
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+static void Ai_ShowModelPickerDialog(HWND parent)
+{
+    if (!parent || !IsWindow(parent)) return;
+    AiWindowState* parentState =
+        (AiWindowState*)GetWindowLongPtrW(parent, GWLP_USERDATA);
+    if (!parentState) return;
+
+    auto* st = new AiModelPickerState();
+    st->parent = parent;
+    for (const std::wstring& model : Ai_GetModelCandidates())
+        st->entries.push_back({model, false, true});
+    bool cloudEnabled = parentState->signedIn;
+    for (const std::wstring& model : Ai_CloudModelCandidates())
+        st->entries.push_back({model, true, cloudEnabled});
+
+    HINSTANCE hi = GetModuleHandleW(NULL);
+    WNDCLASSW wc = {};
+    wc.lpfnWndProc = Ai_ModelPickerWndProc;
+    wc.hInstance = hi;
+    wc.hCursor = LoadCursorW(NULL, MAKEINTRESOURCEW(kSystemArrowCursor));
+    wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
+    wc.lpszClassName = L"NSBEditAiModelPickerDialog";
+    if (!GetClassInfoW(hi, wc.lpszClassName, &wc))
+        RegisterClassW(&wc);
+
+    RECT pr = {};
+    GetWindowRect(parent, &pr);
+    const int winW = S(644);
+    const int winH = S(380);
+    int x = pr.left + std::max(0, (int)((pr.right - pr.left - winW) / 2));
+    int y = pr.top + std::max(0, (int)((pr.bottom - pr.top - winH) / 2));
+
+    EnableWindow(parent, FALSE);
+    HWND hwnd = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE,
+        wc.lpszClassName, Ne_Ls(L"AI_MODEL_PICK_TITLE"),
+        WS_POPUP | WS_CAPTION | WS_SYSMENU,
+        x, y, winW, winH, parent, NULL, hi, st);
+    if (!hwnd) {
+        EnableWindow(parent, TRUE);
+        delete st;
+        return;
+    }
+    st->hwnd = hwnd;
+    ShowWindow(hwnd, SW_SHOW);
+    UpdateWindow(hwnd);
+    SetForegroundWindow(hwnd);
+
+    MSG msg = {};
+    while (IsWindow(hwnd) && GetMessageW(&msg, NULL, 0, 0)) {
+        if (msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE) {
+            DestroyWindow(hwnd);
+            break;
+        }
+        if (!IsDialogMessageW(hwnd, &msg)) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    if (parent && IsWindow(parent)) {
+        EnableWindow(parent, TRUE);
+        SetWindowPos(parent, HWND_TOPMOST, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        SetForegroundWindow(parent);
+        SetWindowPos(parent, HWND_NOTOPMOST, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE);
+    }
+    delete st;
+}
+
 static HMENU Ai_BuildMenu(const AiWindowState* st)
 {
     Ai_ClearMenuStorage();
@@ -5139,31 +5451,15 @@ static HMENU Ai_BuildMenu(const AiWindowState* st)
     HMENU hLog = CreatePopupMenu();
     HMENU hHelp = CreatePopupMenu();
 
-    std::vector<std::wstring> models = Ai_GetModelCandidates();
-    // "Local:" section header (greyed, non-selectable).
-    Ai_AppendMenuOD(hModel, MF_STRING | MF_GRAYED | MF_DISABLED, 0, Ne_Ls(L"AI_MENU_LOCAL_HEADER"), false);
-    for (const std::wstring& model : models) {
-        Ai_AddModelMenuItem(hModel, model, AiMenuRole::Suggest);
-        Ai_AddModelMenuItem(hModel, model, AiMenuRole::Agent);
-    }
-
-    // “Check local models” belongs with the Local models: place it between the
-    // Local and Cloud groups, with a divider above and below it.
+    // Model selection is now one compact dialog instead of two rows per model.
+    Ai_AppendMenuOD(hModel, MF_STRING, IDM_AI_SELECT_LOCAL_MODELS,
+                    Ne_Ls(L"AI_MENU_LOCAL_MODELS"), false);
     Ai_AppendMenuOD(hModel, MF_SEPARATOR, 0, NULL, false);
     Ai_AppendMenuOD(hModel, MF_STRING, IDM_AI_CHECK_MODELS, Ne_Ls(L"MENU_AI_CHECK_MODELS"), false);
     Ai_AppendMenuOD(hModel, MF_STRING, IDM_AI_MANAGE_MODELS, Ne_Ls(L"MENU_AI_MANAGE_MODELS"), false);
     Ai_AppendMenuOD(hModel, MF_SEPARATOR, 0, NULL, false);
-    // "Cloud" section header, then the cloud models — served through the
-    // signed-in local Ollama daemon.  Greyed until the user signs in
-    // (Cloud → Sign in to Ollama).
-    Ai_AppendMenuOD(hModel, MF_STRING | MF_GRAYED | MF_DISABLED, 0, Ne_Ls(L"AI_MENU_CLOUD_HEADER"), false);
-    {
-        bool cloudEnabled = st && st->signedIn;
-        for (const std::wstring& cm : Ai_CloudModelCandidates()) {
-            Ai_AddModelMenuItem(hModel, cm, AiMenuRole::Suggest, true, cloudEnabled);
-            Ai_AddModelMenuItem(hModel, cm, AiMenuRole::Agent, true, cloudEnabled);
-        }
-    }
+    Ai_AppendMenuOD(hModel, MF_STRING, IDM_AI_SELECT_CLOUD_MODELS,
+                    Ne_Ls(L"AI_MENU_CLOUD_MODELS"), false);
 
     Ai_AppendMenuOD(hCloud, MF_STRING, IDM_AI_MODE_LOCAL, Ne_Ls(L"AI_MENU_LOCAL_ONLY"), false);
     Ai_AppendMenuOD(hCloud, MF_STRING, IDM_AI_MODE_CLOUD, Ne_Ls(L"AI_MENU_CLOUD_SUBSCRIPTION"), false);
@@ -7279,6 +7575,10 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             return 0;
         case IDM_AI_MANAGE_MODELS:
             Ai_ShowManageModelsDialog(hwnd);
+            return 0;
+        case IDM_AI_SELECT_LOCAL_MODELS:
+        case IDM_AI_SELECT_CLOUD_MODELS:
+            Ai_ShowModelPickerDialog(hwnd);
             return 0;
         case IDM_AI_LOG_CLEAR:
             if (st) {

@@ -107,7 +107,7 @@ ABOUT_DESC_FTP  = •  Lagre direkte til FTP- og SFTP-servere.\n•  Bla gjennom
 # ── AI ────────────────────────────────────────────────────────────────────────
 AI_WAKING_OLLAMA = Spør Ollama, venligst vent!
 AI_THINKING_STATUS = KI tenker... Brukt tid: %s
-MENU_AI_CHECK_MODELS = Kontroller lokale modeller
+MENU_AI_CHECK_MODELS = Oppdater lokale modeller
 AI_MODEL_CHECK_TITLE = Kontroller lokale modeller
 AI_MODEL_CHECK_START = Kontrollerer lokale modeller...
 AI_MODEL_CHECK_NO_MODELS = Ingen lokale modeller ble funnet.
@@ -682,7 +682,13 @@ FTP_CHMOD_EXEC       = x
 
 
 
-MENU_AI_MANAGE_MODELS = "Håndtering av modeller"
+MENU_AI_MANAGE_MODELS = Håndter lokale modeller
+AI_MENU_LOCAL_MODELS = Lokale modeller
+AI_MENU_CLOUD_MODELS = Skymodeller
+AI_MODEL_PICK_TITLE = Velg modell
+AI_MODEL_PICK_SELECTED =
+AI_MODEL_PICK_MODEL = Modell
+AI_MODEL_PICK_MODE = Modus
 AI_MANAGE_TITLE = "Håndtering av Ollama-modeller"
 AI_MANAGE_INSTALLED = "Installerte modeller:"
 AI_MANAGE_AVAILABLE = "Tilgjengelige for nedlasting:"

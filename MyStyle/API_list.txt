@@ -1204,6 +1204,14 @@
                                                 Selecting Agent requires an active project, disables
                                                 web search and exposes only read-only project tools.
                                                 No write, script, build or git tool is registered.
+                                                Step 5.1: model/Agent rows are replaced with a modal
+                                                Ai_ShowModelPickerDialog table. Local and cloud models
+                                                share Selected/Model/Mode columns, with ✓ marking the
+                                                active model and Suggest as the initial Mode option.
+                                                The Model menu is reduced to Local models,
+                                                Update local models, Manage local models, and Cloud models.
+                                                Manage-model labels are unquoted and locale strings are
+                                                maintained across all 14 interface languages.
 
   locale\en_GB.txt                              Embedded locale (RCDATA 10). All user-
                                                 visible strings. Format: KEY = value,

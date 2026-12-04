@@ -1,4 +1,4 @@
-MENU_AI_CHECK_MODELS = Lokale modellen controleren
+MENU_AI_CHECK_MODELS = Lokale modellen bijwerken
 AI_MODEL_CHECK_TITLE = Lokale modellen controleren
 AI_MODEL_CHECK_START = Lokale modellen controleren...
 AI_MODEL_CHECK_NO_MODELS = Geen lokale modellen gevonden.
@@ -685,7 +685,13 @@ SCD_RELOAD_FILE = Het huidige bestand opnieuw laden van schijf of FTP en lokale 
 CREDITS_CMARK_GFM  = cmark-gfm is een uitgebreide CommonMark-parser met ondersteuning voor GitHub Flavored Markdown. NSBEdit verplaatst de Markdown-renderer van de AI-weergave naar cmark-gfm, zodat de antwoordweergave geen markdown-regels meer verzint in RichEdit. Gelicentieerd onder de BSD 2-Clause-licentie.\n\n
 
 
-MENU_AI_MANAGE_MODELS = 'Manage model's'
+MENU_AI_MANAGE_MODELS = Lokale modellen beheren
+AI_MENU_LOCAL_MODELS = Lokale modellen
+AI_MENU_CLOUD_MODELS = Cloudmodellen
+AI_MODEL_PICK_TITLE = Model selecteren
+AI_MODEL_PICK_SELECTED =
+AI_MODEL_PICK_MODEL = Model
+AI_MODEL_PICK_MODE = Modus
 AI_MANAGE_TITLE = 'Beheren model'
 AI_MANAGE_INSTALLED = 'Gereinigde modellen:'
 AI_MANAGE_AVAILABLE = 'Beschikbaar voor download:'

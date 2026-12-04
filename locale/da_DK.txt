@@ -4,7 +4,7 @@ BTN_AI          = AI
 TIP_AI          = Spørg AI.
 AI_WAKING_OLLAMA = Spørger Ollama, vent venligst!
 AI_THINKING_STATUS = AI tænker... Brugt tid: %s
-MENU_AI_CHECK_MODELS = Kontrollér lokale modeller
+MENU_AI_CHECK_MODELS = Opdater lokale modeller
 AI_MODEL_CHECK_TITLE = Kontrollér lokale modeller
 AI_MODEL_CHECK_START = Kontrollerer lokale modeller...
 AI_MODEL_CHECK_NO_MODELS = Ingen lokale modeller blev fundet.
@@ -689,7 +689,13 @@ CREDITS_CMARK_GFM  = cmark-gfm er en udvidet CommonMark-parser med understøttel
 
 
 
-MENU_AI_MANAGE_MODELS = "Håndter Ollama-modeller"
+MENU_AI_MANAGE_MODELS = Håndter lokale modeller
+AI_MENU_LOCAL_MODELS = Lokale modeller
+AI_MENU_CLOUD_MODELS = Skylagrede modeller
+AI_MODEL_PICK_TITLE = Vælg model
+AI_MODEL_PICK_SELECTED =
+AI_MODEL_PICK_MODEL = Model
+AI_MODEL_PICK_MODE = Tilstand
 AI_MANAGE_TITLE = "Håndtere Ollama-modeller"
 AI_MANAGE_INSTALLED = "Indlåste modeler:"
 AI_MANAGE_AVAILABLE = "Tilgængelige for download:"

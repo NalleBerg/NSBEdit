@@ -45,7 +45,7 @@ BTN_AI          = AI
 TIP_AI          = Запитати ШІ.
 AI_WAKING_OLLAMA = Запит до Ollama, зачекайте, будь ласка!
 AI_THINKING_STATUS = ШІ думає... Використано часу: %s
-MENU_AI_CHECK_MODELS = Перевірити локальні моделі
+MENU_AI_CHECK_MODELS = Оновити локальні моделі
 AI_MODEL_CHECK_TITLE = Перевірка локальних моделей
 AI_MODEL_CHECK_START = Перевіряю локальні моделі...
 AI_MODEL_CHECK_NO_MODELS = Локальних моделей не знайдено.
@@ -686,7 +686,13 @@ MSG_COMPARE_TOO_LARGE     = Файли завеликі для порівнян�
 
 
 
-MENU_AI_MANAGE_MODELS = "Управління моделями"
+MENU_AI_MANAGE_MODELS = Керувати локальними моделями
+AI_MENU_LOCAL_MODELS = Локальні моделі
+AI_MENU_CLOUD_MODELS = Хмарні моделі
+AI_MODEL_PICK_TITLE = Вибрати модель
+AI_MODEL_PICK_SELECTED =
+AI_MODEL_PICK_MODEL = Модель
+AI_MODEL_PICK_MODE = Режим
 AI_MANAGE_TITLE = "Управління моделями Оллами"
 AI_MANAGE_INSTALLED = "Заряджені моделі:"
 AI_MANAGE_AVAILABLE = "Доступні до завантаження:"

@@ -58,7 +58,7 @@ BTN_AI                     = AI
 TIP_AI                     = Fråga AI.
 AI_WAKING_OLLAMA           = Kontaktar Ollama, vänligen vänta!
 AI_THINKING_STATUS         = KI tänker… Använd tid: %s
-MENU_AI_CHECK_MODELS       = Kontrollera lokala modeller
+MENU_AI_CHECK_MODELS       = Uppdatera lokala modeller
 AI_MODEL_CHECK_TITLE       = Kontrollera lokala modeller
 AI_MODEL_CHECK_START       = Kontrollerar lokala modeller…
 AI_MODEL_CHECK_NO_MODELS   = Inga lokala modeller hittades.
@@ -670,7 +670,13 @@ FTP_CHMOD_WRITE      = w
 FTP_CHMOD_EXEC       = x
 
 
-MENU_AI_MANAGE_MODELS = "Hantera modeller..."
+MENU_AI_MANAGE_MODELS = Hantera lokala modeller
+AI_MENU_LOCAL_MODELS = Lokala modeller
+AI_MENU_CLOUD_MODELS = Molnmodeller
+AI_MODEL_PICK_TITLE = Välj modell
+AI_MODEL_PICK_SELECTED =
+AI_MODEL_PICK_MODEL = Modell
+AI_MODEL_PICK_MODE = Läge
 AI_MANAGE_TITLE = "Hantera Ollama-modeller"
 AI_MANAGE_INSTALLED = "Inställda modeller:"
 AI_MANAGE_AVAILABLE = "Tillgängliga för laddning:"

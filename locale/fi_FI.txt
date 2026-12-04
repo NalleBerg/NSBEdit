@@ -45,7 +45,7 @@ BTN_AI          = AI
 TIP_AI          = Kysy tekoälyltä
 AI_WAKING_OLLAMA = Kysytään Ollamalta, odota hetki!
 AI_THINKING_STATUS = AI miettii... Käytetty aika: %s
-MENU_AI_CHECK_MODELS = Tarkista paikalliset mallit
+MENU_AI_CHECK_MODELS = Päivitä paikalliset mallit
 AI_MODEL_CHECK_TITLE = Tarkista paikalliset mallit
 AI_MODEL_CHECK_START = Tarkistetaan paikallisia malleja...
 AI_MODEL_CHECK_NO_MODELS = Paikallisia malleja ei löytynyt.
@@ -694,7 +694,13 @@ MSG_COMPARE_TOO_LARGE     = Tiedostot ovat liian suuria vertailtavaksi (enintä�
 
 
 
-MENU_AI_MANAGE_MODELS = Manage models…
+MENU_AI_MANAGE_MODELS = Hallitse paikallisia malleja
+AI_MENU_LOCAL_MODELS = Paikalliset mallit
+AI_MENU_CLOUD_MODELS = Pilvimallit
+AI_MODEL_PICK_TITLE = Valitse malli
+AI_MODEL_PICK_SELECTED =
+AI_MODEL_PICK_MODEL = Malli
+AI_MODEL_PICK_MODE = Tila
 AI_MANAGE_TITLE = Manage Ollama models
 AI_MANAGE_INSTALLED = Installed models:
 AI_MANAGE_AVAILABLE = Available to download:

@@ -1,5 +1,5 @@
 
-MENU_AI_CHECK_MODELS = Ελεγχος τοπικών μοντέλων
+MENU_AI_CHECK_MODELS = Ενημέρωση τοπικών μοντέλων
 AI_MODEL_CHECK_TITLE = Ελεγχος τοπικών μοντέλων
 AI_MODEL_CHECK_START = Γίνεται έλεγχος των τοπικών μοντέλων...
 AI_MODEL_CHECK_NO_MODELS = Δε βρέθηκαν τοπικά μοντέλα.
@@ -57,7 +57,7 @@ BTN_AI          = ΤΝ
 TIP_AI          = Ρώτα το ΤΝ.
 AI_WAKING_OLLAMA = Ζητάει από το Ollama, παρακαλώ περιμένετε!
 AI_THINKING_STATUS = Το ΤΝ σκέφτεται... Χρόνος που χρησιμοποιήθηκε: %s
-MENU_AI_CHECK_MODELS = Έλεγχος τοπικών μοντέλων
+MENU_AI_CHECK_MODELS = Ενημέρωση τοπικών μοντέλων
 AI_MODEL_CHECK_TITLE = Έλεγχος τοπικών μοντέλων
 AI_MODEL_CHECK_START = Γίνεται έλεγχος των τοπικών μοντέλων...
 AI_MODEL_CHECK_NO_MODELS = Δεν βρέθηκαν τοπικά μοντέλα.
@@ -699,7 +699,13 @@ SCD_RELOAD_FILE   = Επαναφόρτωση του τρέχοντος αρχε�
 CREDITS_CMARK_GFM  = Το cmark-gfm είναι ένας εκτεταμένος αναλυτής CommonMark με υποστήριξη GitHub Flavored Markdown. Το NSBEdit μεταφέρει τον renderer Markdown της προβολής AI στο cmark-gfm, ώστε η προβολή απαντήσεων να σταματήσει να εφευρίσκει κανόνες markdown στο RichEdit. Αδειοδοτείται υπό την άδεια BSD 2-Clause.\n\n
 
 
-MENU_AI_MANAGE_MODELS = 'Δυατοποίηση Μоделей'
+MENU_AI_MANAGE_MODELS = Διαχείριση τοπικών μοντέλων
+AI_MENU_LOCAL_MODELS = Τοπικά μοντέλα
+AI_MENU_CLOUD_MODELS = Μοντέλα σύννεφου
+AI_MODEL_PICK_TITLE = Επιλογή μοντέλου
+AI_MODEL_PICK_SELECTED =
+AI_MODEL_PICK_MODEL = Μοντέλο
+AI_MODEL_PICK_MODE = Λειτουργία
 AI_MANAGE_TITLE = 'Δυατοποίηση Ολλάμα Μоделей'
 AI_MANAGE_INSTALLED = 'Κτιστούμενοι Μодèles:'
 AI_MANAGE_AVAILABLE = 'Δisinεληγμένος για κατεβασμό:'

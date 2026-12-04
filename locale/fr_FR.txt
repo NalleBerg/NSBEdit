@@ -45,7 +45,7 @@ BTN_AI          = IA
 TIP_AI          = Demander à l'IA
 AI_WAKING_OLLAMA = Interrogation d'Ollama, veuillez patienter !
 AI_THINKING_STATUS = L'IA réfléchit... Temps utilisé : %s
-MENU_AI_CHECK_MODELS = Vérifier les modèles locaux
+MENU_AI_CHECK_MODELS = Mettre à jour les modèles locaux
 AI_MODEL_CHECK_TITLE = Vérifier les modèles locaux
 AI_MODEL_CHECK_START = Vérification des modèles locaux...
 AI_MODEL_CHECK_NO_MODELS = Aucun modèle local trouvé.
@@ -703,7 +703,13 @@ MSG_COMPARE_SELECT_TWO    = Veuillez ouvrir au moins deux onglets à comparer.
 MSG_COMPARE_TOO_LARGE     = Les fichiers sont trop volumineux pour être comparés (maximum 3 000 lignes chacun).
 
 
-MENU_AI_MANAGE_MODELS = "Gérer les modesles..."
+MENU_AI_MANAGE_MODELS = Gérer les modèles locaux
+AI_MENU_LOCAL_MODELS = Modèles locaux
+AI_MENU_CLOUD_MODELS = Modèles cloud
+AI_MODEL_PICK_TITLE = Sélectionner un modèle
+AI_MODEL_PICK_SELECTED =
+AI_MODEL_PICK_MODEL = Modèle
+AI_MODEL_PICK_MODE = Mode
 AI_MANAGE_TITLE = "Gérer les modesles Ollama"
 AI_MANAGE_INSTALLED = "Modesles installés :"
 AI_MANAGE_AVAILABLE = "Disponibles téléchargement :"

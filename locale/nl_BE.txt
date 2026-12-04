@@ -42,7 +42,7 @@ BTN_AI          = AI
 TIP_AI          = Vraag de AI
 AI_WAKING_OLLAMA = Bezig met Ollama, even geduld!
 AI_THINKING_STATUS = AI denkt... Gebruikte tijd: %s
-MENU_AI_CHECK_MODELS = Controleer lokale modellen
+MENU_AI_CHECK_MODELS = Lokale modellen bijwerken
 AI_MODEL_CHECK_TITLE = Controleer lokale modellen
 AI_MODEL_CHECK_START = Lokale modellen controleren...
 AI_MODEL_CHECK_NO_MODELS = Er zijn geen lokale modellen gevonden.
@@ -689,7 +689,14 @@ REGEX_GUIDE_SEARCH = Zoek in de gids
 REGEX_GUIDE_CLEAR = Zoekopdracht wissen
 
 
-MENU_AI_MANAGE_MODELS_NL_BE = Manage modellen…
+MENU_AI_MANAGE_MODELS = Lokale modellen beheren
+MENU_AI_MANAGE_MODELS_NL_BE = Lokale modellen beheren
+AI_MENU_LOCAL_MODELS = Lokale modellen
+AI_MENU_CLOUD_MODELS = Cloudmodellen
+AI_MODEL_PICK_TITLE = Model selecteren
+AI_MODEL_PICK_SELECTED =
+AI_MODEL_PICK_MODEL = Model
+AI_MODEL_PICK_MODE = Modus
 AI_MANAGE_TITLE_NL_BE = Beherz Ollama-modellen
 AI_MANAGE_INSTALLED_NL_BE = Geïnstalleerde modellen:
 AI_MANAGE_AVAILABLE_NL_BE = Te downloaden:
