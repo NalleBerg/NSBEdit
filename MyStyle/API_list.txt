@@ -1173,6 +1173,31 @@
                                                 reads hidden setting ai_agent_dev (default 0) but
                                                 does not change send or menu behavior; public Agent
                                                 mode remains disabled until later steps.
+                                                Step 2 groundwork: ollama_ai.cpp now has
+                                                Ai_ParseToolCall, Ai_JsonFindStringField and
+                                                Ai_JsonFindIntField. It requires a complete
+                                                ```tool fence, one allowed tool name
+                                                (list_dir/read_file/search), balanced JSON
+                                                structure and a size limit. Unknown, partial,
+                                                malformed or oversized blocks return no call.
+                                                If ai_agent_dev=1, Ai_TraceToolParser writes
+                                                PASS/FAIL cases to %TEMP%\NSBEdit_AgentParserTrace.txt;
+                                                normal public behavior remains unchanged.
+                                                Step 3 groundwork: Ai_AgentListDir, ReadFile and
+                                                Search execute on the UI thread, reuse the project
+                                                collector/resolver/search helpers, cap output and
+                                                reject external or escaping canonical paths.
+                                                Nested project links are accepted only when
+                                                NeProjects_IsPathInRoot confirms canonical containment.
+                                                They remain disconnected from send and public UI.
+                                                Step 4 groundwork: the dev-gated Agent loop starts
+                                                only with ai_agent_dev=1 and the persisted Agent role.
+                                                WM_AI_SEND_COMPLETE parses a complete tool call,
+                                                executes list_dir/read_file/search on the UI thread,
+                                                appends the result to an in-memory transcript and
+                                                resends the turn. It caps tool iterations at 12 and
+                                                elapsed loop time at 5 minutes, while Stop invalidates
+                                                the generation and rejects late worker completions.
 
   locale\en_GB.txt                              Embedded locale (RCDATA 10). All user-
                                                 visible strings. Format: KEY = value,

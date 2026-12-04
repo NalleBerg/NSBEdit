@@ -30,7 +30,7 @@
       result) as a plain data type. Not used yet.
     - Build + run. Zero visible change. Commit.
 
-[ ] STEP 2 — Tool-call parser (pure function, invisible)
+[x] STEP 2 — Tool-call parser (pure function, invisible) — 2026-12-04
     - Ai_ParseToolCall(reply) -> optional{tool, args-json}. Detects a COMPLETE
       ```tool ... ``` block; ignores partial blocks mid-stream.
     - Minimal JSON arg reader (tool name + string/int fields). Reuse any existing
@@ -38,7 +38,7 @@
     - Exercise it from a temporary hidden debug command (or Ai_Trace) only.
     - Build + run. No visible change. Commit.
 
-[ ] STEP 3 — Read-only tool executors (invisible, UI-thread)
+[x] STEP 3 — Read-only tool executors (invisible, UI-thread) — 2026-12-04
     - Implement, as functions returning a wstring result, ON THE UI THREAD:
         tool_list_dir(path)  -> reuse NeProjects_CollectFiles / Prj_Walk
         tool_read_file(path) -> reuse Ai_ResolveRef + NeProjects_ReadTextFile
@@ -52,7 +52,7 @@
     - Not wired into any loop yet. Test via the hidden debug path.
     - Build + run. No visible change. Commit.
 
-[ ] STEP 4 — The agent loop engine (gated behind ai_agent_dev)
+[x] STEP 4 — The agent loop engine (gated behind ai_agent_dev) — 2026-12-04
     - Ai_RunAgentTurn: build agent system preamble + tool schema, send via the
       EXISTING Ai_StartSendWorker; on WM_AI_SEND_COMPLETE, parse for a tool call;
       if found, execute on UI thread, append result to transcript, resend; else
