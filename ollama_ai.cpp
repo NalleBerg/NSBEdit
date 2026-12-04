@@ -5231,6 +5231,7 @@ static void CALLBACK Ai_ModelPickerAgentTooltipTimer(
     if (ListView_GetSubItemRect(st->hList, hit.iItem, 2,
                                 LVIR_BOUNDS, &rc))
         ClientToScreen(st->hList, (LPPOINT)&rc);
+    Ai_ShowMenuTip(hwnd, Ne_Ls(L"AI_AGENT_NOT_AVAILABLE"));
 }
 
 static LRESULT CALLBACK Ai_ModelPickerWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
