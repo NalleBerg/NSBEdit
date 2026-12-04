@@ -21,7 +21,7 @@
  PHASE 1 — READ-ONLY AGENT (safe, no writes)
 -------------------------------------------------------------------------------
 
-[ ] STEP 1 — Groundwork, fully invisible
+[x] STEP 1 — Groundwork, fully invisible — 2026-12-04
     - Add a hidden dev gate: settings key "ai_agent_dev" (0/1) read at AI window
       open. Default 0 => nothing changes anywhere.
     - Define protocol constants: WM message ids for "run tool"/"tool result",

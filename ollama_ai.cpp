@@ -82,6 +82,16 @@
 #define WM_AI_MANAGE_APPEND       (WM_APP + 77)  // lParam = new std::wstring* (log line)
 #define WM_AI_MANAGE_DONE         (WM_APP + 78)  // lParam = new AiManageDoneInfo* (final line + ok)
 #define WM_AI_MANAGE_PROGRESS     (WM_APP + 79)  // lParam = new std::wstring* (live status text)
+#define WM_AI_AGENT_RUN_TOOL      (WM_APP + 80)  // Agent loop: execute a parsed tool on the UI thread
+#define WM_AI_AGENT_TOOL_RESULT   (WM_APP + 81)  // Agent loop: tool result to be appended to the transcript
+#define WM_AI_AGENT_LOOP_DONE     (WM_APP + 82)  // Agent loop: final answer or cancelled/error completion
+
+// Step 1 groundwork: these names are protocol constants only.  They are not
+// registered or executed until the read-only Agent parser and loop are added.
+static constexpr wchar_t kAiToolFence[] = L"tool";
+static constexpr wchar_t kAiToolListDir[] = L"list_dir";
+static constexpr wchar_t kAiToolReadFile[] = L"read_file";
+static constexpr wchar_t kAiToolSearch[] = L"search";
 
 static constexpr UINT_PTR kAiLiveTypingTimerId = 0xA11E;
 static constexpr UINT_PTR kAiLiveTypingStartDelayTimerId = 0xA11F;
@@ -415,6 +425,17 @@ struct AiConversationTurn {
     std::vector<std::string> images;
 };
 
+enum class AiAgentTranscriptKind {
+    User,
+    AssistantToolCall,
+    ToolResult
+};
+
+struct AiAgentTranscriptTurn {
+    AiAgentTranscriptKind kind = AiAgentTranscriptKind::User;
+    std::wstring text;
+};
+
 struct AiWindowState {
     HWND hHeader = NULL;
     HWND hLog = NULL;
@@ -440,6 +461,8 @@ struct AiWindowState {
     bool cloudMode = false;
     bool webSearch = false;   // when on, every send also searches the web (DuckDuckGo)
     bool signedIn = false;
+    bool agentDevEnabled = false; // hidden ai_agent_dev gate; default 0, no visible behavior
+    std::vector<AiAgentTranscriptTurn> agentTranscript;
     int historyIndex = -1;
     std::wstring historyDraft;
     std::vector<std::string> historyDraftImages; // images on the unsent draft, restored on history return
@@ -789,6 +812,9 @@ static void Ai_LoadPrefs(AiWindowState* st)
     int web = 0;
     NeProfiles_GetIntSetting("ai.web_search", 0, web);
     st->webSearch = (web != 0);
+    int agentDev = 0;
+    NeProfiles_GetIntSetting("ai_agent_dev", 0, agentDev);
+    st->agentDevEnabled = (agentDev != 0);
     st->role = (role == (int)AiMenuRole::Agent) ? AiMenuRole::Agent : AiMenuRole::Suggest;
     // The cached flag above can be stale (e.g. `ollama signout` while the app
     // was closed); ask the daemon and adopt its real sign-in state.

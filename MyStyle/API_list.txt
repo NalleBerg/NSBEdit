@@ -1165,6 +1165,14 @@
                                                 inline `code`, headings, quotes and bullets.
                                                 Agent mode is removed from the Model menu
                                                 (Suggest-only build).
+                                                Step 1 groundwork: ollama_ai.cpp now defines
+                                                WM_AI_AGENT_RUN_TOOL / TOOL_RESULT / LOOP_DONE,
+                                                the `tool` fence marker and list_dir/read_file/
+                                                search tool names, plus AiAgentTranscriptKind /
+                                                AiAgentTranscriptTurn plain data types. AiWindowState
+                                                reads hidden setting ai_agent_dev (default 0) but
+                                                does not change send or menu behavior; public Agent
+                                                mode remains disabled until later steps.
 
   locale\en_GB.txt                              Embedded locale (RCDATA 10). All user-
                                                 visible strings. Format: KEY = value,
