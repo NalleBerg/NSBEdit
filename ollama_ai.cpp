@@ -5606,6 +5606,20 @@ static void Ai_RefreshUndoHistory(HWND hwnd)
     }
 }
 
+static std::wstring Ai_Utf8BlobToText(const std::vector<uint8_t>& blob)
+{
+    if (blob.empty()) return {};
+    int len = MultiByteToWideChar(CP_UTF8, 0,
+                                  (const char*)blob.data(), (int)blob.size(),
+                                  NULL, 0);
+    if (len <= 0) return {};
+    std::wstring text(len, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0,
+                        (const char*)blob.data(), (int)blob.size(),
+                        text.data(), len);
+    return text;
+}
+
 static bool Ai_UndoThroughSelected(HWND hwnd)
 {
     AiWindowState* st = (AiWindowState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
@@ -5629,6 +5643,40 @@ static bool Ai_UndoThroughSelected(HWND hwnd)
     }
     if (count > detailLimit)
         message += L"\u2022 ...\r\n";
+
+    std::vector<std::wstring> manuallyChanged;
+    std::set<std::wstring> checked;
+    for (int i = 0; i <= selected; ++i) {
+        std::vector<NeAgentEditFile> files;
+        if (!NeAgentEdits_RestoreTransaction(recent[i].id, files)) continue;
+        for (const NeAgentEditFile& file : files) {
+            std::wstring lower = file.path;
+            for (wchar_t& c : lower) c = (wchar_t)towlower(c);
+            if (checked.count(lower)) continue;
+            checked.insert(lower);
+
+            std::wstring live;
+            bool wasOpen = false;
+            if (!NsbAi_GetInMemoryFileState(file.path, live, wasOpen))
+                continue;
+            std::wstring after = Ai_Utf8BlobToText(file.afterBlob);
+            if (!after.empty() && live != after) {
+                manuallyChanged.push_back(file.path);
+            }
+        }
+    }
+    if (!manuallyChanged.empty()) {
+        message += L"\r\n";
+        message += Ne_Ls(L"AI_UNDO_MANUAL_WARNING");
+        message += L"\r\n";
+        for (const std::wstring& path : manuallyChanged) {
+            size_t slash = path.find_last_of(L"\\/");
+            std::wstring name = slash == std::wstring::npos
+                ? path
+                : path.substr(slash + 1);
+            message += L"\u2022 " + name + L"\r\n";
+        }
+    }
     if (!NsbAi_ShowUndoConfirmationDialog(
             hwnd, Ne_Ls(L"AI_UNDO_CONFIRM_TITLE"), message))
         return false;
@@ -5700,7 +5748,7 @@ static AiMenuRole Ai_ModelPickerLoadMode(const AiModelPickerEntry& entry)
 static void Ai_ModelPickerSaveMode(const AiModelPickerEntry& entry)
 {
     std::string key = Ai_ModelPickerModeKey(entry);
-    NeProfiles_SetIntSetting(key.c_str(), (int)AiMenuRole::Suggest);
+    NeProfiles_SetIntSetting(key.c_str(), (int)entry.mode);
 }
 
 static void Ai_ModelPickerRefreshTicks(AiModelPickerState* st)
@@ -5714,78 +5762,14 @@ static void Ai_ModelPickerRefreshTicks(AiModelPickerState* st)
     }
 }
 
-static void CALLBACK Ai_ModelPickerAgentTooltipTimer(
-    HWND hwnd, UINT, UINT_PTR id, DWORD)
-{
-    AiModelPickerState* st =
-        (AiModelPickerState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
-    if (!st || !st->hList) {
-        KillTimer(hwnd, id);
-        return;
-    }
-
-    POINT pt = {};
-    GetCursorPos(&pt);
-    LVHITTESTINFO hit = {};
-    hit.pt = pt;
-    ScreenToClient(st->hList, &hit.pt);
-    ListView_HitTest(st->hList, &hit);
-    bool overMode = hit.iItem >= 0 &&
-                    hit.iSubItem == 2 &&
-                    hit.iItem < (int)st->entries.size();
-
-    if (!overMode) {
-        if (st->hPopupTooltipOwner)
-            DestroyWindow(st->hPopupTooltipOwner);
-        st->hPopupTooltipOwner = NULL;
-        KillTimer(hwnd, id);
-        st->agentTooltipTracking = false;
-        st->agentTooltipTimer = 0;
-        return;
-    }
-
-    RECT rc = {};
-    if (ListView_GetSubItemRect(st->hList, hit.iItem, 2,
-                                LVIR_BOUNDS, &rc))
-        ClientToScreen(st->hList, (LPPOINT)&rc);
-    Ai_ShowMenuTip(hwnd, Ne_Ls(L"AI_AGENT_NOT_AVAILABLE"));
-}
-
 static LRESULT CALLBACK Ai_ModelPickerWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
     AiModelPickerState* st = (AiModelPickerState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     switch (msg) {
     case WM_MENUSELECT: {
-        UINT item = LOWORD(wParam);
-        UINT flags = HIWORD(wParam);
-        if (!(flags & MF_POPUP)) {
-            if (item == 2 && !(flags & (MF_GRAYED | MF_DISABLED))) {
-                Ai_ShowMenuTip(hwnd, Ne_Ls(L"AI_AGENT_NOT_AVAILABLE"));
-            } else if (item == 2) {
-                Ai_ShowMenuTip(hwnd, Ne_Ls(L"AI_AGENT_NOT_AVAILABLE"));
-            } else {
-                Ai_HideMenuTip();
-            }
-        } else if (flags == 0xFFFF) {
-            Ai_HideMenuTip();
-        }
         break;
     }
     case WM_MOUSEMOVE: {
-        if (!st || !st->hList) break;
-        POINT pt = {};
-        GetCursorPos(&pt);
-        ScreenToClient(st->hList, &pt);
-        LVHITTESTINFO hit = {};
-        hit.pt = pt;
-        ListView_HitTest(st->hList, &hit);
-        if (hit.iItem >= 0 && hit.iSubItem == 2 &&
-            !st->agentTooltipTracking) {
-            st->agentTooltipTracking = true;
-            st->agentTooltipTimer =
-                SetTimer(hwnd, 0xA902, 60,
-                         Ai_ModelPickerAgentTooltipTimer);
-        }
         break;
     }
     case WM_MEASUREITEM: {
@@ -5958,24 +5942,7 @@ static LRESULT CALLBACK Ai_ModelPickerWndProc(HWND hwnd, UINT msg, WPARAM wParam
         NMHDR* hdr = (NMHDR*)lParam;
         if (hdr && hdr->idFrom == 100 &&
             hdr->code == LVN_HOTTRACK) {
-            NMLISTVIEW* hot = (NMLISTVIEW*)lParam;
-            if (hot && hot->iSubItem == 2 &&
-                hot->iItem >= 0 &&
-                hot->iItem < (int)st->entries.size() &&
-                !st->agentTooltipTracking) {
-                st->agentTooltipTracking = true;
-                st->agentTooltipTimer =
-                    SetTimer(hwnd, 0xA901, 60,
-                             Ai_ModelPickerAgentTooltipTimer);
-            }
-            if (!hot || hot->iSubItem != 2) {
-                Ai_HideMenuTip();
-                if (st->agentTooltipTimer) {
-                    KillTimer(hwnd, st->agentTooltipTimer);
-                    st->agentTooltipTimer = 0;
-                    st->agentTooltipTracking = false;
-                }
-            }
+            break;
         }
         if (hdr && hdr->idFrom == 100 &&
             hdr->code == NM_CLICK) {
@@ -5992,7 +5959,7 @@ static LRESULT CALLBACK Ai_ModelPickerWndProc(HWND hwnd, UINT msg, WPARAM wParam
                 HMENU hPopup = CreatePopupMenu();
                 Ai_AppendMenuOD(hPopup, MF_STRING, 1,
                                 Ne_Ls(L"AI_ROLE_SUGGEST"), false);
-                Ai_AppendMenuOD(hPopup, MF_STRING | MF_GRAYED, 2,
+                Ai_AppendMenuOD(hPopup, MF_STRING, 2,
                                 Ne_Ls(L"AI_ROLE_AGENT"), false);
                 POINT pt = act->ptAction;
                 ClientToScreen(st->hList, &pt);
@@ -6005,6 +5972,13 @@ static LRESULT CALLBACK Ai_ModelPickerWndProc(HWND hwnd, UINT msg, WPARAM wParam
                     st->entries[act->iItem].mode = AiMenuRole::Suggest;
                     wchar_t text[128] = {};
                     swprintf_s(text, L"%s \u25bc", Ne_Ls(L"AI_ROLE_SUGGEST"));
+                    ListView_SetItemText(st->hList, act->iItem, 2, text);
+                    Ai_ModelPickerSaveMode(st->entries[act->iItem]);
+                }
+                if (cmd == 2) {
+                    st->entries[act->iItem].mode = AiMenuRole::Agent;
+                    wchar_t text[128] = {};
+                    swprintf_s(text, L"%s \u25bc", Ne_Ls(L"AI_ROLE_AGENT"));
                     ListView_SetItemText(st->hList, act->iItem, 2, text);
                     Ai_ModelPickerSaveMode(st->entries[act->iItem]);
                 }
@@ -7029,23 +7003,45 @@ static std::wstring Ai_BuildAgentEditDiff(const std::wstring& path,
     std::wstring diff = L"--- " + path + L"\r\n+++ " + path + L"\r\n";
     std::vector<std::wstring> a = Ai_EditTextLines(before);
     std::vector<std::wstring> b = Ai_EditTextLines(after);
+    size_t first = 0;
+    size_t lastA = a.size(), lastB = b.size();
     size_t n = std::min(a.size(), b.size());
-    size_t i = 0;
-    for (; i < n && i < 300; ++i) {
-        if (a[i] == b[i]) continue;
-        diff += L"-" + a[i] + L"\r\n";
-        diff += L"+" + b[i] + L"\r\n";
+    while (first < n && a[first] == b[first]) ++first;
+    if (first == n && a.size() == b.size())
+        return diff + L"@@ no visible changes @@\r\n";
+
+    size_t ai = a.size(), bi = b.size();
+    while (ai > first && bi > first &&
+           ai > 0 && bi > 0 &&
+           a[ai - 1] == b[bi - 1]) {
+        --ai;
+        --bi;
     }
-    if (a.size() > n) {
-        for (size_t k = i; k < a.size() && k < i + 300; ++k)
-            diff += L"-" + a[k] + L"\r\n";
-    }
-    if (b.size() > n) {
-        for (size_t k = i; k < b.size() && k < i + 300; ++k)
-            diff += L"+" + b[k] + L"\r\n";
-    }
-    if (a.size() > 300 || b.size() > 300)
-        diff += L"... (diff truncated)\r\n";
+    lastA = ai;
+    lastB = bi;
+
+    const size_t context = 4;
+    size_t startA = first > context ? first - context : 0;
+    size_t endA = std::min(a.size(), lastA + context);
+    size_t startB = first > context ? first - context : 0;
+    size_t endB = std::min(b.size(), lastB + context);
+
+    if (startA > 0 || startB > 0)
+        diff += L"@@ ... " + std::to_wstring(first) + L" lines omitted ... @@\r\n";
+    for (size_t k = startA; k < first; ++k)
+        diff += L" " + a[k] + L"\r\n";
+    for (size_t k = first; k < lastA; ++k)
+        diff += L"-" + a[k] + L"\r\n";
+    for (size_t k = first; k < lastB; ++k)
+        diff += L"+" + b[k] + L"\r\n";
+    for (size_t k = lastA; k < endA; ++k)
+        diff += L" " + a[k] + L"\r\n";
+    if (endA < a.size() || endB < b.size())
+        diff += L"@@ ... " +
+                std::to_wstring(a.size() > b.size()
+                                    ? a.size() - endA
+                                    : b.size() - endB) +
+                L" lines omitted ... @@\r\n";
     return diff;
 }
 
@@ -7798,6 +7794,13 @@ static void Ai_DoSend(HWND hwnd)
     userLine += prompt;
     st->answerIntroText = userLine;
     Ai_AppendLog(hwnd, userLine);
+    if (st->role == AiMenuRole::Agent) {
+        st->agentLoopOriginalPrompt = prompt;
+        st->agentLoopActive = false;
+        st->agentLoopStarted = false;
+        if (Ai_TryDeterministicFirstLineEdit(hwnd, st))
+            return;
+    }
     if (st->cloudMode) {
         if (!st->signedIn) {
             Ai_AppendLog(hwnd, Ne_Ls(L"AI_LOG_CLOUD_NEEDS_SIGNIN"));

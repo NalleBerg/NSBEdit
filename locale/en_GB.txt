@@ -90,6 +90,7 @@ AI_UNDO_CONFIRM_TITLE = Undo Agent edits?
 AI_UNDO_CONFIRM_MSG = Undo the newest %s Agent transaction(s), in reverse order? Tabs will change in memory only; disk files will not be written.
 AI_UNDO_COMPLETE = Undid %s Agent transaction(s) in memory.
 AI_UNDO_FAILED = Could not undo the selected Agent transactions.
+AI_UNDO_MANUAL_WARNING = Warning: one or more tabs contain manual changes after this Agent edit. Undo will overwrite those live changes with the stored before-state.
 AI_AGENT_TOOL_EDIT_APPLIED = Applied %s in memory
 AI_AGENT_TOOL_EDIT_REJECTED = Rejected edit to %s
 AI_AGENT_TOOL_EDIT_NOCHANGE = No changes needed for %s

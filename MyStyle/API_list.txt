@@ -1230,6 +1230,12 @@
                                                 activity plus final answer in conversation history.
                                                 Bottom status-bar project-search summaries are removed;
                                                 answer-pane tool activity is the sole search/tool summary.
+                                                Confirmation dialogs: Ne_ShowChoiceDialog dynamically
+                                                measures localized text and the longest line, chooses a
+                                                wrap width between 420 px and the desktop work-area minus
+                                                80 px, and sizes the owner-drawn dialog height to wrapped
+                                                text. This prevents translated or absolute-path strings
+                                                from truncating in Yes/No, Save/Cancel and Undo dialogs.
                                                 Step 8: apply_edit accepts full content or exact
                                                 old_text/new_text replacement. Ai_AgentApplyEdit resolves
                                                 only project-contained paths, reads the live tab/disk

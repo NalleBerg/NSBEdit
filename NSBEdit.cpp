@@ -3107,6 +3107,34 @@ static int Ne_MeasureDialogTextHeight(const std::wstring& text, int maxW)
     return std::max(h, S(24));
 }
 
+static int Ne_MeasureDialogTextWidth(const std::wstring& text)
+{
+    HDC hdc = GetDC(NULL);
+    if (!hdc) return S(420);
+    HFONT hf = Ne_CreateDialogFont(false);
+    HFONT old = hf ? (HFONT)SelectObject(hdc, hf) : NULL;
+    int maxW = 0;
+    size_t pos = 0;
+    for (;;) {
+        size_t end = text.find_first_of(L"\r\n", pos);
+        std::wstring line = text.substr(pos,
+            end == std::wstring::npos ? std::wstring::npos : end - pos);
+        if (!line.empty()) {
+            RECT rc = {};
+            DrawTextW(hdc, line.c_str(), -1, &rc,
+                      DT_SINGLELINE | DT_CALCRECT | DT_NOPREFIX);
+            maxW = std::max(maxW, (int)(rc.right - rc.left));
+        }
+        if (end == std::wstring::npos) break;
+        pos = end + 1;
+        if (pos < text.size() && text[pos] == L'\n') ++pos;
+    }
+    if (old) SelectObject(hdc, old);
+    if (hf) DeleteObject(hf);
+    ReleaseDC(NULL, hdc);
+    return maxW;
+}
+
 static int Ne_MeasureButtonWidth(const std::wstring& text)
 {
     HDC hdc = GetDC(NULL);
@@ -3362,7 +3390,12 @@ static int Ne_ShowChoiceDialog(HWND parent, const wchar_t* title, const std::wst
         buttons[i].width = Ne_MeasureButtonWidth(buttons[i].text);
 
     const int padH = S(20), padT = S(18), padB = S(15), gapTB = S(14), btnH = S(34), btnGap = S(10);
-    int contW = S(420);
+    RECT workArea = {};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &workArea, 0);
+    int screenMaxW = std::max(S(420),
+                              (int)((workArea.right - workArea.left) - S(80)));
+    int measuredW = Ne_MeasureDialogTextWidth(message);
+    int contW = std::clamp(measuredW + S(32), S(420), screenMaxW);
     int textH = Ne_MeasureDialogTextHeight(message, contW);
     int totalBtnW = 0;
     for (int i = 0; i < buttonCount; ++i) {
@@ -3618,7 +3651,66 @@ bool NsbAi_ShowEditApprovalDialog(HWND parent,
         return false;
     }
     if (st.hDiff) {
-        SetWindowTextW(st.hDiff, diff.c_str());
+        SetWindowTextW(st.hDiff, L"");
+        size_t pos = 0;
+        int headerLines = 0;
+        while (pos < diff.size()) {
+            size_t end = diff.find_first_of(L"\r\n", pos);
+            std::wstring line = diff.substr(pos, end == std::wstring::npos
+                                                   ? std::wstring::npos
+                                                   : end - pos);
+            if (end != std::wstring::npos) {
+                pos = end + 1;
+                if (pos < diff.size() && diff[pos] == L'\n') ++pos;
+            } else {
+                pos = diff.size();
+            }
+            if (line.rfind(L"--- ", 0) == 0 ||
+                line.rfind(L"+++ ", 0) == 0) {
+                CHARFORMAT2W cf = {};
+                cf.cbSize = sizeof(cf);
+                cf.dwMask = CFM_COLOR | CFM_BOLD;
+                cf.dwEffects = CFE_BOLD;
+                cf.crTextColor = g_darkMode ? RGB(220,220,220) : RGB(40,40,40);
+                SendMessageW(st.hDiff, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&cf);
+                SendMessageW(st.hDiff, EM_REPLACESEL, FALSE, (LPARAM)(line + L"\r\n").c_str());
+                ++headerLines;
+                if (headerLines == 2) {
+                    std::wstring rule(72, L'\u2500');
+                    CHARFORMAT2W hr = {};
+                    hr.cbSize = sizeof(hr);
+                    hr.dwMask = CFM_COLOR;
+                    hr.crTextColor = g_darkMode ? RGB(130,130,130) : RGB(170,170,170);
+                    SendMessageW(st.hDiff, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&hr);
+                    SendMessageW(st.hDiff, EM_REPLACESEL, FALSE, (LPARAM)(rule + L"\r\n").c_str());
+                }
+                continue;
+            }
+            wchar_t marker = line.empty() ? L' ' : line[0];
+            std::wstring visible = (marker == L'-' || marker == L'+')
+                ? line.substr(1)
+                : line;
+            if (marker == L'-') {
+                CHARFORMAT2W cf = {};
+                cf.cbSize = sizeof(cf);
+                cf.dwMask = CFM_COLOR;
+                cf.crTextColor = RGB(190, 40, 40);
+                SendMessageW(st.hDiff, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&cf);
+            } else if (marker == L'+') {
+                CHARFORMAT2W cf = {};
+                cf.cbSize = sizeof(cf);
+                cf.dwMask = CFM_COLOR;
+                cf.crTextColor = RGB(30, 130, 60);
+                SendMessageW(st.hDiff, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&cf);
+            } else {
+                CHARFORMAT2W cf = {};
+                cf.cbSize = sizeof(cf);
+                cf.dwMask = CFM_COLOR;
+                cf.crTextColor = g_darkMode ? RGB(220,220,220) : RGB(40,40,40);
+                SendMessageW(st.hDiff, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&cf);
+            }
+            SendMessageW(st.hDiff, EM_REPLACESEL, FALSE, (LPARAM)(visible + L"\r\n").c_str());
+        }
         SendMessageW(st.hDiff, EM_SETSEL, 0, 0);
         SendMessageW(st.hDiff, EM_SCROLLCARET, 0, 0);
     }
@@ -9853,6 +9945,18 @@ static bool Ne_ReloadActiveFile(HWND hwnd)
     NeTabDoc* doc = NeTabs_GetActiveDoc(hwnd);
     if (!doc) return false;
 
+    int savedCaret = 0;
+    int savedFirstVisible = 0;
+    if (doc->hSci) {
+        savedCaret = (int)SendMessageW(doc->hSci, SCI_GETCURRENTPOS, 0, 0);
+        savedFirstVisible = (int)SendMessageW(doc->hSci, SCI_GETFIRSTVISIBLELINE, 0, 0);
+    } else if (doc->hEdit) {
+        CHARRANGE cr = {};
+        SendMessageW(doc->hEdit, EM_EXGETSEL, 0, (LPARAM)&cr);
+        savedCaret = (int)cr.cpMin;
+        savedFirstVisible = (int)SendMessageW(doc->hEdit, EM_GETFIRSTVISIBLELINE, 0, 0);
+    }
+
     const bool canReloadLocal  = !doc->path.empty();
     const bool canReloadRemote  = doc->isFtpFile && !doc->ftpRemotePath.empty();
     if (!canReloadLocal && !canReloadRemote) return false;
@@ -9916,6 +10020,31 @@ static bool Ne_ReloadActiveFile(HWND hwnd)
     }
 
     s_suppressDiskCheck = prevSuppress;
+    if (ok) {
+        NeTabDoc* reloaded = NeTabs_GetActiveDoc(hwnd);
+        if (reloaded) {
+            if (reloaded->hSci) {
+                int lineCount = (int)SendMessageW(reloaded->hSci, SCI_GETLINECOUNT, 0, 0);
+                int length = (int)SendMessageW(reloaded->hSci, SCI_GETLENGTH, 0, 0);
+                int caret = std::min(savedCaret, length);
+                SendMessageW(reloaded->hSci, SCI_SETSEL, caret, caret);
+                int first = savedFirstVisible;
+                if (lineCount > 0)
+                    first = std::max(0, std::min(first, lineCount - 1));
+                SendMessageW(reloaded->hSci, SCI_SETFIRSTVISIBLELINE, first, 0);
+            } else if (reloaded->hEdit) {
+                int textLen = (int)SendMessageW(reloaded->hEdit, WM_GETTEXTLENGTH, 0, 0);
+                int caret = std::min(savedCaret, textLen);
+                CHARRANGE cr = { caret, caret };
+                SendMessageW(reloaded->hEdit, EM_EXSETSEL, 0, (LPARAM)&cr);
+                int firstNow = (int)SendMessageW(reloaded->hEdit,
+                                                 EM_GETFIRSTVISIBLELINE, 0, 0);
+                if (firstNow != savedFirstVisible)
+                    SendMessageW(reloaded->hEdit, EM_LINESCROLL, 0,
+                                 savedFirstVisible - firstNow);
+            }
+        }
+    }
     return ok;
 }
 
@@ -10382,6 +10511,36 @@ static void Ne_SessionRestore(HWND hwnd)
                     NeTabDoc* docL = NeTabs_GetActiveDoc(hwnd);
                     if (docL && Ne_TabIsEmpty(docL) && !t.content.empty())
                         loadContent(t);
+                    if (docL) {
+                        if (docL->hSci) {
+                            int length = (int)SendMessageW(docL->hSci,
+                                                           SCI_GETLENGTH, 0, 0);
+                            int caret = std::max(0, std::min(t.caretPos, length));
+                            SendMessageW(docL->hSci, SCI_SETSEL,
+                                         caret, caret);
+                            int lineCount = (int)SendMessageW(docL->hSci,
+                                                              SCI_GETLINECOUNT,
+                                                              0, 0);
+                            int scrollLine = std::max(0, std::min(
+                                t.scrollLine, std::max(0, lineCount - 1)));
+                            SendMessageW(docL->hSci, SCI_SETFIRSTVISIBLELINE,
+                                         scrollLine, 0);
+                        } else if (docL->hEdit) {
+                            int textLen = (int)SendMessageW(docL->hEdit,
+                                                            WM_GETTEXTLENGTH,
+                                                            0, 0);
+                            int caret = std::max(0, std::min(t.caretPos, textLen));
+                            CHARRANGE cr = { caret, caret };
+                            SendMessageW(docL->hEdit, EM_EXSETSEL, 0,
+                                         (LPARAM)&cr);
+                            int firstNow = (int)SendMessageW(docL->hEdit,
+                                                             EM_GETFIRSTVISIBLELINE,
+                                                             0, 0);
+                            if (firstNow != t.scrollLine)
+                                SendMessageW(docL->hEdit, EM_LINESCROLL, 0,
+                                             t.scrollLine - firstNow);
+                        }
+                    }
                 }
                 Ne_MruAdd(t.localPath);
                 if (!t.spellLang.empty()) {
@@ -16665,6 +16824,8 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             if (wmEv == EN_VSCROLL) {
                 // Repaint line-number gutter on vertical scroll.
                 if (doc && doc->hLineGutter) InvalidateRect(doc->hLineGutter, NULL, TRUE);
+                KillTimer(hwnd, NE_TIMER_SESSION_SAVE);
+                SetTimer(hwnd, NE_TIMER_SESSION_SAVE, 300, NULL);
             }
             if (wmEv == EN_KILLFOCUS && doc) {
                 Ne_RememberDiskStamp(doc);
@@ -16675,6 +16836,8 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             if (wmEv == EN_SELCHANGE && hSrcEdit == NeTabs_GetActiveEdit(hwnd)) {
                 Ne_SyncToolbar(hwnd, hSrcEdit);
                 Ne_UpdateStatusText(hwnd);
+                KillTimer(hwnd, NE_TIMER_SESSION_SAVE);
+                SetTimer(hwnd, NE_TIMER_SESSION_SAVE, 300, NULL);
             }
         }
         break;
@@ -16736,6 +16899,8 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                 // Caret moved in the active Scintilla tab — refresh Line/Col
                 HWND hSciActive = NeTabs_GetActiveScintilla(hwnd);
                 if (scn->nmhdr.hwndFrom == hSciActive) {
+                    KillTimer(hwnd, NE_TIMER_SESSION_SAVE);
+                    SetTimer(hwnd, NE_TIMER_SESSION_SAVE, 300, NULL);
                     Ne_UpdateStatusText(hwnd);
                     // For hypertext files (HTML/PHP) refresh the comment button
                     // label as the cursor crosses between HTML and PHP regions.

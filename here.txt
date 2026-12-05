@@ -1,80 +1,85 @@
-NSBEdit current handover
+NSBEdit resume handover
 Written: 2026-12-05
 Repository: NalleBerg/NSBEdit
+Branch: main
 
-BUILD / TEST STATUS
-- Latest source builds through makeit.bat on MinGW g++.
-- makeit.bat closes running NSBEdit instances and mirrors build output to makeit.log.
-- The latest build succeeded with no compile/link failure and no unused-variable warning.
-- Testing has been done through the installed Program Files version, not the zip copy.
-- The zip and makeit.log are current build artifacts, not test substitutes.
+WORKING RULE
+- Work one small achievement at a time.
+- Test in the installed Program Files version, not the workspace or zip executable.
+- Commit and push after every working achievement.
+- Do not mark Step 9 complete until rollback behavior has been tested.
+- The developer is the final authority: the Agent must execute requested edits,
+  warn about risky/destructive edits, and proceed after the developer confirms.
+  Developer test requests may intentionally introduce errors.
 
-WORKFLOW RULE
-- Work one step at a time.
-- Test in the installed app.
-- Commit and push after each working achievement.
-- Do not publish or mark a step complete until the requested behavior passes testing.
+BUILD STATUS
+- makeit.bat builds and packages successfully.
+- makeit.bat closes NSBEdit instances and writes build output to makeit.log.
+- The latest compiled source is in the installed app test build.
+- Build warnings were removed from the active compile pass.
 
-AGENT EDITING RULE
-- The AI must execute ALL editing the developer asks for.
-- If an edit is destructive or risky, the AI must warn the developer clearly first.
-- If the developer confirms/insists, the AI must still perform the edit.
-- Developer requested error-trapping tests may intentionally introduce an error.
-- Never silently refuse a developer edit merely because it might be destructive.
-- A destructive edit still requires the existing explicit approval/diff panel before it changes the in-memory tab.
+PASSED TESTS
+- Reload active file preserves the caret and first visible line.
+- Clean close and reopen restores the caret and first visible line.
+- The same-session 300 ms caret/scroll snapshot debounce is implemented.
+- Step 8 real in-memory edit passed: MIN_SCALE changed in the tab and DB snapshot,
+  while the disk file remained 0.02 until save.
+- Agent/Suggest selection is implemented for both local and cloud model dialogs.
+- Per-model mode is stored separately for local/cloud models and remains selected
+  when switching or reopening the picker.
+- The approval dialog is compact and dynamic.
+- Approval diff shows 4 unchanged context lines before and after the change.
+- Removed lines are red, added lines are green, and +/- prefixes are omitted.
+- A horizontal rule separates file headers from code context.
 
-PHASE 2 STATUS
-- Step 7 — complete and committed.
-  - agent_edits and agent_edit_files tables exist.
-  - Snapshot, before/after blob, list, restore and delete helpers exist.
-  - Hidden trace test passed; temporary rows were cleaned up.
-- Step 8 — complete and committed.
-  - apply_edit supports full-file content and exact old_text/new_text replacement.
-  - Approved edits affect the in-memory tab only; disk is unchanged until Save.
-  - The dedicated approval dialog shows a scrollable diff.
-  - The real MIN_SCALE replacement test passed: disk stayed 0.02 while the tab/store became 0.01.
-- Step 9 — implemented and UI-tested, not yet fully rollback-tested.
-  - newest-first Undo history dropdown exists.
-  - Selecting entry N means undo transactions 1 through N in reverse order.
-  - The Undo row is below the main button row and above the answer pane.
-  - The Undo button uses the NSBEdit owner-drawn button style.
-  - The Undo button and history label use localized measured widths.
-  - The confirmation dialog is designed as a verbose owner-draw Yes/Cancel dialog.
-  - Pruning supports at most 50 transactions or 250 MB of before/after blobs.
-  - The actual Undo action and multi-transaction rollback are NOT yet proven by testing.
-  - Treat Step 9 as intermediate until rollback is tested.
+STEP 9 STATUS: IMPLEMENTED, NOT FULLY TESTED
+- agent_edits and agent_edit_files store transaction metadata and before/after blobs.
+- History is newest-first.
+- Entry N means undo transactions 1 through N, in reverse order.
+- 50 transactions or 250 MB of before/after blobs is the retention limit.
+- Undo restores in-memory tabs only; it does not write disk files.
+- Undo has a verbose Yes/Cancel confirmation.
+- If a live tab differs from the transaction after-snapshot, the confirmation
+  warns that manual edits may be overwritten.
 
-CURRENT OPEN ISSUE
-- A first-line insertion request still failed to drive the tool in the latest test.
-- The Agent displayed the intended change/code instead of emitting and executing apply_edit.
-- A deterministic first-line edit fallback and forward declaration were added.
-- The build now compiles cleanly.
-- This fallback must be tested again before Step 8/9 is considered fully complete.
-- The fallback must handle huge files safely through exact old_text/new_text replacement.
-- For first-line insertion it must prepend the comment to the existing first line.
+STEP 9 TEST ORDER
+1. Create two or three approved in-memory edits in one project.
+2. Select history entry 1 and confirm Undo.
+   - Only the newest transaction should revert.
+   - Disk remains unchanged.
+3. Select history entry 3 and confirm Undo.
+   - Transactions 1 through 3 revert in reverse order.
+   - Tabs return to the state before transaction 1.
+4. Manually change a file after an Agent edit, then select a rollback.
+   - The manual-change warning must name the affected file/tab.
+   - Cancel must leave it untouched.
+   - Yes may overwrite live changes with the stored before-state.
+5. Create a new-file Agent edit.
+   - Undo of that transaction must remove the in-memory tab.
+   - It must not create or delete a real disk file unexpectedly.
+6. Verify pruning:
+   - 50 transactions retained or 250 MB blob limit, whichever occurs first.
+   - Oldest complete transaction groups are removed.
 
-RETRY TEST
-- Install the newest build.
-- Ask: Add a comment «//go fishing» at the first line of C:\Users\NalleBerg\Documents\C++\Workspace\SvgView\SvgView.cpp
-- It must open the diff/approval dialog.
-- Approve should insert //go fishing at line 1 and leave disk unchanged.
-- Reject should stop with a short result and change nothing.
+FIRST-LINE EDIT STATUS
+- The exact comment insertion request previously failed to use apply_edit.
+- A deterministic pre-worker first-line fallback was added.
+- The fallback is intended to prepend a comment before the existing first line,
+  using exact old_text/new_text in a huge-file-safe way.
+- It was not in the confirmed passing test set.
+- Next test request:
+  Add a comment «//go fishing» at the first line of
+  C:\Users\NalleBerg\Documents\C++\Workspace\SvgView\SvgView.cpp
+- Expected: approval diff appears, comment is line 1, disk stays unchanged.
 
-UNDO TEST NEXT
-- Create at least 2–3 approved in-memory edits.
-- Open the Undo history dropdown.
-- Select entry 1 and confirm: newest edit only is restored to before.
-- Select entry 3 and confirm: transactions 1 through 3 are undone in reverse order.
-- Verify tabs change, disk files stay unchanged, and the remaining older history stays valid.
-- Verify new-file undo removes the in-memory tab without deleting/creating disk files.
-- Verify 50-transaction/250 MB pruning.
-
-KEY IMPLEMENTATION FILES
-- ne_agent_edits.h / ne_agent_edits.cpp — transaction schema and snapshot/restore/prune helpers.
-- ne_profiles.cpp — creates agent_edits and agent_edit_files.
-- ollama_ai.cpp — Agent loop, apply_edit protocol, first-line fallback, Undo history UI.
-- NSBEdit.cpp / NSBEdit.h — in-memory tab access/restore and styled approval/confirmation bridges.
-- locale/*.txt — UI locale keys for edit approval and Undo.
-- ImplementAgentSteps.txt — Step 7/8/9 status.
-- MyStyle/API_list.txt — implementation notes.
-- makeit.bat — build and makeit.log overwrite behavior.
+KEY FILES
+- ollama_ai.cpp - Agent loop, apply_edit, Agent/Suggest menu, first-line fallback,
+  undo history UI and rollback confirmation.
+- ne_agent_edits.cpp/.h - transaction store and 50/250 MB pruning.
+- ne_profiles.cpp - SQLite schema agent_edits / agent_edit_files.
+- NSBEdit.cpp/.h - in-memory tab application/restore, approval diff rendering,
+  reload position restoration, session restore and dynamic dialogs.
+- locale/*.txt - localized Agent, edit and undo strings.
+- ImplementAgentSteps.txt - phase/step status.
+- MyStyle/API_list.txt - implementation conventions and API notes.
+- here.txt - this restart handoff.

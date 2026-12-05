@@ -136,6 +136,7 @@ AI_UNDO_CONFIRM_TITLE = Angre Agent-endringer?
 AI_UNDO_CONFIRM_MSG = Angre de nyeste %s Agent-transaksjonene i omvendt rekkefølge? Faner endres bare i minnet; ingen filer skrives til disk.
 AI_UNDO_COMPLETE = Angret %s Agent-transaksjoner i minnet.
 AI_UNDO_FAILED = Kunne ikke angre de valgte Agent-transaksjonene.
+AI_UNDO_MANUAL_WARNING = Advarsel: Ett eller flere faner har manuelt endringer etter denne Agent-endringen. Angre vil overskrive disse live-endringene med lagret tilstand før endringen.
 AI_AGENT_TOOL_EDIT_APPLIED = Brakte i stand %s i minnet
 AI_AGENT_TOOL_EDIT_REJECTED = Avviste endring av %s
 AI_AGENT_TOOL_EDIT_NOCHANGE = Ingen endringer nødvendig for %s
