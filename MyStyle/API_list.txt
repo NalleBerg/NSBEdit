@@ -1244,6 +1244,11 @@
                                                 create agent_edits and agent_edit_files before/after records.
                                                 Rejects and no-op replacements stop the Agent loop with a
                                                 short result and no second model turn.
+                                                Exact add/remove/replace commands are also recognized before
+                                                worker startup. The Agent resolves project paths, computes
+                                                old_text/new_text, shows approval, and applies only in memory.
+                                                Replace uses exact text pairs; first-line remove includes the
+                                                CRLF/LF terminator; first-line add preserves the existing line.
                                                 Step 9: the AI window shows a newest-first Undo history
                                                 combo plus localized owner-drawn Undo selected button
                                                 directly below the main button row and above the answer pane.
@@ -1252,6 +1257,12 @@
                                                 the rollback range and affected files, and no undo writes to disk.
                                                 agent_edits retains at most 50 transactions or is pruned down
                                                 to 250 MB of before/after blobs, whichever limit is exceeded.
+                                                Step 9B: complex upgrades are split into visible, testable
+                                                substeps. The SVGView navigation example proceeds from plan ->
+                                                directory list -> circular indexing -> round controls -> optional
+                                                keyboard navigation -> x/y status numbering -> grouped undo ->
+                                                i18n/edge-case sweep. Each substep builds and installs separately
+                                                before the next substep starts.
                                                 Step 7: ne_profiles.cpp creates agent_edits and
                                                 agent_edit_files, with ai_agent_dev=1 hidden tracing
                                                 validated through NeAgentEdits_BeginTransaction,

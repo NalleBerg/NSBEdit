@@ -20,6 +20,7 @@ BUILD STATUS
 
 PASSED TESTS
 - Reload active file preserves the caret and first visible line.
+- Approved in-memory edits leave the AI window active/focused.
 - Clean close and reopen restores the caret and first visible line.
 - The same-session 300 ms caret/scroll snapshot debounce is implemented.
 - Save writes the file and clears app/editor modified state.

@@ -3542,17 +3542,32 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
             SendMessageW(st->hDiff, EM_SETBKGNDCOLOR, 0,
                          g_darkMode ? RGB(32, 32, 32) : RGB(255, 255, 255));
         }
-        const int btnW = S(140);
         const int btnH = S(36);
+        const std::wstring rejectText = L"\u274C " + std::wstring(Ls(L"AI_EDIT_REJECT_BTN"));
+        const std::wstring copyText = L"\U0001F4CB " + std::wstring(Ls(L"BTN_COPY"));
+        const std::wstring approveText = L"\u2705 " + std::wstring(Ls(L"AI_EDIT_APPROVE_BTN"));
+        const int rejectW = Ne_MeasureButtonWidth(rejectText.c_str());
+        const int copyW = Ne_MeasureButtonWidth(copyText.c_str());
+        const int approveW = Ne_MeasureButtonWidth(approveText.c_str());
+        const int gap = S(10);
+        const int totalW = rejectW + copyW + approveW + 2 * gap;
+        int bx = std::max(S(16), (S(792) - totalW) / 2);
+        HWND hCopy = CreateWindowExW(0, L"BUTTON",
+            copyText.c_str(),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+            bx + rejectW + gap, S(466), copyW, btnH, hwnd, (HMENU)(UINT_PTR)1001,
+            GetModuleHandleW(NULL), NULL);
+        if (hCopy && st->hFont)
+            SendMessageW(hCopy, WM_SETFONT, (WPARAM)st->hFont, TRUE);
         HWND hReject = CreateWindowExW(0, L"BUTTON",
-            Ls(L"AI_EDIT_REJECT_BTN"),
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
-            S(16), S(466), btnW, btnH, hwnd, (HMENU)(UINT_PTR)IDCANCEL,
+            rejectText.c_str(),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+            bx, S(466), rejectW, btnH, hwnd, (HMENU)(UINT_PTR)IDCANCEL,
             GetModuleHandleW(NULL), NULL);
         HWND hApprove = CreateWindowExW(0, L"BUTTON",
-            Ls(L"AI_EDIT_APPROVE_BTN"),
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
-            S(636), S(466), btnW, btnH, hwnd, (HMENU)(UINT_PTR)IDOK,
+            approveText.c_str(),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+            bx + rejectW + gap + copyW + gap, S(466), approveW, btnH, hwnd, (HMENU)(UINT_PTR)IDOK,
             GetModuleHandleW(NULL), NULL);
         if (hReject && st->hFont)
             SendMessageW(hReject, WM_SETFONT, (WPARAM)st->hFont, TRUE);
@@ -3574,18 +3589,57 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
                          SWP_NOZORDER | SWP_NOACTIVATE);
         HWND hReject = GetDlgItem(hwnd, IDCANCEL);
         HWND hApprove = GetDlgItem(hwnd, IDOK);
-        int btnW = S(140), btnH = S(36);
+        HWND hCopy = GetDlgItem(hwnd, 1001);
+        int btnH = S(36);
+        int rejectW = Ne_MeasureButtonWidth((L"\u274C " + std::wstring(Ls(L"AI_EDIT_REJECT_BTN"))).c_str());
+        int copyW = Ne_MeasureButtonWidth((L"\U0001F4CB " + std::wstring(Ls(L"BTN_COPY"))).c_str());
+        int approveW = Ne_MeasureButtonWidth((L"\u2705 " + std::wstring(Ls(L"AI_EDIT_APPROVE_BTN"))).c_str());
+        int gap = S(10);
+        int totalW = rejectW + copyW + approveW + 2 * gap;
+        int bx = std::max(S(16), (w - totalW) / 2);
         int btnY = std::max(S(466), (int)rc.bottom - S(50));
         if (hReject)
-            SetWindowPos(hReject, NULL, S(16), btnY,
-                         btnW, btnH, SWP_NOZORDER | SWP_NOACTIVATE);
+            SetWindowPos(hReject, NULL, bx, btnY,
+                         rejectW, btnH, SWP_NOZORDER | SWP_NOACTIVATE);
+        if (hCopy)
+            SetWindowPos(hCopy, NULL,
+                         bx + rejectW + gap, btnY,
+                         copyW, btnH, SWP_NOZORDER | SWP_NOACTIVATE);
         if (hApprove)
             SetWindowPos(hApprove, NULL,
-                         std::max(S(16), (int)rc.right - S(156)), btnY,
-                         btnW, btnH, SWP_NOZORDER | SWP_NOACTIVATE);
+                         bx + rejectW + gap + copyW + gap, btnY,
+                         approveW, btnH, SWP_NOZORDER | SWP_NOACTIVATE);
         break;
     }
     case WM_COMMAND:
+        if (LOWORD(wParam) == 1001 && st && st->hDiff) {
+            GETTEXTLENGTHEX gle = { GTL_DEFAULT, 1200 };
+            int len = (int)SendMessageW(st->hDiff, EM_GETTEXTLENGTHEX,
+                                        (WPARAM)&gle, 0);
+            if (len > 0) {
+                std::wstring text((size_t)len + 1, L'\0');
+                SendMessageW(st->hDiff, WM_GETTEXT,
+                             (WPARAM)text.size(), (LPARAM)text.data());
+                text.resize(wcslen(text.c_str()));
+                if (OpenClipboard(hwnd)) {
+                    EmptyClipboard();
+                    size_t bytes = (text.size() + 1) * sizeof(wchar_t);
+                    HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, bytes);
+                    if (hMem) {
+                        void* p = GlobalLock(hMem);
+                        if (p) {
+                            memcpy(p, text.c_str(), bytes);
+                            GlobalUnlock(hMem);
+                            SetClipboardData(CF_UNICODETEXT, hMem);
+                        } else {
+                            GlobalFree(hMem);
+                        }
+                    }
+                    CloseClipboard();
+                }
+            }
+            return 0;
+        }
         if (LOWORD(wParam) == IDOK) {
             if (st) st->approved = true;
             DestroyWindow(hwnd);
@@ -3607,6 +3661,44 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
             st->hFont = NULL;
         }
         break;
+    case WM_DRAWITEM: {
+        DRAWITEMSTRUCT* dis = (DRAWITEMSTRUCT*)lParam;
+        if (dis && (dis->CtlID == IDCANCEL ||
+                    dis->CtlID == IDOK ||
+                    dis->CtlID == 1001)) {
+            RECT rc = dis->rcItem;
+            HDC hdc = dis->hDC;
+            bool pressed = (dis->itemState & ODS_SELECTED) != 0;
+            bool disabled = (dis->itemState & ODS_DISABLED) != 0;
+            NeBtnTone tone = dis->CtlID == IDCANCEL
+                ? NeBtnTone::Red
+                : dis->CtlID == IDOK
+                    ? NeBtnTone::Green
+                    : NeBtnTone::Blue;
+            bool hover = GetPropW(dis->hwndItem, L"NeHover") != NULL;
+            HBRUSH brush = CreateSolidBrush(disabled
+                ? RGB(210,210,210)
+                : Ne_ToneColor(tone, pressed, hover));
+            FillRect(hdc, &rc, brush);
+            DeleteObject(brush);
+            FrameRect(hdc, &rc, GetSysColorBrush(COLOR_3DSHADOW));
+            HFONT hf = st && st->hFont ? st->hFont : NULL;
+            HFONT old = hf ? (HFONT)SelectObject(hdc, hf) : NULL;
+            std::wstring text =
+                dis->CtlID == IDCANCEL
+                    ? L"\u274C " + std::wstring(Ls(L"AI_EDIT_REJECT_BTN"))
+                    : dis->CtlID == IDOK
+                        ? L"\u2705 " + std::wstring(Ls(L"AI_EDIT_APPROVE_BTN"))
+                        : L"\U0001F4CB " + std::wstring(Ls(L"BTN_COPY"));
+            SetBkMode(hdc, TRANSPARENT);
+            SetTextColor(hdc, RGB(20,20,20));
+            DrawTextW(hdc, text.c_str(), -1, &rc,
+                      DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            if (old) SelectObject(hdc, old);
+            return TRUE;
+        }
+        break;
+    }
     case WM_CTLCOLORSTATIC:
     case WM_CTLCOLOREDIT:
         return Ne_DlgCtlColor((HDC)wParam);
@@ -3831,8 +3923,6 @@ bool NsbAi_ApplyInMemoryEdit(const std::wstring& fullPath,
                 doc->modified = true;
             }
         }
-    } else {
-        NeTabs_SetActive(main, targetIndex);
     }
 
     NeTabDoc* doc = NeTabs_GetDocByIndex(main, targetIndex);
@@ -3860,7 +3950,6 @@ bool NsbAi_ApplyInMemoryEdit(const std::wstring& fullPath,
     NeTabs_UpdateTabTitle(main, targetIndex);
     Ne_UpdateTitle(main);
     Ne_UpdateStatusText(main);
-    NeTabs_SetActive(main, targetIndex);
     return true;
 }
 

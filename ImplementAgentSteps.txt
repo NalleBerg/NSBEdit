@@ -111,7 +111,7 @@
       otherwise.
     - Build + run. Agent can now edit in memory, reversibly recorded. Commit.
 
-[~] STEP 9 — Undo edit button + history — 2026-12-05
+[x] STEP 9 — Undo edit button + history — 2026-12-05
     - Add an "Undo edit" button plus a compact transaction history/dropdown in the
       AI window. Show both only when at least one transaction exists.
     - Use agent_edits / agent_edit_files as patch history: every approved edit
@@ -123,6 +123,87 @@
       offer the existing save/keep choices rather than overwriting them.
     - Locale strings for the button + history in all 15 locales.
     - Build + run. Visible, working undo. Commit.
+
+[ ] STEP 9B — Complex code upgrades
+    - Use the existing apply_edit approval path for feature upgrades that require
+      several coordinated in-memory edits, not only simple add/remove/replace.
+    - The Agent must inspect the project first, propose exact file/line changes,
+      and show one approval step per edit or one reviewable grouped transaction.
+    - Treat this as a multi-file implementation milestone:
+        - UI/code changes (for example arrow controls in SvgView),
+        - state and event wiring,
+        - directory listing and wrap-around behavior,
+        - locale strings for new visible labels/tooltips,
+        - in-memory first, disk write only after explicit Save.
+    - Destructive or risky changes require a clear warning, but the developer's
+      confirmed choice still must be carried out.
+    - Record the complete upgrade as one undoable transaction or one linked
+      transaction set, so later undo can restore the whole feature cleanly.
+    - Test incrementally: explain plan -> implement one visible behavior ->
+      build/test -> approve next behavior.
+    
+    SVGVIEW EXAMPLE — ADD PREVIOUS/NEXT IMAGE NAVIGATION
+    
+    9B.1 — Agent understands the upgrade scope and builds a file plan
+      - Ask the Agent to inspect SvgView.cpp and identify:
+          - viewport/image drawing code,
+          - current file/open state,
+          - status-bar implementation,
+          - keyboard/mouse input handling,
+          - directory/image-list discovery.
+      - It returns a short numbered implementation plan before editing.
+      - Test: no files change; the plan is readable and complete.
+      - Build: not required unless only plan/prompt text changed.
+    
+    9B.2 — Add a read-only current-directory image list
+      - Add helpers to collect supported image files from the current directory.
+      - Sort filenames deterministically and store the current index.
+      - Mark one file as the initial/active image.
+      - Test: open one folder and verify the list contains the expected images
+        in predictable order.
+      - Build: makeit.bat -> install/test -> commit if pass.
+    
+    9B.3 — Add previous/next circular navigation helpers
+      - Implement previous and next index functions.
+      - Previous from the first file wraps to the last.
+      - Next from the last file wraps to the first.
+      - Test: set up at least 3 images; verify first→previous→last and
+        last→next→first.
+      - Build: makeit.bat -> install/test -> commit if pass.
+    
+    9B.4 — Add round ◁ and ▷ viewport controls
+      - Draw owner-draw circular/round controls on the left and right.
+      - Keep controls visually separate from the image and status bar.
+      - Click left/previous and right/next.
+      - Test: both buttons work, remain visible, and do not cover/crop the image.
+      - Build: makeit.bat -> install/test -> commit if pass.
+    
+    9B.5 — Optional keyboard navigation
+      - Map Left and Right arrow keys to previous/next image.
+      - Test: mouse and keyboard both produce the same navigation result.
+      - Build: makeit.bat -> install/test -> commit if pass.
+    
+    9B.6 — Add x/y file numbering to the status line
+      - Show the current 1-based image index and total image count.
+      - Format: 1/12, 2/12, ..., 12/12 (localized label if needed).
+      - Update immediately on open, previous, next and folder change.
+      - Test: empty folder, one file, first file, middle file, last file,
+        wrap from last to first and first to last.
+      - Build: makeit.bat -> install/test -> commit if pass.
+    
+    9B.7 — Group the feature into one undo transaction
+      - Record all file snapshots before the coordinated upgrade.
+      - Record all after-images after implementation.
+      - Undo removes/reverts the complete navigation feature in one confirmed action.
+      - Test: apply, undo, verify no disk writes, then reapply one step.
+      - Build: makeit.bat -> install/test -> commit if pass.
+    
+    9B.8 — i18n and edge-case sweep
+      - Add locale keys only for visible labels/tooltips/status text.
+      - Test zero-image, one-image and mixed-image folders.
+      - Test spaces, non-ASCII filenames and paths.
+      - Test reload, close/reopen and external directory changes.
+      - Build: makeit.bat -> install/test -> commit if pass.
 
 -------------------------------------------------------------------------------
  PHASE 3 — COMPILE -> FIX LOOP
