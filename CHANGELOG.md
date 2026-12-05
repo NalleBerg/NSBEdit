@@ -2,6 +2,12 @@
 
 # Changelog
 
+## v2026.12.05.08 (Edition 4 — corrected model dialogs and Agent activity) - 05.12.2026 08:29
+- **Fix: local and cloud model dialogs are separated.** Choosing **Local models** now lists only locally installed Ollama models, while **Cloud models** lists only cloud models. Mixed local/cloud entries can no longer appear in the wrong dialog.
+- **Fix: duplicate search status removed.** Project search and Agent tool activity no longer duplicate their summary in the bottom status bar; the AI answer pane is now the only place that shows the tool/activity result.
+- **Agent tool activity completed.** Step 6 now renders read, list and search tool calls in a styled answer-pane block and includes their results in saved AI conversations.
+- **Cloud label localized.** The cloud mode label is now natural in every locale: for example **I Skyen** in Norwegian Bokmål, **In the cloud** in English, **I molnet** in Swedish and **In de cloud** in Dutch.
+
 ## v2026.12.04.13 (Edition 4 — AI model picker and Agent foundation) - 04.12.2026 13:22
 - **Read-only Agent foundation.** The Agent loop supports `list_dir`, `read_file` and `search`, restricts access to the active project, and stops after 12 tool iterations or 5 minutes. Agent mode is shown but disabled in the model picker until it is available.
 - **Model menu simplified.** The growing per-model Suggest/Agent rows are replaced by a compact dialog with selected tick, model name and mode columns. The menu now separates **Local models**, update/manage local-model actions, and **Cloud models**.

@@ -477,6 +477,7 @@ struct AiWindowState {
     bool signedIn = false;
     bool agentDevEnabled = false; // hidden ai_agent_dev gate; default 0, no visible behavior
     std::vector<AiAgentTranscriptTurn> agentTranscript;
+    std::wstring agentActivityMarkdown;
     int historyIndex = -1;
     std::wstring historyDraft;
     std::vector<std::string> historyDraftImages; // images on the unsent draft, restored on history return
@@ -959,6 +960,7 @@ static void Ai_AppendMarkdownBlocks(HWND hLog, const std::wstring& reply);
 static void Ai_ApplyButtons(AiWindowState* st);
 static void Ai_ShowModelCheckDialog(HWND parent);
 static void Ai_ShowManageModelsDialog(HWND parent);
+static void Ai_ShowModelPickerDialog(HWND parent, bool cloudOnly);
 
 struct AiModelPickerEntry {
     std::wstring name;
@@ -2932,10 +2934,13 @@ static bool Ai_CommitLiveReply(HWND hwnd)
     if (!st || st->liveReply.empty()) return false;
     AiConversationTurn turn;
     turn.prompt  = st->lastPrompt;
-    turn.replyMd = st->liveReply;
+    turn.replyMd = st->agentActivityMarkdown.empty()
+        ? st->liveReply
+        : st->agentActivityMarkdown + L"\r\n\r\n" + st->liveReply;
     turn.images  = st->lastImages;
     st->conversation.push_back(turn);
-    NeProfiles_AiAnswersAppend(st->lastPrompt, st->liveReply, st->lastImages);
+    NeProfiles_AiAnswersAppend(st->lastPrompt, turn.replyMd, st->lastImages);
+    st->agentActivityMarkdown.clear();
     Ai_RenderConversation(hwnd);
     return true;
 }
@@ -2994,18 +2999,7 @@ static void Ai_RefreshUi(HWND hwnd)
     HWND hStatus = GetDlgItem(hwnd, IDC_AI_STATUS);
     HWND hStatusTimer = st->hStatusTimer ? st->hStatusTimer : GetDlgItem(hwnd, IDC_AI_STATUS_TIMER);
     if (hStatus) {
-        std::wstring status = Ne_Ls(L"AI_STATUS_CLOUD");
-        status += L" ";
-        status += (st->cloudMode ? Ne_Ls(L"AI_MODE_CLOUD_SUBSCRIPTION") : Ne_Ls(L"AI_MODE_LOCAL_ONLY"));
-        status += L" | ";
-        status += Ne_Ls(L"AI_STATUS_SIGNIN");
-        status += L" ";
-        status += (st->signedIn ? Ne_Ls(L"BTN_YES") : Ne_Ls(L"BTN_NO"));
-        status += L" | ";
-        status += Ne_Ls(L"AI_STATUS_CURRENT");
-        status += L" ";
-        status += Ai_CurrentModeLabel(st);
-        SetWindowTextW(hStatus, status.c_str());
+        SetWindowTextW(hStatus, L"");
     }
     if (hStatusTimer) {
         SetWindowTextW(hStatusTimer, Ai_FormatThinkingStatusText(st).c_str());
@@ -3133,11 +3127,8 @@ static void Ai_AppendLog(HWND hwnd, const std::wstring& line)
 // paint until it returns).
 static void Ai_SearchStatus(HWND hwnd, const std::wstring& text)
 {
-    if (!hwnd) return;
-    AiWindowState* st = (AiWindowState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
-    if (!st || !st->hStatus || !IsWindow(st->hStatus)) return;
-    SetWindowTextW(st->hStatus, text.c_str());
-    UpdateWindow(st->hStatus);
+    (void)hwnd;
+    (void)text;
 }
 
 // Two-argument "%s … %s" formatter (Ai_FormatLocaleText only fills one).
@@ -3147,6 +3138,124 @@ static std::wstring Ai_Format2(const wchar_t* fmt, const std::wstring& a, const 
     size_t p = s.find(L"%s"); if (p != std::wstring::npos) s.replace(p, 2, a);
     p = s.find(L"%s"); if (p != std::wstring::npos) s.replace(p, 2, b);
     return s;
+}
+
+static std::wstring Ai_AgentActivitySummary(const AiAgentToolCall& call,
+                                            const std::wstring& result)
+{
+    if (result.rfind(L"[tool_error]", 0) == 0) {
+        std::wstring detail = result;
+        if (detail.find(L"[tool_error]") == 0) detail.erase(0, 13);
+        while (!detail.empty() && (detail.front() == L' ' || detail.front() == L'\t'))
+            detail.erase(detail.begin());
+        return Ai_FormatLocaleText(Ne_Ls(L"AI_AGENT_TOOL_ERROR"), detail);
+    }
+
+    if (call.tool == kAiToolReadFile) {
+        std::wstring path;
+        Ai_JsonFindStringField(call.argsJson, L"path", path);
+        if (path.empty()) path = L"?";
+        long long start = 1, end = 0;
+        Ai_JsonFindIntField(call.argsJson, L"start", start);
+        Ai_JsonFindIntField(call.argsJson, L"end", end);
+        if (end < start) end = start;
+        std::wstring summary = Ai_FormatLocaleText(Ne_Ls(L"AI_AGENT_TOOL_READ"), path);
+        if (start > 0 && end >= start) {
+            summary += L" \u2014 " + Ai_Format2(Ne_Ls(L"AI_AGENT_TOOL_LINES"),
+                                                std::to_wstring(start),
+                                                std::to_wstring(end));
+        }
+        return summary;
+    }
+
+    if (call.tool == L"list_dir") {
+        std::wstring path;
+        Ai_JsonFindStringField(call.argsJson, L"path", path);
+        if (path.empty()) path = L".";
+        int entries = 0;
+        size_t pos = 0;
+        while ((pos = result.find(L"\r\n", pos)) != std::wstring::npos) {
+            ++pos;
+        }
+        pos = 0;
+        while (pos < result.size()) {
+            size_t end = result.find(L"\r\n", pos);
+            if (end == std::wstring::npos) end = result.size();
+            std::wstring line = result.substr(pos, end - pos);
+            if (line.rfind(L"FILE ", 0) == 0 || line.rfind(L"DIR ", 0) == 0)
+                ++entries;
+            pos = end == result.size() ? result.size() : end + 2;
+        }
+        std::wstring summary = Ai_FormatLocaleText(Ne_Ls(L"AI_AGENT_TOOL_LIST"), path);
+        summary += L" \u2014 " + Ai_FormatLocaleText(
+            Ne_Ls(L"AI_AGENT_TOOL_ENTRIES"), std::to_wstring(entries));
+        return summary;
+    }
+
+    std::wstring query;
+    Ai_JsonFindStringField(call.argsJson, L"query", query);
+    if (query.empty()) query = L"?";
+    int hits = 0;
+    if (result.rfind(L"[search] no matches", 0) != 0) {
+        size_t pos = 0;
+        while ((pos = result.find(L"=== ", pos)) != std::wstring::npos) {
+            ++hits;
+            pos += 4;
+        }
+    }
+    std::wstring summary = Ai_FormatLocaleText(Ne_Ls(L"AI_AGENT_TOOL_SEARCH"), query);
+    summary += L" \u2014 " + Ai_FormatLocaleText(
+        Ne_Ls(L"AI_AGENT_TOOL_HITS"), std::to_wstring(hits));
+    return summary;
+}
+
+static void Ai_AppendAgentActivity(HWND hwnd, const std::wstring& summary)
+{
+    AiWindowState* st = (AiWindowState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    if (!st) return;
+    HWND hLog = st->hLog;
+    if (!hLog || !IsWindow(hLog)) {
+        hLog = GetDlgItem(hwnd, IDC_AI_LOG);
+        st->hLog = hLog;
+    }
+    if (!hLog) return;
+
+    static const CHARFORMAT2W kLabel = []() {
+        CHARFORMAT2W cf = {}; cf.cbSize = sizeof(cf);
+        cf.dwMask = CFM_FACE | CFM_SIZE | CFM_COLOR | CFM_BACKCOLOR | CFM_BOLD;
+        cf.dwEffects = CFE_BOLD;
+        cf.yHeight = MulDiv(11, 20, 1);
+        cf.crTextColor = RGB(0, 105, 180);
+        cf.crBackColor = RGB(232, 244, 252);
+        lstrcpyW(cf.szFaceName, L"Segoe UI");
+        return cf;
+    }();
+    static const CHARFORMAT2W kSummary = []() {
+        CHARFORMAT2W cf = {}; cf.cbSize = sizeof(cf);
+        cf.dwMask = CFM_FACE | CFM_SIZE | CFM_COLOR | CFM_BACKCOLOR | CFM_BOLD;
+        cf.yHeight = MulDiv(12, 20, 1);
+        cf.crTextColor = RGB(32, 32, 32);
+        cf.crBackColor = RGB(232, 244, 252);
+        lstrcpyW(cf.szFaceName, L"Segoe UI");
+        return cf;
+    }();
+    static const CHARFORMAT2W kReset = []() {
+        CHARFORMAT2W cf = {}; cf.cbSize = sizeof(cf);
+        cf.dwMask = CFM_FACE | CFM_SIZE | CFM_COLOR | CFM_BACKCOLOR;
+        cf.yHeight = MulDiv(12, 20, 1);
+        cf.crTextColor = RGB(0, 0, 0);
+        cf.crBackColor = RGB(255, 255, 255);
+        lstrcpyW(cf.szFaceName, L"Segoe UI");
+        return cf;
+    }();
+
+    Ai_AppendRichRun(hLog, L"\r\n", nullptr, &kReset, false);
+    Ai_AppendRichRun(hLog, std::wstring(Ne_Ls(L"AI_AGENT_ACTIVITY")) + L"\r\n",
+                     &kLabel, &kReset, false);
+    Ai_AppendRichRun(hLog, L"\u2022 " + summary + L"\r\n",
+                     &kSummary, &kReset, false);
+    Ai_AppendRichRun(hLog, L"\r\n", nullptr, &kReset, true);
+    if (st->hLogSb) msb_notify_content_changed(st->hLogSb);
 }
 
 static void Ai_StreamChunkCallback(void* context, const std::wstring& chunk)
@@ -4594,6 +4703,12 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
     resend += L"\nContinue with one tool call or a final answer.\n";
 
     st->agentLoopPrompt = resend;
+    std::wstring activity = Ai_AgentActivitySummary(*call, result);
+    if (st->agentActivityMarkdown.empty())
+        st->agentActivityMarkdown =
+            std::wstring(L"> **") + Ne_Ls(L"AI_AGENT_ACTIVITY") + L"**";
+    st->agentActivityMarkdown += L"\r\n> \u2022 " + activity;
+    Ai_AppendAgentActivity(hwnd, activity);
     st->liveReply.clear();
     st->liveRawReply.clear();
     st->liveTypingQueue.clear();
@@ -5595,7 +5710,7 @@ static LRESULT CALLBACK Ai_ModelPickerWndProc(HWND hwnd, UINT msg, WPARAM wParam
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
-static void Ai_ShowModelPickerDialog(HWND parent)
+static void Ai_ShowModelPickerDialog(HWND parent, bool cloudOnly)
 {
     if (!parent || !IsWindow(parent)) return;
     AiWindowState* parentState =
@@ -5604,11 +5719,18 @@ static void Ai_ShowModelPickerDialog(HWND parent)
 
     auto* st = new AiModelPickerState();
     st->parent = parent;
-    for (const std::wstring& model : Ai_GetModelCandidates())
-        st->entries.push_back({model, false, true});
-    bool cloudEnabled = parentState->signedIn;
-    for (const std::wstring& model : Ai_CloudModelCandidates())
-        st->entries.push_back({model, true, cloudEnabled});
+    if (!cloudOnly) {
+        for (const std::wstring& model : Ai_GetModelCandidates()) {
+            if (model.find(L"-cloud") != std::wstring::npos) continue;
+            st->entries.push_back({model, false, true});
+        }
+    } else {
+        bool cloudEnabled = parentState->signedIn;
+        for (const std::wstring& model : Ai_CloudModelCandidates()) {
+            if (model.find(L"-cloud") == std::wstring::npos) continue;
+            st->entries.push_back({model, true, cloudEnabled});
+        }
+    }
 
     HINSTANCE hi = GetModuleHandleW(NULL);
     WNDCLASSW wc = {};
@@ -6892,12 +7014,8 @@ static std::wstring Ai_BuildProjectContext(const std::wstring& userPrompt, HWND 
     int scannedCount = 0;
     bool haveSnippets = Ai_SearchSnippets(files, searchTerms,
                                           refLower, snippetBlock, hwnd, &scannedCount);
-    if (hwnd && !searchTerms.empty()) {
-        int matched = 0; size_t pos = 0; const std::wstring key = L"=== ";
-        while ((pos = snippetBlock.find(key, pos)) != std::wstring::npos) { ++matched; pos += key.size(); }
-        Ai_SearchStatus(hwnd, Ai_Format2(Ne_Ls(L"AI_SEARCH_DONE"),
-                                         std::to_wstring(scannedCount), std::to_wstring(matched)));
-    }
+    if (hwnd && !searchTerms.empty())
+        Ai_SearchStatus(hwnd, L"");
 
 
     if (!haveSnippets && !haveRegex) {
@@ -7235,6 +7353,7 @@ static void Ai_DoSend(HWND hwnd)
         st->agentLoopFallback = fallbackModel;
         st->agentLoopPrompt = preamble + promptForModel;
         st->agentTranscript.clear();
+        st->agentActivityMarkdown.clear();
         st->agentTranscript.push_back({
             AiAgentTranscriptKind::User, prompt
         });
@@ -7807,8 +7926,10 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             Ai_ShowManageModelsDialog(hwnd);
             return 0;
         case IDM_AI_SELECT_LOCAL_MODELS:
+            Ai_ShowModelPickerDialog(hwnd, false);
+            return 0;
         case IDM_AI_SELECT_CLOUD_MODELS:
-            Ai_ShowModelPickerDialog(hwnd);
+            Ai_ShowModelPickerDialog(hwnd, true);
             return 0;
         case IDM_AI_LOG_CLEAR:
             if (st) {

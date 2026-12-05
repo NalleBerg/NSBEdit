@@ -3,7 +3,7 @@
 
 # NSBEdit
 
-A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.04.13**
+A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.05.08**
 
 
 ## Download
@@ -11,6 +11,8 @@ A lightweight, standalone RTF notepad and programming editor for Windows. **v202
 Just grab **[NSBEdit.exe](NSBEdit.exe)** — no installer, no extra files, no dependencies. Drop it anywhere and run it.
 
 ## Features
+
+- **AI model dialogs corrected** — **Local models** now shows only local Ollama models and **Cloud models** now shows only cloud models. Search and Agent tool summaries appear once in the answer pane, without duplicate text in the bottom status bar. The cloud-mode label is localized consistently across all interface languages.
 
 - **Edition 4 — Edition 5 Agent foundation** — NSBEdit includes a read-only Agent foundation for listing, reading and searching the active project. Agent mode is visible but disabled in the model picker until it is available; its localized tooltip explains this. The long model list has been replaced with a compact model-selection dialog showing selected model, model name and mode, plus a cleaned Local/Cloud model menu and improved translations in all 14 locales.
 

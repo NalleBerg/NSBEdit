@@ -3,6 +3,7 @@ setlocal enabledelayedexpansion
 
 :: Re-invoke ourselves with output mirrored to makeit.log
 if "%1" neq "__logged__" (
+    del /q makeit.log 2>nul
     powershell -NoProfile -Command "$processes = @(Get-Process -Name 'NSBEdit' -ErrorAction SilentlyContinue); foreach ($process in $processes) { Stop-Process -Id $process.Id -Force }; if (@(Get-Process -Name 'NSBEdit' -ErrorAction SilentlyContinue).Count -eq 0) { Write-Output 'NSBEdit instances closed' }"
     timeout /T 1 /NOBREAK >nul
     call "%~f0" __logged__ 2>&1 | tee makeit.log

@@ -82,7 +82,7 @@
     - Sweep all interface locales for the new menu/picker strings.
     - Build + run. Test local/cloud selection and normal AI behavior. Commit.
 
-[ ] STEP 6 — Tool-activity rendering
+[x] STEP 6 — Tool-activity rendering — 2026-12-05
     - Render each tool call/result in the answer pane as a distinct block
       ("Read ne_tabs.h", "Searched 'Ai_DoSend' -> 4 hits"), owner-draw styling,
       collapsible if easy. Falls back to plain lines if collapsing is too big for

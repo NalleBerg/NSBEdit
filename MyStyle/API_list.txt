@@ -1139,8 +1139,9 @@
                                                 so an ordinary word like "url" is actually
                                                 searched for — not just code identifiers and
                                                 back-tick spans. The search is verbose: it drives
-                                                the status line via Ai_SearchStatus (AI_SEARCH_FOR
-                                                / AI_SEARCH_SCANNING / AI_SEARCH_DONE) and logs
+                                                the status line via Ai_SearchStatus. Search progress
+                                                is kept out of the bottom status bar; tool summaries
+                                                render in the Agent answer pane instead. Logs
                                                 AI_LOG_NO_PROJECT when nothing is active.
                                                 To stop the model inventing plausible links,
                                                 Ai_ExtractProjectPatterns deterministically
@@ -1210,9 +1211,12 @@
                                                 web search and exposes only read-only project tools.
                                                 No write, script, build or git tool is registered.
                                                 Step 5.1: model/Agent rows are replaced with a modal
-                                                Ai_ShowModelPickerDialog table. Local and cloud models
-                                                share Selected/Model/Mode columns, with ✓ marking the
-                                                active model and Suggest as the initial Mode option.
+                                                Ai_ShowModelPickerDialog table. Local and cloud model
+                                                menu commands pass separate cloudOnly selections:
+                                                local mode contains only locally installed Ollama models,
+                                                while cloud mode contains only -cloud models. Both share
+                                                Selected/Model/Mode columns, with ✓ marking the active
+                                                model and Suggest as the initial Mode option.
                                                 The Model menu is reduced to Local models,
                                                 Update local models, Manage local models, and Cloud models.
                                                 Manage-model labels are unquoted and locale strings are
@@ -1220,6 +1224,12 @@
                                                 Per-model mode is persisted in the shared settings table
                                                 under ai.model_mode.local.<model> or
                                                 ai.model_mode.cloud.<model>, with Agent disabled for now.
+                                                Step 6: Ai_AgentActivitySummary formats read/list/search
+                                                tool calls, Ai_AppendAgentActivity renders each activity
+                                                in the answer pane, and Ai_CommitLiveReply stores the
+                                                activity plus final answer in conversation history.
+                                                Bottom status-bar project-search summaries are removed;
+                                                answer-pane tool activity is the sole search/tool summary.
 
   locale\en_GB.txt                              Embedded locale (RCDATA 10). All user-
                                                 visible strings. Format: KEY = value,
