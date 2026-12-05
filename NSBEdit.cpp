@@ -9909,6 +9909,10 @@ static bool Ne_Save(HWND hwnd)
     if (doc->path.empty()) return Ne_SaveAs(hwnd);
     if (!Ne_SaveToPath(hwnd, doc->path)) return false;
     doc->modified = false;
+    if (doc->hSci)
+        SendMessageW(doc->hSci, SCI_SETSAVEPOINT, 0, 0);
+    else if (doc->hEdit)
+        SendMessageW(doc->hEdit, EM_SETMODIFY, FALSE, 0);
     Ne_RememberDiskStamp(doc);
     NeTabs_UpdateTabTitle(hwnd, NeTabs_GetActiveIndex(hwnd));
     Ne_UpdateTitle(hwnd);
@@ -10143,7 +10147,12 @@ static void Ne_SessionSave(HWND hwnd)
         NeSessionTab t;
         t.sortOrder     = i;
         t.isActive      = (i == activeIdx);
-        t.wasModified   = doc->modified;
+        bool effectiveModified = doc->modified;
+        if (doc->hSci)
+            effectiveModified = (SendMessageW(doc->hSci, SCI_GETMODIFY, 0, 0) != 0);
+        else if (doc->hEdit)
+            effectiveModified = (SendMessageW(doc->hEdit, EM_GETMODIFY, 0, 0) != 0);
+        t.wasModified   = effectiveModified;
         t.localPath     = doc->path;
         t.isFtp         = doc->isFtpFile;
         t.ftpProfileId  = doc->ftpProfileId;
@@ -10485,6 +10494,12 @@ static void Ne_SessionRestore(HWND hwnd)
                 }
                 // Keep cached (session) content.
                 loadContent(t);
+                if (NeTabDoc* docCached = NeTabs_GetActiveDoc(hwnd)) {
+                    docCached->modified = true;
+                    NeTabs_UpdateTabTitle(hwnd, NeTabs_GetActiveIndex(hwnd));
+                    Ne_UpdateTitle(hwnd);
+                    Ne_UpdateStatusText(hwnd);
+                }
             } else {
                 // Tab was clean — load from disk.
                 if (!Ne_LoadPathIntoEditor(hwnd, t.localPath)) {
@@ -10540,6 +10555,20 @@ static void Ne_SessionRestore(HWND hwnd)
                                 SendMessageW(docL->hEdit, EM_LINESCROLL, 0,
                                              t.scrollLine - firstNow);
                         }
+                    }
+                    // Clean disk restore must end clean: the DB snapshot is not
+                    // a reason to mark the live tab unsaved.  The fallback above
+                    // can trigger notifications while restoring content, so reset
+                    // the state explicitly after caret/scroll restoration.
+                    if (!t.wasModified && docL) {
+                        docL->modified = false;
+                        if (docL->hSci)
+                            SendMessageW(docL->hSci, SCI_SETSAVEPOINT, 0, 0);
+                        else if (docL->hEdit)
+                            SendMessageW(docL->hEdit, EM_SETMODIFY, FALSE, 0);
+                        NeTabs_UpdateTabTitle(hwnd, NeTabs_GetActiveIndex(hwnd));
+                        Ne_UpdateTitle(hwnd);
+                        Ne_UpdateStatusText(hwnd);
                     }
                 }
                 Ne_MruAdd(t.localPath);

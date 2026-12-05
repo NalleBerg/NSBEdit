@@ -4834,6 +4834,90 @@ static std::wstring Ai_ExtractEditPath(const std::wstring& prompt)
     return path;
 }
 
+static bool Ai_TryDeterministicExactReplace(HWND hwnd, AiWindowState* st)
+{
+    if (!st) return false;
+    std::wstring prompt = st->agentLoopOriginalPrompt;
+    std::wstring lower = prompt;
+    for (wchar_t& c : lower) c = (wchar_t)towlower(c);
+    if (lower.find(L"replace") == std::wstring::npos)
+        return false;
+
+    size_t markerPos = lower.find(L" with ");
+    if (markerPos == std::wstring::npos) {
+        markerPos = lower.find(L" -> ");
+        if (markerPos == std::wstring::npos) return false;
+    }
+    std::wstring oldText = prompt.substr(0, markerPos);
+    std::wstring newText = prompt.substr(markerPos +
+        (lower.find(L" with ") != std::wstring::npos ? 6 : 4));
+
+    size_t lowerReplace = lower.find(L"replace ");
+    if (lowerReplace != std::wstring::npos && oldText.size() >= lowerReplace + 8)
+        oldText.erase(0, lowerReplace + 8);
+
+    size_t inPosLower = lower.find(L" in ", markerPos);
+    if (inPosLower == std::wstring::npos)
+        inPosLower = lower.find(L" at ", markerPos);
+    if (inPosLower != std::wstring::npos)
+        newText = prompt.substr(markerPos +
+            (lower.find(L" with ") != std::wstring::npos ? 6 : 4),
+            inPosLower - (markerPos +
+            (lower.find(L" with ") != std::wstring::npos ? 6 : 4)));
+
+    auto trim = [](std::wstring s) {
+        size_t first = s.find_first_not_of(L" \t\r\n");
+        if (first == std::wstring::npos) return std::wstring();
+        size_t last = s.find_last_not_of(L" \t\r\n");
+        s = s.substr(first, last - first + 1);
+        if (s.size() >= 2 &&
+            ((s.front() == L'"' && s.back() == L'"') ||
+             (s.front() == L'\u00ab' && s.back() == L'\u00bb') ||
+             (s.front() == L'\u201c' && s.back() == L'\u201d'))) {
+            s.erase(s.begin());
+            s.pop_back();
+        }
+        return s;
+    };
+    oldText = trim(oldText);
+    newText = trim(newText);
+    if (oldText.empty() || newText.empty()) return false;
+
+    std::wstring requestedPath = Ai_ExtractEditPath(prompt);
+    if (requestedPath.empty()) return false;
+    std::wstring fullPath, relPath;
+    if (!Ai_AgentResolveEditPath(
+            L"{\"tool\":\"apply_edit\",\"path\":\"" +
+            Ai_JsonEscapeForToolArg(requestedPath) + L"\"}",
+            fullPath, relPath))
+        return false;
+
+    std::wstring argsJson =
+        L"{\"tool\":\"apply_edit\",\"path\":\"" +
+        Ai_JsonEscapeForToolArg(fullPath) +
+        L"\",\"old_text\":\"" + Ai_JsonEscapeForToolArg(oldText) +
+        L"\",\"new_text\":\"" + Ai_JsonEscapeForToolArg(newText) +
+        L"\"}";
+    std::wstring result = Ai_AgentApplyEdit(hwnd, st, argsJson);
+    if (result.find(L"rejected") != std::wstring::npos ||
+        result.find(L"no changes") != std::wstring::npos ||
+        result.find(L"approved") != std::wstring::npos) {
+        st->agentLoopActive = false;
+        st->agentLoopStarted = false;
+        st->liveReply = Ne_Ls(result.find(L"rejected") != std::wstring::npos
+            ? L"AI_EDIT_REJECTED_FINAL"
+            : result.find(L"no changes") != std::wstring::npos
+                ? L"AI_EDIT_NOCHANGE_FINAL"
+                : L"AI_EDIT_APPLIED_FINAL");
+        st->liveRawReply = st->liveReply;
+        st->liveTypingQueue.clear();
+        st->liveTypingDone = true;
+        Ai_CommitLiveReply(hwnd);
+        return true;
+    }
+    return false;
+}
+
 static bool Ai_TryDeterministicFirstLineEdit(HWND hwnd, AiWindowState* st)
 {
     if (!st) return false;
@@ -4843,8 +4927,6 @@ static bool Ai_TryDeterministicFirstLineEdit(HWND hwnd, AiWindowState* st)
     if (lower.find(L"first line") == std::wstring::npos &&
         lower.find(L"line 1") == std::wstring::npos)
         return false;
-    std::wstring comment = Ai_ExtractBacktickedComment(prompt);
-    if (comment.empty()) return false;
 
     std::wstring requestedPath = Ai_ExtractEditPath(prompt);
     if (requestedPath.empty()) return false;
@@ -4863,15 +4945,54 @@ static bool Ai_TryDeterministicFirstLineEdit(HWND hwnd, AiWindowState* st)
     std::wstring firstLine = nl == std::wstring::npos
         ? before
         : before.substr(0, nl);
-    if (firstLine.find(comment) != std::wstring::npos)
-        return false;
+
+    bool isRemoval =
+        lower.find(L"remove") != std::wstring::npos ||
+        lower.find(L"delete") != std::wstring::npos ||
+        lower.find(L"strip") != std::wstring::npos ||
+        lower.find(L"take away") != std::wstring::npos;
+
+    std::wstring oldText;
+    std::wstring newText;
+    if (isRemoval) {
+        if (before.empty())
+            return false;
+        size_t removeLength = nl == std::wstring::npos
+            ? before.size()
+            : (nl < before.size() && before[nl] == L'\r' &&
+               nl + 1 < before.size() && before[nl + 1] == L'\n')
+                ? nl + 2
+                : nl + 1;
+        oldText = before.substr(0, removeLength);
+        newText.clear();
+    } else {
+        std::wstring comment = Ai_ExtractBacktickedComment(prompt);
+        if (comment.empty()) {
+            size_t addPos = lower.find(L"add ");
+            if (addPos != std::wstring::npos) {
+                size_t commentPos = addPos + 4;
+                size_t linePos = lower.find(L" at ", commentPos);
+                if (linePos == std::wstring::npos)
+                    linePos = lower.find(L" to ", commentPos);
+                if (linePos != std::wstring::npos)
+                    comment = prompt.substr(commentPos, linePos - commentPos);
+            }
+        }
+        if (comment.empty()) return false;
+        if (firstLine.find(comment) != std::wstring::npos)
+            return false;
+        oldText = firstLine.empty()
+            ? std::wstring(L"\r\n")
+            : firstLine;
+        newText = comment + L"\r\n" + firstLine;
+    }
 
     std::wstring argsJson =
         L"{\"tool\":\"apply_edit\",\"path\":\"" +
         Ai_JsonEscapeForToolArg(fullPath) +
-        L"\",\"old_text\":\"" + Ai_JsonEscapeForToolArg(firstLine) +
-        L"\",\"new_text\":\"" + Ai_JsonEscapeForToolArg(comment) +
-        L"\\n" + Ai_JsonEscapeForToolArg(firstLine) + L"\"}";
+        L"\",\"old_text\":\"" + Ai_JsonEscapeForToolArg(oldText) +
+        L"\",\"new_text\":\"" + Ai_JsonEscapeForToolArg(newText) +
+        L"\"}";
     std::wstring result = Ai_AgentApplyEdit(hwnd, st, argsJson);
     if (result.find(L"rejected") != std::wstring::npos ||
         result.find(L"no changes") != std::wstring::npos) {
@@ -7798,6 +7919,8 @@ static void Ai_DoSend(HWND hwnd)
         st->agentLoopOriginalPrompt = prompt;
         st->agentLoopActive = false;
         st->agentLoopStarted = false;
+        if (Ai_TryDeterministicExactReplace(hwnd, st))
+            return;
         if (Ai_TryDeterministicFirstLineEdit(hwnd, st))
             return;
     }
@@ -7910,6 +8033,14 @@ static void Ai_DoSend(HWND hwnd)
             L"For a comment at the first line, replace the first existing line or header "
             L"prefix with the comment plus that exact text. You must perform the edit; "
             L"do not explain how the developer should edit it manually.\n"
+            L"For a request to remove or delete the first line, emit apply_edit with "
+            L"old_text equal to the complete first line including its newline and "
+            L"new_text equal to an empty string. Never respond by describing a command "
+            L"or manual edit. If a line is not found, report it as an apply_edit error "
+            L"and do not change the file.\n"
+            L"For a request to replace exact text, emit apply_edit with exact "
+            L"old_text/new_text values. Never print a patch script or only describe "
+            L"the change; apply it directly through apply_edit.\n"
             L"apply_edit never saves to disk. It opens the file in memory, shows a diff "
             L"and requires explicit user approval. Never include raw control characters "
             L"in content; JSON-escape all newlines and quotes.\n"
