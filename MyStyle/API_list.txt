@@ -1230,6 +1230,13 @@
                                                 activity plus final answer in conversation history.
                                                 Bottom status-bar project-search summaries are removed;
                                                 answer-pane tool activity is the sole search/tool summary.
+                                                Step 7: ne_profiles.cpp creates agent_edits and
+                                                agent_edit_files, with ai_agent_dev=1 hidden tracing
+                                                validated through NeAgentEdits_BeginTransaction,
+                                                SnapshotBefore, RecordAfter, SetBuildOk, ListRecent,
+                                                RestoreTransaction and DeleteTransaction. The module
+                                                stores before/after blobs per file and build_ok metadata;
+                                                it adds no public UI or edit tool until Step 8.
 
   locale\en_GB.txt                              Embedded locale (RCDATA 10). All user-
                                                 visible strings. Format: KEY = value,

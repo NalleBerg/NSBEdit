@@ -8,6 +8,7 @@
 #include "ne_ai_bootstrap.h"
 #include "ne_profiles.h"
 #include "ne_projects.h"
+#include "ne_agent_edits.h"
 #include "scroll/my_scrollbar_vscroll.h"
 
 #include <gdiplus.h>
@@ -775,6 +776,70 @@ static void Ai_TraceToolParser()
     CloseHandle(h);
 }
 
+static void Ai_TraceEditTransactionStore()
+{
+    static bool traced = false;
+    if (traced) return;
+    traced = true;
+
+    wchar_t tmp[MAX_PATH] = {};
+    GetTempPathW(MAX_PATH, tmp);
+    std::wstring tracePath = std::wstring(tmp) + L"NSBEdit_AgentEditStoreTrace.txt";
+    HANDLE h = CreateFileW(tracePath.c_str(), GENERIC_WRITE, FILE_SHARE_READ, NULL,
+                           CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+
+    int64_t editId = NeAgentEdits_BeginTransaction(
+        L"[hidden Step 7 transaction test]", L"trace");
+    bool beginPass = editId > 0;
+    Ai_AppendAgentTraceLine(h, std::wstring(L"edit-store-begin: ") +
+                              (beginPass ? L"PASS" : L"FAIL"));
+
+    const std::string beforeText = "before\r\n";
+    const std::string afterText = "after\r\n";
+    std::vector<uint8_t> before(beforeText.begin(), beforeText.end());
+    std::vector<uint8_t> after(afterText.begin(), afterText.end());
+    bool snapshotPass = beginPass &&
+        NeAgentEdits_SnapshotBefore(editId, L"trace_step7.txt",
+                                    before, false, 1);
+    Ai_AppendAgentTraceLine(h, std::wstring(L"edit-store-before: ") +
+                              (snapshotPass ? L"PASS" : L"FAIL"));
+
+    bool recordPass = snapshotPass &&
+        NeAgentEdits_RecordAfter(editId, L"trace_step7.txt", after, 1);
+    bool buildPass = recordPass &&
+        NeAgentEdits_SetBuildOk(editId, true);
+    Ai_AppendAgentTraceLine(h, std::wstring(L"edit-store-after-build: ") +
+                              (recordPass && buildPass ? L"PASS" : L"FAIL"));
+
+    std::vector<NeAgentEditTransaction> recent;
+    bool listPass = NeAgentEdits_ListRecent(10, recent);
+    bool found = false;
+    for (const auto& tx : recent) {
+        if (tx.id == editId && tx.buildOk &&
+            tx.files.size() == 1 &&
+            tx.files[0].beforeBlob == before &&
+            tx.files[0].afterBlob == after)
+            found = true;
+    }
+    Ai_AppendAgentTraceLine(h, std::wstring(L"edit-store-list-restore: ") +
+                              (listPass && found ? L"PASS" : L"FAIL"));
+
+    std::vector<NeAgentEditFile> restored;
+    bool restorePass = editId > 0 &&
+        NeAgentEdits_RestoreTransaction(editId, restored) &&
+        restored.size() == 1 &&
+        restored[0].beforeBlob == before &&
+        restored[0].afterBlob == after;
+    Ai_AppendAgentTraceLine(h, std::wstring(L"edit-store-restore-data: ") +
+                              (restorePass ? L"PASS" : L"FAIL"));
+
+    bool deletePass = editId > 0 &&
+        NeAgentEdits_DeleteTransaction(editId);
+    Ai_AppendAgentTraceLine(h, std::wstring(L"edit-store-delete-cleanup: ") +
+                              (deletePass ? L"PASS" : L"FAIL"));
+    CloseHandle(h);
+}
+
 struct AiAnswerBlockDesc {
     bool isCode = false;
     std::wstring text;
@@ -1124,8 +1189,10 @@ static void Ai_LoadPrefs(AiWindowState* st)
     int agentDev = 0;
     NeProfiles_GetIntSetting("ai_agent_dev", 0, agentDev);
     st->agentDevEnabled = (agentDev != 0);
-    if (st->agentDevEnabled)
+    if (st->agentDevEnabled) {
         Ai_TraceToolParser();
+        Ai_TraceEditTransactionStore();
+    }
     st->role = (role == (int)AiMenuRole::Agent) ? AiMenuRole::Agent : AiMenuRole::Suggest;
     // The cached flag above can be stale (e.g. `ollama signout` while the app
     // was closed); ask the daemon and adopt its real sign-in state.

@@ -93,7 +93,7 @@
  PHASE 2 — GATED EDITS + UNDO STORE
 -------------------------------------------------------------------------------
 
-[ ] STEP 7 — Edit-transaction store (invisible)
+[x] STEP 7 — Edit-transaction store (invisible) — 2026-12-05
     - Create DB tables via the shared handle (NeProfiles_GetDb, UI thread):
         agent_edits(id, created, prompt, model, build_ok)
         agent_edit_files(edit_id, path, before_blob, after_blob, was_new)

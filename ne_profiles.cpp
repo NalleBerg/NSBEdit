@@ -203,7 +203,27 @@ bool NeProfiles_Init()
         "  reply_md   TEXT    NOT NULL DEFAULT '',"
         "  images     TEXT    NOT NULL DEFAULT '',"
         "  created    INTEGER NOT NULL DEFAULT 0"
-        ");";
+        ");"
+        // Agent edit undo-store foundation (Phase 2, Step 7).
+        "CREATE TABLE IF NOT EXISTS agent_edits ("
+        "  id         INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  created    INTEGER NOT NULL DEFAULT 0,"
+        "  prompt     TEXT    NOT NULL DEFAULT '',"
+        "  model      TEXT    NOT NULL DEFAULT '',"
+        "  build_ok   INTEGER NOT NULL DEFAULT 0"
+        ");"
+        "CREATE TABLE IF NOT EXISTS agent_edit_files ("
+        "  id           INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  edit_id      INTEGER NOT NULL,"
+        "  path         TEXT    NOT NULL DEFAULT '',"
+        "  before_blob  BLOB,"
+        "  after_blob   BLOB,"
+        "  was_new      INTEGER NOT NULL DEFAULT 0,"
+        "  content_kind INTEGER NOT NULL DEFAULT 0,"
+        "  FOREIGN KEY(edit_id) REFERENCES agent_edits(id) ON DELETE CASCADE"
+        ");"
+        "CREATE INDEX IF NOT EXISTS idx_agent_edit_files_edit "
+        "ON agent_edit_files(edit_id);";
     char* err = nullptr;
     if (sqlite3_exec(s_db, schema, NULL, NULL, &err) != SQLITE_OK) {
         if (err) sqlite3_free(err);
