@@ -35,3 +35,15 @@ bool Ne_ShowInputDialog(HWND parent, const wchar_t* title, const wchar_t* prompt
 // true when the user chooses Yes.  Shared so other modules (e.g. the AI panel)
 // use the same look instead of a bare MessageBox.  Implemented in NSBEdit.cpp.
 bool Ne_ShowConfirmDialog(HWND parent, const wchar_t* title, const wchar_t* message);
+bool NsbAi_ShowEditApprovalDialog(HWND parent,
+                                  const std::wstring& title,
+                                  const std::wstring& message,
+                                  const std::wstring& diff);
+
+// Agent edit bridge (Phase 2, Step 8).  These functions operate only on the
+// in-memory editor tab and never write agent-proposed content to disk.
+bool NsbAi_GetInMemoryFileState(const std::wstring& fullPath,
+                                std::wstring& content,
+                                bool& wasOpen);
+bool NsbAi_ApplyInMemoryEdit(const std::wstring& fullPath,
+                             const std::wstring& content);

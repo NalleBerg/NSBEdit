@@ -102,7 +102,7 @@
     - No UI, no tool yet. Unit-exercise via the dev path.
     - Build + run. No visible change. Commit.
 
-[ ] STEP 8 — apply_edit tool + diff Approve/Reject
+[x] STEP 8 — apply_edit tool + diff Approve/Reject — 2026-12-05
     - Register apply_edit (agent role only). It opens the target file as an
       in-memory tab if needed, computes a diff, shows an Approve/Reject panel.
       Approve => write into the tab (NOT disk) + record before/after in the store.
@@ -112,11 +112,15 @@
     - Build + run. Agent can now edit in memory, reversibly recorded. Commit.
 
 [ ] STEP 9 — Undo edit button + history
-    - Add an "Undo edit" button to the AI window that reverts the LAST recorded
-      transaction (restore before-images into tabs). Show the button only when at
-      least one transaction exists; hidden otherwise (invisible-when-empty rule).
-    - Small dropdown/list for undoing more than one (stack). Respect "save only on
-      user Save" — undo does not force a disk write.
+    - Add an "Undo edit" button plus a compact transaction history/dropdown in the
+      AI window. Show both only when at least one transaction exists.
+    - Use agent_edits / agent_edit_files as patch history: every approved edit
+      stores before/after blobs and can be reverted independently or in reverse
+      order, so several AI mistakes can be undone faster than Git rollback.
+    - Undo restores before-images into tabs (and removes new files that did not
+      exist before) but never writes to disk automatically. Respect "save only on
+      user Save"; if the developer has unsaved edits outside the transaction,
+      offer the existing save/keep choices rather than overwriting them.
     - Locale strings for the button + history in all 15 locales.
     - Build + run. Visible, working undo. Commit.
 

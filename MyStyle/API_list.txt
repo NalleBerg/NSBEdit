@@ -1230,6 +1230,14 @@
                                                 activity plus final answer in conversation history.
                                                 Bottom status-bar project-search summaries are removed;
                                                 answer-pane tool activity is the sole search/tool summary.
+                                                Step 8: apply_edit accepts full content or exact
+                                                old_text/new_text replacement. Ai_AgentApplyEdit resolves
+                                                only project-contained paths, reads the live tab/disk
+                                                state, shows NsbAi_ShowEditApprovalDialog with a diff,
+                                                and writes only in-memory after approval. Approved changes
+                                                create agent_edits and agent_edit_files before/after records.
+                                                Rejects and no-op replacements stop the Agent loop with a
+                                                short result and no second model turn.
                                                 Step 7: ne_profiles.cpp creates agent_edits and
                                                 agent_edit_files, with ai_agent_dev=1 hidden tracing
                                                 validated through NeAgentEdits_BeginTransaction,

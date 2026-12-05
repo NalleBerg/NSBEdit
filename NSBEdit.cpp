@@ -3051,6 +3051,8 @@ static bool Ne_TabIsEmpty(NeTabDoc* doc);       // forward (defined near Ne_Prom
 bool Ne_ShowInputDialog(HWND parent, const wchar_t* title, const wchar_t* prompt, std::wstring& out,
                         const std::wstring& initialValue = L"", bool password = false); // forward
 static bool Ne_LoadPathIntoEditor(HWND hwnd, const std::wstring& path);
+static std::wstring Ne_GetEditText(HWND hEdit);
+static void Ne_OpenFileMerged(HWND hwnd, const std::wstring& path);
 
 static bool Ne_GetFileStamp(const std::wstring& path, FILETIME* outWrite, ULONGLONG* outSize)
 {
@@ -3459,6 +3461,303 @@ bool Ne_ShowConfirmDialog(HWND parent, const wchar_t* title, const wchar_t* mess
     };
     return Ne_ShowChoiceDialog(parent, title, message ? message : L"",
                                btns, 2, IDNO) == IDYES;
+}
+
+struct NsbAiEditApprovalState {
+    HWND hDiff = NULL;
+    HFONT hFont = NULL;
+    bool approved = false;
+};
+
+static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
+                                                 WPARAM wParam, LPARAM lParam)
+{
+    NsbAiEditApprovalState* st =
+        (NsbAiEditApprovalState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    switch (msg) {
+    case WM_CREATE: {
+        auto* cs = (CREATESTRUCTW*)lParam;
+        st = (NsbAiEditApprovalState*)cs->lpCreateParams;
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)st);
+        st->hFont = Ne_MakeDlgFont(hwnd, false);
+        HWND hText = CreateWindowExW(0, L"STATIC",
+            Ls(L"AI_EDIT_APPROVE_MSG"), WS_CHILD | WS_VISIBLE | SS_LEFT,
+            S(16), S(12), S(760), S(42), hwnd, NULL,
+            GetModuleHandleW(NULL), NULL);
+        if (hText && st->hFont)
+            SendMessageW(hText, WM_SETFONT, (WPARAM)st->hFont, TRUE);
+        st->hDiff = CreateWindowExW(WS_EX_CLIENTEDGE, L"RICHEDIT50W", L"",
+            WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE |
+            ES_AUTOVSCROLL | ES_READONLY,
+            S(16), S(62), S(760), S(390), hwnd, (HMENU)(UINT_PTR)100,
+            GetModuleHandleW(NULL), NULL);
+        if (st->hDiff) {
+            if (st->hFont)
+                SendMessageW(st->hDiff, WM_SETFONT, (WPARAM)st->hFont, TRUE);
+            SendMessageW(st->hDiff, EM_SETBKGNDCOLOR, 0,
+                         g_darkMode ? RGB(32, 32, 32) : RGB(255, 255, 255));
+        }
+        const int btnW = S(140);
+        const int btnH = S(36);
+        HWND hReject = CreateWindowExW(0, L"BUTTON",
+            Ls(L"AI_EDIT_REJECT_BTN"),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+            S(16), S(466), btnW, btnH, hwnd, (HMENU)(UINT_PTR)IDCANCEL,
+            GetModuleHandleW(NULL), NULL);
+        HWND hApprove = CreateWindowExW(0, L"BUTTON",
+            Ls(L"AI_EDIT_APPROVE_BTN"),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+            S(636), S(466), btnW, btnH, hwnd, (HMENU)(UINT_PTR)IDOK,
+            GetModuleHandleW(NULL), NULL);
+        if (hReject && st->hFont)
+            SendMessageW(hReject, WM_SETFONT, (WPARAM)st->hFont, TRUE);
+        if (hApprove && st->hFont)
+            SendMessageW(hApprove, WM_SETFONT, (WPARAM)st->hFont, TRUE);
+        return 0;
+    }
+    case WM_SIZE: {
+        if (!st) break;
+        RECT rc = {};
+        GetClientRect(hwnd, &rc);
+        int w = std::max(S(300), (int)rc.right - S(32));
+        HWND hText = GetWindow(hwnd, GW_CHILD);
+        if (hText) SetWindowPos(hText, NULL, S(16), S(12),
+                                w, S(42), SWP_NOZORDER | SWP_NOACTIVATE);
+        if (st->hDiff)
+            SetWindowPos(st->hDiff, NULL, S(16), S(62),
+                         w, std::max(S(120), (int)rc.bottom - S(146)),
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+        HWND hReject = GetDlgItem(hwnd, IDCANCEL);
+        HWND hApprove = GetDlgItem(hwnd, IDOK);
+        int btnW = S(140), btnH = S(36);
+        int btnY = std::max(S(466), (int)rc.bottom - S(50));
+        if (hReject)
+            SetWindowPos(hReject, NULL, S(16), btnY,
+                         btnW, btnH, SWP_NOZORDER | SWP_NOACTIVATE);
+        if (hApprove)
+            SetWindowPos(hApprove, NULL,
+                         std::max(S(16), (int)rc.right - S(156)), btnY,
+                         btnW, btnH, SWP_NOZORDER | SWP_NOACTIVATE);
+        break;
+    }
+    case WM_COMMAND:
+        if (LOWORD(wParam) == IDOK) {
+            if (st) st->approved = true;
+            DestroyWindow(hwnd);
+            return 0;
+        }
+        if (LOWORD(wParam) == IDCANCEL) {
+            if (st) st->approved = false;
+            DestroyWindow(hwnd);
+            return 0;
+        }
+        break;
+    case WM_CLOSE:
+        if (st) st->approved = false;
+        DestroyWindow(hwnd);
+        return 0;
+    case WM_DESTROY:
+        if (st && st->hFont) {
+            DeleteObject(st->hFont);
+            st->hFont = NULL;
+        }
+        break;
+    case WM_CTLCOLORSTATIC:
+    case WM_CTLCOLOREDIT:
+        return Ne_DlgCtlColor((HDC)wParam);
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+bool NsbAi_ShowEditApprovalDialog(HWND parent,
+                                  const std::wstring& title,
+                                  const std::wstring& message,
+                                  const std::wstring& diff)
+{
+    (void)message;
+    HINSTANCE hi = GetModuleHandleW(NULL);
+    WNDCLASSW wc = {};
+    wc.lpfnWndProc = NsbAiEditApprovalWndProc;
+    wc.hInstance = hi;
+    wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
+    wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
+    wc.lpszClassName = L"NSBEditAiEditApprovalDialog";
+    if (!GetClassInfoW(hi, wc.lpszClassName, &wc))
+        RegisterClassW(&wc);
+
+    RECT pr = {};
+    if (parent && IsWindow(parent)) GetWindowRect(parent, &pr);
+    RECT wr = { 0, 0, S(792), S(520) };
+    AdjustWindowRectEx(&wr, WS_POPUP | WS_CAPTION | WS_SYSMENU, FALSE,
+                       WS_EX_DLGMODALFRAME);
+    int winW = wr.right - wr.left;
+    int winH = wr.bottom - wr.top;
+    int x = pr.left + ((pr.right - pr.left) - winW) / 2;
+    int y = pr.top + ((pr.bottom - pr.top) - winH) / 2;
+
+    NsbAiEditApprovalState st = {};
+    EnableWindow(parent, FALSE);
+    HWND hwnd = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE,
+        wc.lpszClassName, title.c_str(),
+        WS_POPUP | WS_CAPTION | WS_SYSMENU,
+        x, y, winW, winH, parent, NULL, hi, &st);
+    if (!hwnd) {
+        EnableWindow(parent, TRUE);
+        return false;
+    }
+    if (st.hDiff) {
+        SetWindowTextW(st.hDiff, diff.c_str());
+        SendMessageW(st.hDiff, EM_SETSEL, 0, 0);
+        SendMessageW(st.hDiff, EM_SCROLLCARET, 0, 0);
+    }
+    ShowWindow(hwnd, SW_SHOW);
+    Ne_ApplyDarkFrame(hwnd);
+    SetForegroundWindow(hwnd);
+
+    MSG msg = {};
+    while (IsWindow(hwnd) && GetMessageW(&msg, NULL, 0, 0)) {
+        if (!IsDialogMessageW(hwnd, &msg)) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    if (parent && IsWindow(parent)) {
+        EnableWindow(parent, TRUE);
+        SetForegroundWindow(parent);
+    }
+    return st.approved;
+}
+
+static HWND NsbAi_FindMainWindow()
+{
+    HWND hwnd = s_hwndMain;
+    if (hwnd && IsWindow(hwnd)) return hwnd;
+    hwnd = FindWindowW(L"NSBEditWnd", NULL);
+    return hwnd && IsWindow(hwnd) ? hwnd : NULL;
+}
+
+static bool NsbAi_PathMatch(const std::wstring& a, const std::wstring& b)
+{
+    if (a.empty() || b.empty()) return false;
+    wchar_t aa[MAX_PATH + 1] = {};
+    wchar_t bb[MAX_PATH + 1] = {};
+    DWORD la = GetFullPathNameW(a.c_str(), MAX_PATH, aa, NULL);
+    DWORD lb = GetFullPathNameW(b.c_str(), MAX_PATH, bb, NULL);
+    if (!la || la >= MAX_PATH || !lb || lb >= MAX_PATH) return false;
+    return _wcsicmp(aa, bb) == 0;
+}
+
+bool NsbAi_GetInMemoryFileState(const std::wstring& fullPath,
+                                std::wstring& content,
+                                bool& wasOpen)
+{
+    content.clear();
+    wasOpen = false;
+    HWND main = NsbAi_FindMainWindow();
+    if (!main) return false;
+    int count = NeTabs_GetCount(main);
+    for (int i = 0; i < count; ++i) {
+        NeTabDoc* doc = NeTabs_GetDocByIndex(main, i);
+        if (!doc || !NsbAi_PathMatch(doc->path, fullPath)) continue;
+        wasOpen = true;
+        if (doc->hSci) {
+            std::string u8 = Ne_SciGetText(doc->hSci);
+            if (!u8.empty()) {
+                int n = MultiByteToWideChar(CP_UTF8, 0, u8.c_str(), (int)u8.size(),
+                                            NULL, 0);
+                if (n > 0) {
+                    content.resize(n);
+                    MultiByteToWideChar(CP_UTF8, 0, u8.c_str(), (int)u8.size(),
+                                        content.data(), n);
+                }
+            }
+        } else if (doc->hEdit) {
+            content = Ne_GetEditText(doc->hEdit);
+        }
+        return true;
+    }
+    FILE* f = nullptr;
+    if (_wfopen_s(&f, fullPath.c_str(), L"rb") != 0 || !f) return false;
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    std::string bytes(size > 0 ? (size_t)size : 0, '\0');
+    if (!bytes.empty()) fread(bytes.data(), 1, bytes.size(), f);
+    fclose(f);
+    if (bytes.size() >= 3 &&
+        (unsigned char)bytes[0] == 0xef &&
+        (unsigned char)bytes[1] == 0xbb &&
+        (unsigned char)bytes[2] == 0xbf)
+        bytes.erase(0, 3);
+    int n = MultiByteToWideChar(CP_UTF8, 0, bytes.data(), (int)bytes.size(), NULL, 0);
+    if (n > 0) {
+        content.resize(n);
+        MultiByteToWideChar(CP_UTF8, 0, bytes.data(), (int)bytes.size(),
+                            content.data(), n);
+    }
+    return true;
+}
+
+bool NsbAi_ApplyInMemoryEdit(const std::wstring& fullPath,
+                             const std::wstring& content)
+{
+    HWND main = NsbAi_FindMainWindow();
+    if (!main) return false;
+
+    int targetIndex = -1;
+    int count = NeTabs_GetCount(main);
+    for (int i = 0; i < count; ++i) {
+        NeTabDoc* doc = NeTabs_GetDocByIndex(main, i);
+        if (doc && NsbAi_PathMatch(doc->path, fullPath)) {
+            targetIndex = i;
+            break;
+        }
+    }
+
+    if (targetIndex < 0) {
+        if (GetFileAttributesW(fullPath.c_str()) != INVALID_FILE_ATTRIBUTES) {
+            Ne_OpenFileMerged(main, fullPath);
+            targetIndex = NeTabs_GetActiveIndex(main);
+        } else {
+            if (!NeTabs_AddUntitled(main)) return false;
+            targetIndex = NeTabs_GetActiveIndex(main);
+            NeTabDoc* doc = NeTabs_GetDocByIndex(main, targetIndex);
+            if (doc) {
+                doc->path = fullPath;
+                doc->modified = true;
+            }
+        }
+    } else {
+        NeTabs_SetActive(main, targetIndex);
+    }
+
+    NeTabDoc* doc = NeTabs_GetDocByIndex(main, targetIndex);
+    if (!doc) return false;
+    doc->modified = true;
+    doc->suppressChange = false;
+
+    int u8Len = WideCharToMultiByte(CP_UTF8, 0, content.c_str(), (int)content.size(),
+                                    NULL, 0, NULL, NULL);
+    std::string u8(u8Len > 0 ? u8Len : 0, '\0');
+    if (u8Len > 0)
+        WideCharToMultiByte(CP_UTF8, 0, content.c_str(), (int)content.size(),
+                            u8.data(), u8Len, NULL, NULL);
+
+    if (doc->hSci) {
+        SendMessageW(doc->hSci, SCI_SETTEXT, 0, (LPARAM)u8.c_str());
+        SendMessageW(doc->hSci, SCI_EMPTYUNDOBUFFER, 0, 0);
+        SendMessageW(doc->hSci, SCI_COLOURISE, 0, (LPARAM)-1);
+    } else if (doc->hEdit) {
+        SetWindowTextW(doc->hEdit, content.c_str());
+    } else {
+        return false;
+    }
+
+    NeTabs_UpdateTabTitle(main, targetIndex);
+    Ne_UpdateTitle(main);
+    Ne_UpdateStatusText(main);
+    NeTabs_SetActive(main, targetIndex);
+    return true;
 }
 
 static bool Ne_CheckExternalFileChangeOnFocus(HWND hwnd)
