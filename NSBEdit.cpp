@@ -3463,6 +3463,18 @@ bool Ne_ShowConfirmDialog(HWND parent, const wchar_t* title, const wchar_t* mess
                                btns, 2, IDNO) == IDYES;
 }
 
+bool NsbAi_ShowUndoConfirmationDialog(HWND parent,
+                                      const std::wstring& title,
+                                      const std::wstring& message)
+{
+    NeDialogButtonSpec btns[2] = {
+        { IDCANCEL, Ls(L"BTN_CANCEL"), NeBtnTone::Blue,  IDI_INFORMATION, 0 },
+        { IDYES,    Ls(L"BTN_YES"),    NeBtnTone::Green, IDI_WARNING,     0 },
+    };
+    return Ne_ShowChoiceDialog(parent, title.c_str(), message,
+                               btns, 2, IDCANCEL) == IDYES;
+}
+
 struct NsbAiEditApprovalState {
     HWND hDiff = NULL;
     HFONT hFont = NULL;
@@ -3758,6 +3770,45 @@ bool NsbAi_ApplyInMemoryEdit(const std::wstring& fullPath,
     Ne_UpdateStatusText(main);
     NeTabs_SetActive(main, targetIndex);
     return true;
+}
+
+bool NsbAi_RestoreInMemoryFile(const std::wstring& fullPath,
+                               const std::vector<uint8_t>& beforeBlob,
+                               bool wasNew)
+{
+    HWND main = NsbAi_FindMainWindow();
+    if (!main) return false;
+
+    int targetIndex = -1;
+    int count = NeTabs_GetCount(main);
+    for (int i = 0; i < count; ++i) {
+        NeTabDoc* doc = NeTabs_GetDocByIndex(main, i);
+        if (doc && NsbAi_PathMatch(doc->path, fullPath)) {
+            targetIndex = i;
+            break;
+        }
+    }
+
+    if (wasNew) {
+        if (targetIndex >= 0)
+            NeTabs_CloseTab(main, targetIndex);
+        return true;
+    }
+
+    std::wstring before;
+    if (!beforeBlob.empty()) {
+        int len = MultiByteToWideChar(CP_UTF8, 0,
+                                      (const char*)beforeBlob.data(),
+                                      (int)beforeBlob.size(), NULL, 0);
+        if (len > 0) {
+            before.resize(len);
+            MultiByteToWideChar(CP_UTF8, 0,
+                                (const char*)beforeBlob.data(),
+                                (int)beforeBlob.size(), before.data(), len);
+        }
+    }
+
+    return NsbAi_ApplyInMemoryEdit(fullPath, before);
 }
 
 static bool Ne_CheckExternalFileChangeOnFocus(HWND hwnd)

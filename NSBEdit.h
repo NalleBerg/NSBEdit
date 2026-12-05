@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <string>
 #include <vector>
+#include <cstdint>
 
 const wchar_t* Ne_Ls(const wchar_t* key);
 
@@ -47,3 +48,9 @@ bool NsbAi_GetInMemoryFileState(const std::wstring& fullPath,
                                 bool& wasOpen);
 bool NsbAi_ApplyInMemoryEdit(const std::wstring& fullPath,
                              const std::wstring& content);
+bool NsbAi_RestoreInMemoryFile(const std::wstring& fullPath,
+                               const std::vector<uint8_t>& beforeBlob,
+                               bool wasNew);
+bool NsbAi_ShowUndoConfirmationDialog(HWND parent,
+                                      const std::wstring& title,
+                                      const std::wstring& message);

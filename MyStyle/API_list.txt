@@ -1238,6 +1238,14 @@
                                                 create agent_edits and agent_edit_files before/after records.
                                                 Rejects and no-op replacements stop the Agent loop with a
                                                 short result and no second model turn.
+                                                Step 9: the AI window shows a newest-first Undo history
+                                                combo plus localized owner-drawn Undo selected button
+                                                directly below the main button row and above the answer pane.
+                                                Selecting entry N means undo transactions 1 through N in
+                                                reverse order. A detailed owner-draw Yes/Cancel dialog lists
+                                                the rollback range and affected files, and no undo writes to disk.
+                                                agent_edits retains at most 50 transactions or is pruned down
+                                                to 250 MB of before/after blobs, whichever limit is exceeded.
                                                 Step 7: ne_profiles.cpp creates agent_edits and
                                                 agent_edit_files, with ai_agent_dev=1 hidden tracing
                                                 validated through NeAgentEdits_BeginTransaction,

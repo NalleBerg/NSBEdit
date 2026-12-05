@@ -1,141 +1,80 @@
-NSBEdit handover notes
-Written: 2026-11-03 (end of a long session)
-Current version: 2026.10.05.09 base (we rolled back to milestone 1db77c2 today)
-Build: makeit.bat (MinGW g++ at C:\mingw64) -> pack.ps1 -> zip\
+NSBEdit current handover
+Written: 2026-12-05
+Repository: NalleBerg/NSBEdit
 
-=====================================================================
-BIG PICTURE / GOAL
-- The AI must UNDERSTAND a pasted image, both in CLOUD and LOCAL mode.
-- Vision models (cloud deepseek-v4.1-flash, local llava:7b) already see
-  images DIRECTLY.
-- NON-vision / text-only models (cloud gpt-oss, deepseek-v4-pro, local
-  qwen2.5-coder, ...) must understand images via DESCRIBE-THEN-ANSWER: a
-  vision model describes the image to text, the text is injected into the
-  prompt, and only text is sent to the answer model. (Ai-europe.txt.txt pt 4)
-- MUST auto-detect vision vs non-vision models (via /api/show) so a text
-  model NEVER gets a raw image (that caused hallucinations - the "tree" and
-  "Click Me" wrong answers today).
-- MUST NOT hardcode a describer model name (they get retired - see below).
-=====================================================================
+BUILD / TEST STATUS
+- Latest source builds through makeit.bat on MinGW g++.
+- makeit.bat closes running NSBEdit instances and mirrors build output to makeit.log.
+- The latest build succeeded with no compile/link failure and no unused-variable warning.
+- Testing has been done through the installed Program Files version, not the zip copy.
+- The zip and makeit.log are current build artifacts, not test substitutes.
 
-THE BIG LESSON OF TODAY (why we rolled back)
-- The multi-MINUTE "lag" at "Image understood" / on every query was NOT our
-  code. The cloud model deepseek-v4.1-flash-CLOUD was RETIRED/flaky on
-  ollama.com (it even replied "model not found. Try glm-5.3-flash:cloud").
-  The fix was to pick a CURRENT cloud model (deepseek-v4.1-flash:1017-cloud
-  works and is instant). Lesson: cloud model names/tags perish -> never
-  hardcode one; detect/auto-pick instead.
-- We rolled main back from the messy WIP (c39a358) to the clean milestone
-  1db77c2 and re-added the good pieces ONE TESTED STEP AT A TIME, pushing
-  after each. ALL the old vision work is preserved on branch
-  origin/vision-wip-2026-11-03 (diff/cherry-pick from there if useful).
+WORKFLOW RULE
+- Work one step at a time.
+- Test in the installed app.
+- Commit and push after each working achievement.
+- Do not publish or mark a step complete until the requested behavior passes testing.
 
-WORKFLOW RULE (user preference - follow it)
-- One small step at a time, test in the running app, then git push. Keep
-  every rollback short.
+AGENT EDITING RULE
+- The AI must execute ALL editing the developer asks for.
+- If an edit is destructive or risky, the AI must warn the developer clearly first.
+- If the developer confirms/insists, the AI must still perform the edit.
+- Developer requested error-trapping tests may intentionally introduce an error.
+- Never silently refuse a developer edit merely because it might be destructive.
+- A destructive edit still requires the existing explicit approval/diff panel before it changes the in-memory tab.
 
-GIT STATE
-- origin/main = eebb620  (last PUSHED, all green/tested):
-    1db77c2  clean milestone (URLs, web search, project/file search)
-    55d478b  image renders in the ANSWER window (lift ES_READONLY around the
-             inline-PNG EM_STREAMIN)
-    40ab336  Project menu in the AI window (mirrors editor; shared DB state;
-             active project shown in title bar)
-    68f472d  AI icon restored: AI-icon.png for the AI window icon + editor
-             toolbar AI button (aspect-fit wordmark); shipped in pack.ps1 /
-             _doinstall.ps1
-    eebb620  image sync fix: the INPUT BOX is the single source of truth -
-             at send time we EXTRACT the PNGs actually embedded in the input
-             (EM_STREAMOUT RTF -> parse \pict\pngblip -> base64), so
-             delete/re-paste is respected and stale images can't accumulate.
-- Preservation branch: origin/vision-wip-2026-11-03 (all prior vision work).
+PHASE 2 STATUS
+- Step 7 — complete and committed.
+  - agent_edits and agent_edit_files tables exist.
+  - Snapshot, before/after blob, list, restore and delete helpers exist.
+  - Hidden trace test passed; temporary rows were cleaned up.
+- Step 8 — complete and committed.
+  - apply_edit supports full-file content and exact old_text/new_text replacement.
+  - Approved edits affect the in-memory tab only; disk is unchanged until Save.
+  - The dedicated approval dialog shows a scrollable diff.
+  - The real MIN_SCALE replacement test passed: disk stayed 0.02 while the tab/store became 0.01.
+- Step 9 — implemented and UI-tested, not yet fully rollback-tested.
+  - newest-first Undo history dropdown exists.
+  - Selecting entry N means undo transactions 1 through N in reverse order.
+  - The Undo row is below the main button row and above the answer pane.
+  - The Undo button uses the NSBEdit owner-drawn button style.
+  - The Undo button and history label use localized measured widths.
+  - The confirmation dialog is designed as a verbose owner-draw Yes/Cancel dialog.
+  - Pruning supports at most 50 transactions or 250 MB of before/after blobs.
+  - The actual Undo action and multi-transaction rollback are NOT yet proven by testing.
+  - Treat Step 9 as intermediate until rollback is tested.
 
-WHAT WORKS NOW (verified in the app today)
-- Paste image -> renders in the INPUT box AND in the ANSWER conversation.
-- PgUp/PgDn history restores the image (in-memory parallel list
-  s_aiInputHistoryImages; not persisted).
-- Delete/re-paste images: only what is visually in the input gets sent.
-- Cloud VISION model (deepseek-v4.1-flash:1017-cloud) describes images,
-  instant.
-- Local VISION model (llava:7b) describes images directly (~15-30s).
-- Project menu + AI icon both good.
+CURRENT OPEN ISSUE
+- A first-line insertion request still failed to drive the tool in the latest test.
+- The Agent displayed the intended change/code instead of emitting and executing apply_edit.
+- A deterministic first-line edit fallback and forward declaration were added.
+- The build now compiles cleanly.
+- This fallback must be tested again before Step 8/9 is considered fully complete.
+- The fallback must handle huge files safely through exact old_text/new_text replacement.
+- For first-line insertion it must prepend the comment to the existing first line.
 
-IN PROGRESS - UNCOMMITTED - DO FIRST TOMORROW
-Cloud DESCRIBE-THEN-ANSWER with AUTO-DETECT (no hardcoded describer):
-  Files touched (uncommitted): ne_ai_client.cpp/.h, ollama_ai.cpp, locale/en_GB.txt
-  - ne_ai_client: NeAiClient_ModelHasVision(model,&hasVision) - POSTs
-    /api/show (cloud=ollama.com+apiKey, local=localhost:11434), parses the
-    "capabilities" array for "vision", cached per model. (+#include <map>)
-  - ollama_ai.cpp:
-      * Ai_CloudVisionOverride() -> profile "ai.vision_model_cloud" or EMPTY
-        (no hardcoded default).
-      * Ai_PickVisionDescriber(candidates, excludeAnswerModel) -> auto-pick
-        first cloud model whose /api/show says "vision" (names that look
-        multimodal checked first; cached). Candidates come from
-        Ai_CloudModelCandidates() (the user's live cloud list).
-      * AiSendWorkItem: visionDescribe(bool), visionModel(override),
-        visionCandidates(vector). Ai_StartSendWorker params updated + both
-        call sites.
-      * Worker logic: if visionDescribe && images:
-          - NeAiClient_ModelHasVision(answerModel)
-          - KNOWN vision  -> send image directly (fast)
-          - non-vision/UNKNOWN -> describer = override || auto-pick;
-              if no describer -> ERROR AI_VISION_NO_MODEL (never blind-send)
-              describe each image; if all fail -> ERROR AI_VISION_FAILED+err
-              else inject [IMAGE n DESCRIPTION] text, clear images, send text.
-      * AiWindowState.visionActive suppresses the fake "Asking Ollama (NN%)"
-        spinner while describing (reset in Ai_EndBusyState).
-      * Ai_DoSend sets visionDescribe = images && !chunked && cloudMode.
-  - locale/en_GB.txt new keys: AI_VISION_LOOKING, AI_VISION_DONE,
-    AI_VISION_NO_MODEL, AI_VISION_FAILED (English only so far).
-  STATUS: compile-check at end of session BUILT CLEAN (0 errors). The code is
-  UNCOMMITTED but compiles. Install and TEST first thing:
-    * answer model = gpt-oss:120b-cloud (non-vision) + paste image -> should
-      show "Looking at the image..." then "Image understood..." then a
-      CORRECT answer about the image (describer auto-picked). No tree/Click-Me
-      hallucination.
-    * answer model = deepseek-v4.1-flash:1017-cloud (vision) -> image sent
-      DIRECT (no describe), still instant.
-    * If it says AI_VISION_NO_MODEL / AI_VISION_FAILED: the auto-pick found no
-      usable cloud vision model on this account - note which cloud models the
-      account actually has and we set the describer/candidate logic to match.
-  When it works -> PUSH.
+RETRY TEST
+- Install the newest build.
+- Ask: Add a comment «//go fishing» at the first line of C:\Users\NalleBerg\Documents\C++\Workspace\SvgView\SvgView.cpp
+- It must open the diff/approval dialog.
+- Approve should insert //go fishing at line 1 and leave disk unchanged.
+- Reject should stop with a short result and change nothing.
 
-NEXT STEPS (in order)
-1. Finish + test + PUSH the cloud describe-then-answer above.
-2. TRANSLATE the new locale keys to ALL 14 languages (currently English-only
-   in en_GB.txt): AI_VISION_LOOKING, AI_VISION_DONE, AI_VISION_NO_MODEL,
-   AI_VISION_FAILED. (Locale files: locale/*.txt - 14 langs; en_GB is the
-   fallback/reference.) <-- user asked for this explicitly.
-3. LOCAL describe-then-answer: non-vision LOCAL answer models describe via a
-   LOCAL vision model (llava:7b). If NO local vision model is installed, ASK
-   the developer (Y/N) to install one, then pull it (show download % in the
-   spinner) and describe. (The vision-wip branch has this install-prompt code
-   - Ai_LocalVisionModelName, Ai_IsModelInstalled, NeAiClient_PullOllamaModel,
-   Ai_VisionPullProgress/s_visionLayers - port from there.)
-4. Optional polish: a "Vision model" picker menu so the user can choose the
-   describer explicitly; make Stop abort an in-progress describe/pull.
+UNDO TEST NEXT
+- Create at least 2–3 approved in-memory edits.
+- Open the Undo history dropdown.
+- Select entry 1 and confirm: newest edit only is restored to before.
+- Select entry 3 and confirm: transactions 1 through 3 are undone in reverse order.
+- Verify tabs change, disk files stay unchanged, and the remaining older history stays valid.
+- Verify new-file undo removes the in-memory tab without deleting/creating disk files.
+- Verify 50-transaction/250 MB pruning.
 
-KEY FILES / ANCHORS
-- ollama_ai.cpp:
-    Ai_ExtractInlinePngs (~line 330) - RTF image extraction (source of truth).
-    Ai_CloudVisionOverride / Ai_PickVisionDescriber (~line 1164).
-    AiSendWorkItem (~line 494); Ai_StartSendWorker (~line 3716); worker vision
-    describe block (~line 3895, after the chunked return); Ai_DoSend vision
-    eligibility + dispatch (~line 5940/6005).
-    History-image: s_aiInputHistoryImages, Ai_HistorySetInput,
-    Ai_HistoryRemember, Ai_HistoryBrowse (~line 490/826/900).
-    Project menu: IDM_AI_PROJECT_* (71-73=2400/2401/2500), Ai_PickFolder,
-    Ai_BuildMenu project submenu, WndProc handlers.
-    AI icon: Ai_MakeWindowIcon/Ai_GetWindowIcon{Big,Small}; wired at AI window
-    creation (NSBEditAIWindow class) + NSBEdit.cpp toolbar (Ne_GetOllamaButtonImage
-    loads AI-icon.png, Ne_LayoutToolbar wider slot, owner-draw aspect-fit).
-- ne_ai_client.cpp/.h: NeAiClient_ModelHasVision (/api/show capability + cache).
-
-MODELS ON HAND (ollama list)
-- Local: qwen2.5-coder:3b, qwen2.5-coder:7b, qwen3-coder:latest,
-  deepseek-coder-v2:latest, llama3.2:latest (all text-only), llava:7b (VISION).
-- Cloud (account): deepseek-v4.1-flash:1017-cloud (VISION, instant),
-  deepseek-v4-pro:0813-cloud (text-only), gpt-oss:120b-cloud (text-only),
-  qwen3-coder:480b-cloud, etc. qwen3-vl:235b-cloud was NOT usable (tried as a
-  describer default and failed) - hence auto-pick instead of hardcoding.
+KEY IMPLEMENTATION FILES
+- ne_agent_edits.h / ne_agent_edits.cpp — transaction schema and snapshot/restore/prune helpers.
+- ne_profiles.cpp — creates agent_edits and agent_edit_files.
+- ollama_ai.cpp — Agent loop, apply_edit protocol, first-line fallback, Undo history UI.
+- NSBEdit.cpp / NSBEdit.h — in-memory tab access/restore and styled approval/confirmation bridges.
+- locale/*.txt — UI locale keys for edit approval and Undo.
+- ImplementAgentSteps.txt — Step 7/8/9 status.
+- MyStyle/API_list.txt — implementation notes.
+- makeit.bat — build and makeit.log overwrite behavior.

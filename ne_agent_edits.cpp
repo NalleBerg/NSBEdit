@@ -63,6 +63,7 @@ int64_t NeAgentEdits_BeginTransaction(const std::wstring& prompt,
     }
     int64_t id = sqlite3_last_insert_rowid(db);
     sqlite3_finalize(stmt);
+    NeAgentEdits_PruneHistory();
     return id;
 }
 
@@ -288,4 +289,70 @@ bool NeAgentEdits_DeleteTransaction(int64_t editId)
     sqlite3_finalize(stmt);
     sqlite3_exec(db, ok ? "COMMIT" : "ROLLBACK", NULL, NULL, nullptr);
     return ok;
+}
+
+bool NeAgentEdits_PruneHistory()
+{
+    sqlite3* db = NeProfiles_GetDb();
+    if (!db) return false;
+
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db,
+        "WITH retained AS ("
+        "  SELECT id FROM agent_edits ORDER BY id DESC LIMIT 50"
+        ") "
+        "DELETE FROM agent_edit_files "
+        "WHERE edit_id NOT IN (SELECT id FROM retained);",
+        -1, &stmt, nullptr) != SQLITE_OK)
+        return false;
+    bool ok = sqlite3_step(stmt) == SQLITE_DONE;
+    sqlite3_finalize(stmt);
+    if (!ok) return false;
+
+    if (sqlite3_prepare_v2(db,
+        "WITH retained AS ("
+        "  SELECT id FROM agent_edits ORDER BY id DESC LIMIT 50"
+        ") "
+        "DELETE FROM agent_edits WHERE id NOT IN (SELECT id FROM retained);",
+        -1, &stmt, nullptr) != SQLITE_OK)
+        return false;
+    ok = sqlite3_step(stmt) == SQLITE_DONE;
+    sqlite3_finalize(stmt);
+    if (!ok) return false;
+
+    int64_t blobBytes = 0;
+    if (sqlite3_prepare_v2(db,
+        "SELECT COALESCE(SUM(COALESCE(length(before_blob),0)+"
+        "COALESCE(length(after_blob),0)),0) "
+        "FROM agent_edit_files;",
+        -1, &stmt, nullptr) == SQLITE_OK) {
+        if (sqlite3_step(stmt) == SQLITE_ROW)
+            blobBytes = sqlite3_column_int64(stmt, 0);
+        sqlite3_finalize(stmt);
+    }
+
+    const int64_t kMaxBlobBytes = 250LL * 1024LL * 1024LL;
+    while (blobBytes > kMaxBlobBytes) {
+        if (sqlite3_prepare_v2(db,
+            "SELECT id FROM agent_edits ORDER BY id ASC LIMIT 1;",
+            -1, &stmt, nullptr) != SQLITE_OK)
+            break;
+        int64_t oldest = 0;
+        if (sqlite3_step(stmt) == SQLITE_ROW)
+            oldest = sqlite3_column_int64(stmt, 0);
+        sqlite3_finalize(stmt);
+        if (oldest <= 0) break;
+        if (!NeAgentEdits_DeleteTransaction(oldest)) break;
+        blobBytes = 0;
+        if (sqlite3_prepare_v2(db,
+            "SELECT COALESCE(SUM(COALESCE(length(before_blob),0)+"
+            "COALESCE(length(after_blob),0)),0) "
+            "FROM agent_edit_files;",
+            -1, &stmt, nullptr) == SQLITE_OK) {
+            if (sqlite3_step(stmt) == SQLITE_ROW)
+                blobBytes = sqlite3_column_int64(stmt, 0);
+            sqlite3_finalize(stmt);
+        }
+    }
+    return true;
 }

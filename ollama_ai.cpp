@@ -34,6 +34,7 @@
 #include <regex>
 #include <optional>
 #include <climits>
+#include <ctime>
 
 #include "spinner/spinner_dialog.h"
 
@@ -56,6 +57,9 @@
 #define IDC_AI_MANAGE_DELETE_BTN      1973
 #define IDC_AI_MANAGE_INSTALL_BTN     1974
 #define IDC_AI_MANAGE_INSTALLNAME_BTN 1975
+#define IDC_AI_UNDO_HISTORY_LABEL     1976
+#define IDC_AI_UNDO_HISTORY           1977
+#define IDC_AI_UNDO_BTN               1978
 
 #define IDM_AI_MODEL_DEFAULT      1901
 #define IDM_AI_MODEL_FALLBACK     1902
@@ -451,6 +455,9 @@ static std::wstring Ai_AgentListDir(const std::wstring& argsJson);
 static std::wstring Ai_AgentReadFile(const std::wstring& argsJson);
 static std::wstring Ai_AgentSearch(const std::wstring& argsJson);
 static bool Ai_AgentGetProjectRoot(std::wstring& root);
+static bool Ai_AgentResolveEditPath(const std::wstring& argsJson,
+                                    std::wstring& fullPath,
+                                    std::wstring& relPath);
 struct AiWindowState;
 static std::wstring Ai_AgentApplyEdit(HWND hwnd, AiWindowState* st,
                                       const std::wstring& argsJson);
@@ -467,6 +474,9 @@ struct AiWindowState {
     HWND hCopyBtn = NULL;
     HWND hClearBtn = NULL;
     HWND hCloseBtn = NULL;
+    HWND hUndoHistoryLabel = NULL;
+    HWND hUndoHistory = NULL;
+    HWND hUndoBtn = NULL;
     HFONT hFont = NULL;
     HFONT hPaneFont = NULL;
     HMSB hLogSb = NULL;
@@ -4734,6 +4744,161 @@ static void Ai_StartSendWorker(HWND hwnd, std::wstring prompt, std::wstring visi
     }).detach();
 }
 
+static std::wstring Ai_JsonEscapeForToolArg(const std::wstring& value)
+{
+    std::wstring out;
+    out.reserve(value.size() + 8);
+    for (wchar_t c : value) {
+        switch (c) {
+        case L'\\': out += L"\\\\"; break;
+        case L'"': out += L"\\\""; break;
+        case L'\r': out += L"\\r"; break;
+        case L'\n': out += L"\\n"; break;
+        case L'\t': out += L"\\t"; break;
+        default: out += c; break;
+        }
+    }
+    return out;
+}
+
+static std::wstring Ai_ExtractBacktickedComment(const std::wstring& prompt)
+{
+    size_t open = prompt.find(L'`');
+    if (open != std::wstring::npos) {
+        size_t close = prompt.find(L'`', open + 1);
+        if (close != std::wstring::npos)
+            return prompt.substr(open + 1, close - open - 1);
+    }
+    size_t quoteOpen = prompt.find_first_of(L"\u00ab\"");
+    if (quoteOpen != std::wstring::npos) {
+        wchar_t closeChar = prompt[quoteOpen] == L'\u00ab' ? L'\u00bb' : L'"';
+        size_t quoteClose = prompt.find(closeChar, quoteOpen + 1);
+        if (quoteClose != std::wstring::npos)
+            return prompt.substr(quoteOpen + 1, quoteClose - quoteOpen - 1);
+    }
+    size_t commentPos = prompt.find(L"comment ");
+    if (commentPos == std::wstring::npos) commentPos = prompt.find(L"Comment ");
+    if (commentPos != std::wstring::npos) {
+        size_t start = commentPos + 8;
+        size_t stop = prompt.find(L" at ", start);
+        if (stop == std::wstring::npos) stop = prompt.find(L" in ", start);
+        if (stop != std::wstring::npos)
+            return prompt.substr(start, stop - start);
+    }
+    return {};
+}
+
+static std::wstring Ai_ExtractEditPath(const std::wstring& prompt)
+{
+    for (size_t i = 0; i + 2 < prompt.size(); ++i) {
+        if (iswalpha(prompt[i]) && prompt[i + 1] == L':' &&
+            (prompt[i + 2] == L'\\' || prompt[i + 2] == L'/')) {
+            size_t ext = prompt.find(L".cpp", i);
+            if (ext == std::wstring::npos) ext = prompt.find(L".h", i);
+            if (ext == std::wstring::npos) ext = prompt.find(L".txt", i);
+            if (ext == std::wstring::npos) ext = prompt.find(L".c", i);
+            if (ext != std::wstring::npos) {
+                size_t end = ext;
+                while (end < prompt.size() &&
+                       (iswalnum(prompt[end]) || prompt[end] == L'.' ||
+                        prompt[end] == L'_' || prompt[end] == L'-'))
+                    ++end;
+                std::wstring path = prompt.substr(i, end - i);
+                for (wchar_t& c : path)
+                    if (c == L'/') c = L'\\';
+                return path;
+            }
+        }
+    }
+    size_t ext = prompt.find(L".cpp");
+    if (ext == std::wstring::npos) ext = prompt.find(L".h");
+    if (ext == std::wstring::npos) ext = prompt.find(L".txt");
+    if (ext == std::wstring::npos) ext = prompt.find(L".c");
+    if (ext == std::wstring::npos) return {};
+    size_t end = ext;
+    while (end < prompt.size() &&
+           (prompt[end] == L'.' || prompt[end] == L'c' ||
+            prompt[end] == L'p' || prompt[end] == L'h' || prompt[end] == L't' ||
+            prompt[end] == L'x' || prompt[end] == L's'))
+        ++end;
+    size_t start = end;
+    while (start > 0) {
+        wchar_t c = prompt[start - 1];
+        if (c == L' ' || c == L'\t' || c == L'\r' || c == L'\n' ||
+            c == L':' || c == L',' || c == L'\"')
+            break;
+        --start;
+    }
+    std::wstring path = prompt.substr(start, end - start);
+    if (path.find(L"of ") == 0) path.erase(0, 3);
+    return path;
+}
+
+static bool Ai_TryDeterministicFirstLineEdit(HWND hwnd, AiWindowState* st)
+{
+    if (!st) return false;
+    std::wstring prompt = st->agentLoopOriginalPrompt;
+    std::wstring lower = prompt;
+    for (wchar_t& c : lower) c = (wchar_t)towlower(c);
+    if (lower.find(L"first line") == std::wstring::npos &&
+        lower.find(L"line 1") == std::wstring::npos)
+        return false;
+    std::wstring comment = Ai_ExtractBacktickedComment(prompt);
+    if (comment.empty()) return false;
+
+    std::wstring requestedPath = Ai_ExtractEditPath(prompt);
+    if (requestedPath.empty()) return false;
+    std::wstring fullPath, relPath;
+    if (!Ai_AgentResolveEditPath(
+            L"{\"tool\":\"apply_edit\",\"path\":\"" +
+            Ai_JsonEscapeForToolArg(requestedPath) + L"\"}",
+            fullPath, relPath))
+        return false;
+
+    std::wstring before;
+    bool wasOpen = false;
+    if (!NsbAi_GetInMemoryFileState(fullPath, before, wasOpen))
+        return false;
+    size_t nl = before.find_first_of(L"\r\n");
+    std::wstring firstLine = nl == std::wstring::npos
+        ? before
+        : before.substr(0, nl);
+    if (firstLine.find(comment) != std::wstring::npos)
+        return false;
+
+    std::wstring argsJson =
+        L"{\"tool\":\"apply_edit\",\"path\":\"" +
+        Ai_JsonEscapeForToolArg(fullPath) +
+        L"\",\"old_text\":\"" + Ai_JsonEscapeForToolArg(firstLine) +
+        L"\",\"new_text\":\"" + Ai_JsonEscapeForToolArg(comment) +
+        L"\\n" + Ai_JsonEscapeForToolArg(firstLine) + L"\"}";
+    std::wstring result = Ai_AgentApplyEdit(hwnd, st, argsJson);
+    if (result.find(L"rejected") != std::wstring::npos ||
+        result.find(L"no changes") != std::wstring::npos) {
+        st->agentLoopActive = false;
+        st->agentLoopStarted = false;
+        st->liveReply = Ne_Ls(result.find(L"no changes") != std::wstring::npos
+            ? L"AI_EDIT_NOCHANGE_FINAL"
+            : L"AI_EDIT_REJECTED_FINAL");
+        st->liveRawReply = st->liveReply;
+        st->liveTypingQueue.clear();
+        st->liveTypingDone = true;
+        Ai_CommitLiveReply(hwnd);
+        return true;
+    }
+    if (result.find(L"approved") != std::wstring::npos) {
+        st->agentLoopActive = false;
+        st->agentLoopStarted = false;
+        st->liveReply = Ne_Ls(L"AI_EDIT_APPLIED_FINAL");
+        st->liveRawReply = st->liveReply;
+        st->liveTypingQueue.clear();
+        st->liveTypingDone = true;
+        Ai_CommitLiveReply(hwnd);
+        return true;
+    }
+    return false;
+}
+
 static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
                                 const std::wstring& reply)
 {
@@ -4741,6 +4906,8 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
 
     std::optional<AiAgentToolCall> call = Ai_ParseToolCall(reply);
     if (!call) {
+        if (Ai_TryDeterministicFirstLineEdit(hwnd, st))
+            return;
         st->agentLoopActive = false;
         st->agentLoopStarted = false;
         return;
@@ -5374,6 +5541,125 @@ static void Ai_ApplyButtons(AiWindowState* st)
     st->dd->buttons[4] = AiButtonSpec{ IDC_AI_NEXT_BTN,  Ne_Ls(L"BTN_NEXT"),  AiBtnTone::Blue,  Ai_MeasureButtonWidth(Ne_Ls(L"BTN_NEXT")),  false };
     st->dd->buttons[5] = AiButtonSpec{ IDC_AI_CLEAR_BTN, Ne_Ls(L"BTN_CLEAR"), AiBtnTone::Red,   Ai_MeasureButtonWidth(Ne_Ls(L"BTN_CLEAR")), true };
     st->dd->buttons[6] = AiButtonSpec{ IDC_AI_CLOSE_BTN, Ne_Ls(L"BTN_CLOSE"), AiBtnTone::Red,   Ai_MeasureButtonWidth(Ne_Ls(L"BTN_CLOSE")), true };
+}
+
+static std::wstring Ai_UndoPromptSummary(const std::wstring& prompt)
+{
+    std::wstring summary = prompt;
+    for (wchar_t& c : summary)
+        if (c == L'\r' || c == L'\n') c = L' ';
+    while (!summary.empty() &&
+           (summary.front() == L' ' || summary.front() == L'\t'))
+        summary.erase(summary.begin());
+    if (summary.size() > 70) {
+        summary.resize(67);
+        summary += L"...";
+    }
+    return summary.empty() ? Ne_Ls(L"AI_UNDO_EDIT_TRANSACTION") : summary;
+}
+
+static std::wstring Ai_UndoFileSummary(const NeAgentEditTransaction& tx)
+{
+    if (tx.files.empty()) return Ne_Ls(L"AI_UNDO_NO_FILES");
+    std::wstring path = tx.files.front().path;
+    size_t slash = path.find_last_of(L"\\/");
+    if (slash != std::wstring::npos) path.erase(0, slash + 1);
+    if (tx.files.size() > 1) {
+        wchar_t count[32] = {};
+        swprintf_s(count, L" (+%d)", (int)tx.files.size() - 1);
+        path += count;
+    }
+    return path;
+}
+
+static std::wstring Ai_UndoHistoryLabel(int index,
+                                        const NeAgentEditTransaction& tx)
+{
+    wchar_t stamp[32] = {};
+    time_t created = (time_t)tx.created;
+    tm t = {};
+    localtime_s(&t, &created);
+    swprintf_s(stamp, L"%02d:%02d", t.tm_hour, t.tm_min);
+    return std::to_wstring(index + 1) + L". " + stamp + L" - " +
+           Ai_UndoPromptSummary(tx.prompt) + L" - " + Ai_UndoFileSummary(tx);
+}
+
+static void Ai_RefreshUndoHistory(HWND hwnd)
+{
+    AiWindowState* st = (AiWindowState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    if (!st || !st->hUndoHistory) return;
+    SendMessageW(st->hUndoHistory, CB_RESETCONTENT, 0, 0);
+    std::vector<NeAgentEditTransaction> recent;
+    if (!NeAgentEdits_ListRecent(50, recent))
+        recent.clear();
+    for (int i = 0; i < (int)recent.size(); ++i) {
+        int pos = (int)SendMessageW(st->hUndoHistory, CB_ADDSTRING, 0,
+            (LPARAM)Ai_UndoHistoryLabel(i, recent[i]).c_str());
+        if (pos >= 0)
+            SendMessageW(st->hUndoHistory, CB_SETITEMDATA, pos, (LPARAM)recent[i].id);
+    }
+    if (!recent.empty()) {
+        SendMessageW(st->hUndoHistory, CB_SETCURSEL, 0, 0);
+        if (st->hUndoBtn) EnableWindow(st->hUndoBtn, TRUE);
+    } else if (st->hUndoBtn) {
+        EnableWindow(st->hUndoBtn, FALSE);
+    }
+}
+
+static bool Ai_UndoThroughSelected(HWND hwnd)
+{
+    AiWindowState* st = (AiWindowState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    if (!st || !st->hUndoHistory) return false;
+    int selected = (int)SendMessageW(st->hUndoHistory, CB_GETCURSEL, 0, 0);
+    if (selected < 0) return false;
+    std::vector<NeAgentEditTransaction> recent;
+    if (!NeAgentEdits_ListRecent(50, recent) ||
+        selected >= (int)recent.size())
+        return false;
+
+    int count = selected + 1;
+    std::wstring message = Ai_FormatLocaleText(
+        Ne_Ls(L"AI_UNDO_CONFIRM_MSG"), std::to_wstring(count));
+    message += L"\r\n\r\n";
+    int detailLimit = std::min(count, 10);
+    for (int i = 0; i < detailLimit; ++i) {
+        message += L"\u2022 " + std::to_wstring(i + 1) + L". " +
+                   Ai_UndoPromptSummary(recent[i].prompt) + L" \u2014 " +
+                   Ai_UndoFileSummary(recent[i]) + L"\r\n";
+    }
+    if (count > detailLimit)
+        message += L"\u2022 ...\r\n";
+    if (!NsbAi_ShowUndoConfirmationDialog(
+            hwnd, Ne_Ls(L"AI_UNDO_CONFIRM_TITLE"), message))
+        return false;
+
+    bool ok = true;
+    for (int i = selected; i >= 0; --i) {
+        std::vector<NeAgentEditFile> files;
+        if (!NeAgentEdits_RestoreTransaction(recent[i].id, files)) {
+            ok = false;
+            break;
+        }
+        for (const NeAgentEditFile& file : files) {
+            if (!NsbAi_RestoreInMemoryFile(file.path, file.beforeBlob,
+                                           file.wasNew)) {
+                ok = false;
+                break;
+            }
+        }
+        if (!ok) break;
+    }
+    if (!ok) {
+        Ai_AppendLog(hwnd, Ne_Ls(L"AI_UNDO_FAILED"));
+        return false;
+    }
+
+    for (int i = 0; i <= selected; ++i)
+        NeAgentEdits_DeleteTransaction(recent[i].id);
+    Ai_RefreshUndoHistory(hwnd);
+    Ai_AppendLog(hwnd, Ai_FormatLocaleText(
+        Ne_Ls(L"AI_UNDO_COMPLETE"), std::to_wstring(count)));
+    return true;
 }
 
 // Folder picker for adding a project from the AI window (the editor's own
@@ -6837,6 +7123,7 @@ static std::wstring Ai_AgentApplyEdit(HWND hwnd, AiWindowState* st,
                                      1) ||
         !NeAgentEdits_RecordAfter(editId, fullPath, afterBlob, 1))
         return L"[tool_error] could not record edit transaction";
+    Ai_RefreshUndoHistory(hwnd);
     return L"[apply_edit] approved and applied in memory (not saved to disk)";
 }
 
@@ -7616,7 +7903,10 @@ static void Ai_DoSend(HWND hwnd)
             L"{\"tool\":\"search\",\"query\":\"terms\"}\n"
             L"{\"tool\":\"apply_edit\",\"path\":\"relative/path\",\"content\":\"complete new UTF-8 file content\"}\n"
             L"For a small change, prefer apply_edit with \"old_text\" and \"new_text\" "
-            L"to replace exact existing text; do not send a truncated file.\n"
+            L"to replace exact existing text; do not send a truncated file. "
+            L"For a comment at the first line, replace the first existing line or header "
+            L"prefix with the comment plus that exact text. You must perform the edit; "
+            L"do not explain how the developer should edit it manually.\n"
             L"apply_edit never saves to disk. It opens the file in memory, shows a diff "
             L"and requires explicit user approval. Never include raw control characters "
             L"in content; JSON-escape all newlines and quotes.\n"
@@ -7869,6 +8159,31 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             S(10), S(10), S(800), S(24), hwnd, (HMENU)(UINT_PTR)IDC_AI_HEADER, GetModuleHandleW(NULL), NULL);
         if (hHdr && st->hFont) SendMessageW(hHdr, WM_SETFONT, (WPARAM)st->hFont, TRUE);
 
+        st->hUndoHistoryLabel = CreateWindowExW(0, L"STATIC",
+            Ne_Ls(L"AI_UNDO_HISTORY_LABEL"),
+            WS_CHILD | WS_VISIBLE | SS_LEFTNOWORDWRAP,
+            S(10), S(470), S(120), S(24), hwnd,
+            (HMENU)(UINT_PTR)IDC_AI_UNDO_HISTORY_LABEL, GetModuleHandleW(NULL), NULL);
+        if (st->hUndoHistoryLabel && st->hFont)
+            SendMessageW(st->hUndoHistoryLabel, WM_SETFONT, (WPARAM)st->hFont, TRUE);
+
+        st->hUndoHistory = CreateWindowExW(WS_EX_CLIENTEDGE, L"COMBOBOX", L"",
+            WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL,
+            S(140), S(470), S(420), S(260), hwnd,
+            (HMENU)(UINT_PTR)IDC_AI_UNDO_HISTORY, GetModuleHandleW(NULL), NULL);
+        if (st->hUndoHistory && st->hFont)
+            SendMessageW(st->hUndoHistory, WM_SETFONT, (WPARAM)st->hFont, TRUE);
+
+        st->hUndoBtn = CreateWindowExW(0, L"BUTTON",
+            Ne_Ls(L"AI_UNDO_BTN"),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+            S(570), S(470),
+            Ai_MeasureButtonWidth(Ne_Ls(L"AI_UNDO_BTN")), S(34), hwnd,
+            (HMENU)(UINT_PTR)IDC_AI_UNDO_BTN, GetModuleHandleW(NULL), NULL);
+        if (st->hUndoBtn && st->hFont)
+            SendMessageW(st->hUndoBtn, WM_SETFONT, (WPARAM)st->hFont, TRUE);
+        if (st->hUndoBtn) EnableWindow(st->hUndoBtn, FALSE);
+
         HWND hAnswerHost = Ai_CreateAnswerHost(hwnd, S(10), S(86), S(820), S(340));
         if (hAnswerHost) {
             st->hAnswerHost = hAnswerHost;
@@ -7952,6 +8267,8 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         st->hCloseBtn = hClose;
         if (st->hStopBtn) EnableWindow(st->hStopBtn, FALSE);
 
+        Ai_RefreshUndoHistory(hwnd);
+
         Ai_ApplyZoom(st);   // restore the saved query/answer zoom level
 
         Ai_RefreshUi(hwnd);
@@ -7987,20 +8304,26 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         int statusH = S(18);
         int buttonH = S(34);
         int gap = S(6);
+        int undoH = S(34);
         HWND hHdr = GetDlgItem(hwnd, IDC_AI_HEADER);
         HWND hLog = st->hAnswerHost;
         HWND hInput = GetDlgItem(hwnd, IDC_AI_INPUT);
         HWND hStatus = GetDlgItem(hwnd, IDC_AI_STATUS);
         HWND hStatusTimer = st->hStatusTimer ? st->hStatusTimer : GetDlgItem(hwnd, IDC_AI_STATUS_TIMER);
+        HWND hUndoLabel = st->hUndoHistoryLabel;
+        HWND hUndoHistory = st->hUndoHistory;
+        HWND hUndoBtn = st->hUndoBtn;
         int contentTop = pad + hdrH + gap;
-        int contentBottom = std::max(contentTop, (int)rc.bottom - pad - statusH - gap);
+        int contentBottom = std::max(contentTop,
+                                     (int)rc.bottom - pad - statusH - gap);
         int contentH = std::max(0, contentBottom - contentTop);
-        int availableForEditors = std::max(0, contentH - buttonH - gap);
+        int availableForEditors = std::max(0, contentH - buttonH - undoH - gap * 3);
         int inputH = std::max(S(96), availableForEditors / 3);
         int logH = std::max(0, availableForEditors - inputH);
         int inputW = std::max(0, (int)rc.right - 2 * pad);
-        int logY = contentTop + inputH + gap + buttonH + gap;
         int btnY = contentTop + inputH + gap;
+        int undoY = btnY + buttonH + gap;
+        int logY = undoY + undoH + gap;
         int totalBtnW = 0;
         for (int i = 0; i < st->dd->buttonCount; ++i) {
             totalBtnW += st->dd->buttons[i].width;
@@ -8008,6 +8331,27 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         }
         int btnX = pad + std::max(0, (inputW - totalBtnW) / 2);
         if (hHdr) SetWindowPos(hHdr, NULL, pad, pad, rc.right - 2 * pad, hdrH, SWP_NOZORDER | SWP_NOACTIVATE);
+        const int undoLabelW = std::max(S(120),
+                                         Ai_MeasureButtonWidth(Ne_Ls(L"AI_UNDO_HISTORY_LABEL")));
+        const int undoComboW = S(420);
+        const int undoBtnW =
+            Ai_MeasureButtonWidth(Ne_Ls(L"AI_UNDO_BTN"));
+        const int undoTotalW = undoLabelW + S(10) + undoComboW + S(10) + undoBtnW;
+        const int undoX = std::max(pad, ((int)rc.right - undoTotalW) / 2);
+        if (hUndoLabel)
+            SetWindowPos(hUndoLabel, NULL, undoX, undoY + S(5),
+                         undoLabelW, S(24),
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+        if (hUndoHistory)
+            SetWindowPos(hUndoHistory, NULL,
+                         undoX + undoLabelW + S(10), undoY,
+                         undoComboW, S(260),
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+        if (hUndoBtn)
+            SetWindowPos(hUndoBtn, NULL,
+                         undoX + undoLabelW + S(10) + undoComboW + S(10),
+                         undoY, undoBtnW, undoH,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
         if (hInput) SetWindowPos(hInput, NULL, pad, contentTop, inputW, inputH, SWP_NOZORDER | SWP_NOACTIVATE);
         if (hInput) Ai_SetWrapToWindow(hInput);
         if (st->hInputSb) msb_reposition(st->hInputSb);
@@ -8246,6 +8590,9 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         case IDC_AI_STOP_BTN:
             Ai_StopSend(hwnd);
             return 0;
+        case IDC_AI_UNDO_BTN:
+            Ai_UndoThroughSelected(hwnd);
+            return 0;
         case IDC_AI_COPY_BTN:
             SendMessageW(hwnd, WM_COMMAND, IDM_AI_LOG_COPY, 0);
             return 0;
@@ -8472,6 +8819,21 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
     case WM_DRAWITEM:
         if (Ai_DrawMenuItem(hwnd, (const DRAWITEMSTRUCT*)lParam)) {
             return TRUE;
+        }
+        if (DRAWITEMSTRUCT* dis = (DRAWITEMSTRUCT*)lParam) {
+            if (dis->CtlID == IDC_AI_UNDO_BTN) {
+                AiDialogData temp = {};
+                temp.buttonCount = 1;
+                temp.buttons[0] = AiButtonSpec{
+                    IDC_AI_UNDO_BTN,
+                    Ne_Ls(L"AI_UNDO_BTN"),
+                    AiBtnTone::Blue,
+                    Ai_MeasureButtonWidth(Ne_Ls(L"AI_UNDO_BTN")),
+                    true
+                };
+                Ai_DrawButton(dis, &temp);
+                return TRUE;
+            }
         }
         if (st && st->dd && st->dd->buttonCount > 0) {
             DRAWITEMSTRUCT* dis = (DRAWITEMSTRUCT*)lParam;

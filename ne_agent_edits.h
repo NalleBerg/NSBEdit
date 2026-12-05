@@ -40,3 +40,4 @@ bool NeAgentEdits_ListRecent(int maxTransactions,
 bool NeAgentEdits_RestoreTransaction(int64_t editId,
                                      std::vector<NeAgentEditFile>& out);
 bool NeAgentEdits_DeleteTransaction(int64_t editId);
+bool NeAgentEdits_PruneHistory();

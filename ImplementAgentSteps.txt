@@ -111,7 +111,7 @@
       otherwise.
     - Build + run. Agent can now edit in memory, reversibly recorded. Commit.
 
-[ ] STEP 9 — Undo edit button + history
+[~] STEP 9 — Undo edit button + history — 2026-12-05
     - Add an "Undo edit" button plus a compact transaction history/dropdown in the
       AI window. Show both only when at least one transaction exists.
     - Use agent_edits / agent_edit_files as patch history: every approved edit
