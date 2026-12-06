@@ -1,6 +1,17 @@
 <h2 style="text-align: center; background-color: #e8f4f8; padding: 15px; border-radius: 5px; margin-bottom: 20px;"><span style="color: #0066cc;">&#x1F4DD; NSBEdit &mdash; Standalone RTF Notepad and Programming Editor</span></h2>
 <h3 style="text-align: center;">&nbsp;</h3>
-<p style="text-align: center; font-size: 14px; color: #666; margin-bottom: 30px;"><strong>Latest Update:</strong> 5 December 2026 &mdash; 05.12.2026 (08:29)<br />Lightweight portable RTF notepad and programming editor for Windows. Drop the exe anywhere and run.</p>
+<p style="text-align: center; font-size: 14px; color: #666; margin-bottom: 30px;"><strong>Latest Update:</strong> 5 December 2026 &mdash; 05.12.2026 (14:34)<br />Lightweight portable RTF notepad and programming editor for Windows. Drop the exe anywhere and run.</p>
+
+<h3 style="text-align: center;"><span style="color: #ff0000;">NSBEdit Version 2026.12.05.14 (ALPHA milestone &mdash; Agent editing and Undo history)</span></h3>
+<p><strong>ALPHA milestone &mdash; Agent editing and Undo history (05.12.2026 14:34):</strong></p>
+<ul>
+<li><strong>Agent editing is executable.</strong> Agent/Suggest mode is available for local and cloud models, with each model retaining its own mode choice. The Agent can add, remove and replace exact text through approval.</li>
+<li><strong>Fast deterministic edits.</strong> First-line insertion/removal and exact replacement run before the model worker, using exact snippets for safe large-file editing.</li>
+<li><strong>Compact approval diff.</strong> The dialog shows four unchanged context lines before/after, omitted-line markers, a separator under file names, green additions and red removals.</li>
+<li><strong>Undo history completed.</strong> Approved edits are stored in SQLite. Undo rolls back the newest transaction or newest-through-selected transactions in reverse order, with a detailed Yes/Cancel warning for manual live changes.</li>
+<li><strong>Reload/session restoration completed.</strong> Reload preserves caret and first-visible line; clean close and crash snapshots restore them again.</li>
+<li><strong>Alpha caveat.</strong> This milestone is intentionally an Agent-editing alpha. Remaining bugs and edge cases may still appear; edits stay in memory until the user saves.</li>
+</ul>
 
 <h3 style="text-align: center;"><span style="color: #ff0000;">NSBEdit Version 2026.12.05.08 (Edition 4 &mdash; corrected model dialogs and Agent activity)</span></h3>
 <p><strong>Corrected model dialogs and Agent activity (05.12.2026 08:29):</strong></p>

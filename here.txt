@@ -1,124 +1,64 @@
-NSBEdit resume handover
-Written: 2026-12-05
+NSBEdit resume handoff
+Written: 2026-12-06
 Repository: NalleBerg/NSBEdit
 Branch: main
 
-WORKING RULE
-- Work one small achievement at a time.
-- Test in the installed Program Files version, not the workspace or zip executable.
-- Commit and push after every working achievement.
-- Do not mark Step 9 complete until rollback behavior has been tested.
-- The developer is the final authority: the Agent must execute requested edits,
-  warn about risky/destructive edits, and proceed after the developer confirms.
-  Developer test requests may intentionally introduce errors.
+TODAY'S STOP POINT
+- Step 9B.4 was proposed, reviewed, approved and runtime-tested successfully in Img-Viewer.
+- The project was renamed from SvgView to Img-Viewer.
+- Img-Viewer and NSBEdit both build successfully.
+- Stale project entries now open a missing-folder three-button dialog.
+- 9B.5 is the next Agent milestone.
+- 9D (new Img-Viewer application icon) is planned after 9C.
 
-BUILD STATUS
-- makeit.bat builds and packages successfully.
-- makeit.bat closes NSBEdit instances and writes build output to makeit.log.
-- The latest compiled source is in the installed app test build.
-- Build warnings were removed from the active compile pass.
+9B.4 PASSED
+- Runtime-tested successfully in Img-Viewer.
+- Round controls are transparent with black outlines.
+- Previous/next navigation works.
+- The image is centred in the viewport.
 
-PASSED TESTS
-- Reload active file preserves the caret and first visible line.
-- Approved in-memory edits leave the AI window active/focused.
-- Clean close and reopen restores the caret and first visible line.
-- The same-session 300 ms caret/scroll snapshot debounce is implemented.
-- Save writes the file and clears app/editor modified state.
-- Save then close/reopen restores the tab clean, not unsaved.
-- Don't Save on close discards unsaved changes and does not write to disk.
-- Step 8 real in-memory edit passed: MIN_SCALE changed in the tab and DB snapshot,
-  while the disk file remained 0.02 until save.
-- Agent/Suggest selection is implemented for both local and cloud model dialogs.
-- Per-model mode is stored separately for local/cloud models and remains selected
-  when switching or reopening the picker.
-- The approval dialog is compact and dynamic.
-- Approval diff shows 4 unchanged context lines before and after the change.
-- Removed lines are red, added lines are green, and +/- prefixes are omitted.
-- A horizontal rule separates file headers from code context.
+9B STATUS
+- 9B.2 — complete in-memory/disk test; sorted SVG/SVGZ directory list.
+- 9B.3 — complete helper test; previousImage()/nextImage() circular helpers.
+- 9B.4 — approved, saved, built and runtime-tested successfully in Img-Viewer.
+- 9B.5 — keyboard navigation; not started.
+- 9B.6 — x/y status numbering; not started.
+- 9B.7 — grouped undo for the full navigation upgrade; not started.
+- 9B.8 — i18n and edge-case sweep; not started.
 
-STEP 9 STATUS: COMPLETE
-- agent_edits and agent_edit_files store transaction metadata and before/after blobs.
-- History is newest-first.
-- Entry N means undo transactions 1 through N, in reverse order.
-- 50 transactions or 250 MB of before/after blobs is the retention limit.
-- Undo restores in-memory tabs only; it does not write disk files.
-- Undo has a verbose Yes/Cancel confirmation.
-- If a live tab differs from the transaction after-snapshot, the confirmation
-  warns that manual edits may be overwritten.
+PROJECT MENU / IMG-VIEWER STATUS
+- Stale-Test Missing Folder was used to verify missing-project behavior.
+- Clicking the stale entry opens the missing-folder dialog.
+- Delete menu entry, Look up directory, and Leave as is are implemented.
+- Missing-project strings are localized in all locale files.
+- A new Img-Viewer icon is Step 9D and is deferred until after 9C.
 
-STEP 9 TEST ORDER
-1. Create two or three approved in-memory edits in one project.
-2. Select history entry 1 and confirm Undo.
-   - Only the newest transaction should revert.
-   - Disk remains unchanged.
-3. Select history entry 3 and confirm Undo.
-   - Transactions 1 through 3 revert in reverse order.
-   - Tabs return to the state before transaction 1.
-4. Manually change a file after an Agent edit, then select a rollback.
-   - The manual-change warning must name the affected file/tab.
-   - Cancel must leave it untouched.
-   - Yes may overwrite live changes with the stored before-state.
-5. Create a new-file Agent edit.
-   - Undo of that transaction must remove the in-memory tab.
-   - It must not create or delete a real disk file unexpectedly.
-6. Verify pruning:
-   - 50 transactions retained or 250 MB blob limit, whichever occurs first.
-   - Oldest complete transaction groups are removed.
+PASSED SAFETY/EDIT FEATURES
+- Agent/Suggest mode works for local and cloud models.
+- Apply_edit uses in-memory approval before disk Save.
+- Exact add/remove/replace and first-line helpers are present.
+- Undo history supports newest-to-selected rollback.
+- Manual live changes trigger an overwrite warning.
+- AI window stays active/focused after approval.
+- Reload preserves caret and first visible line.
+- Session restore preserves caret/scroll state.
+- Saved close/reopen leaves clean tabs clean.
 
-FIRST-LINE EDIT STATUS
-- The exact comment insertion request previously failed to use apply_edit.
-- A deterministic pre-worker first-line fallback was added.
-- The fallback is intended to prepend a comment before the existing first line,
-  using exact old_text/new_text in a huge-file-safe way.
-- It was not in the confirmed passing test set.
-- Next test request:
-  Add a comment «//go fishing» at the first line of
-  C:\Users\NalleBerg\Documents\C++\Workspace\SvgView\SvgView.cpp
-- Expected: approval diff appears, comment is line 1, disk stays unchanged.
+BUILD INFORMATION
+- Latest build: makeit.bat succeeded.
+- makeit.log ends with BUILD SUCCEEDED.
+- Latest executable: NSBEdit.exe.
+- 9B.4 recognizer was added to ollama_ai.cpp.
+- 9B.4 passed runtime testing. Img-Viewer was renamed and rebuilt successfully.
+- The stale-project menu fix also passed its runtime test.
 
-FIRST-LINE REMOVAL FIX
-- The Agent had insertion support but no symmetric first-line removal fallback.
-- Added deterministic handling for remove/delete/strip plus first line/line 1.
-- The pre-worker fallback reads the live/in-memory file, removes exactly the
-  first physical line including its CRLF/LF terminator, and proposes it with
-  old_text plus new_text="" through apply_edit.
-- It must open approval rather than answering with read_file instructions.
-- The Agent preamble now explicitly prohibits an explanatory-only response for
-  first-line removal and requires apply_edit.
-- No build or test was run because the developer requested that work remain
-  uncompiled until return.
-
-EXACT REPLACEMENT FIX
-- Replacement prompts such as “Replace A with B in file C” were previously
-  still sent to the model and could return a patch/script or delay.
-- Added Ai_TryDeterministicExactReplace, run before worker startup.
-- It extracts exact old_text/new_text and the file path, then calls
-  apply_edit directly with the approval dialog.
-- The Agent preamble now forbids script-only or explanatory-only replacement
-  answers and requires exact apply_edit old_text/new_text fields.
-- Verified add, remove and exact replace all open approval immediately.
-- The exact replacement parser was corrected to strip the command prefix
-  "Replace", stop new_text at " in"/" at", trim whitespace/quotes, and keep
-  old_text/new_text limited to the actual replacement values.
-- No build or test should be run until the developer returns.
-
-NEXT MILESTONE — STEP 9B: COMPLEX UPGRADES
-- Start with SVGView previous/next image navigation.
-- Substeps: plan, directory list, circular index helpers, round controls,
-  keyboard navigation, x/y status numbering, grouped undo, i18n/edge cases.
-- Work one substep at a time.
-- Run makeit.bat and install/test after each substep that changes behavior.
-- Commit and push after each tested substep.
-- Do not combine the 9B substeps into one untested implementation.
-
-KEY FILES
-- ollama_ai.cpp - Agent loop, apply_edit, Agent/Suggest menu, first-line fallback,
-  undo history UI and rollback confirmation.
-- ne_agent_edits.cpp/.h - transaction store and 50/250 MB pruning.
-- ne_profiles.cpp - SQLite schema agent_edits / agent_edit_files.
-- NSBEdit.cpp/.h - in-memory tab application/restore, approval diff rendering,
-  reload position restoration, session restore and dynamic dialogs.
-- locale/*.txt - localized Agent, edit and undo strings.
-- ImplementAgentSteps.txt - phase/step status.
-- MyStyle/API_list.txt - implementation conventions and API notes.
-- here.txt - this restart handoff.
+STARTUP REMINDER
+Tomorrow morning:
+1. Install and test the latest NSBEdit build.
+2. Verify the stale project dialog remains correct after restart.
+3. Start 9B.5:
+   - Left/Right keyboard navigation in Img-Viewer;
+   - mouse and keyboard navigation produce the same result;
+   - no status-bar or unrelated changes.
+4. Commit/push 9B.5 only after the runtime test passes.
+5. Continue 9B.6–9B.8, then 9C, then 9D.

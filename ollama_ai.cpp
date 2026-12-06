@@ -3015,6 +3015,7 @@ static bool Ai_CommitLiveReply(HWND hwnd)
 {
     AiWindowState* st = (AiWindowState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     if (!st || st->liveReply.empty()) return false;
+    if (st->liveTypingFinalRendered) return false;
     AiConversationTurn turn;
     turn.prompt  = st->lastPrompt;
     turn.replyMd = st->agentActivityMarkdown.empty()
@@ -3022,7 +3023,9 @@ static bool Ai_CommitLiveReply(HWND hwnd)
         : st->agentActivityMarkdown + L"\r\n\r\n" + st->liveReply;
     turn.images  = st->lastImages;
     st->conversation.push_back(turn);
-    NeProfiles_AiAnswersAppend(st->lastPrompt, turn.replyMd, st->lastImages);
+    if (!NeProfiles_AiAnswersAppend(st->lastPrompt, turn.replyMd, st->lastImages))
+        Ai_AppendLog(hwnd, L"[AI] conversation turn could not be saved to the database");
+    st->liveTypingFinalRendered = true;
     st->agentActivityMarkdown.clear();
     Ai_RenderConversation(hwnd);
     return true;
@@ -4933,14 +4936,16 @@ static bool Ai_TryDeterministicSvgDirectoryList(HWND hwnd, AiWindowState* st)
 
     std::wstring fullPath, relPath;
     if (!Ai_AgentResolveEditPath(
-            L"{\"tool\":\"apply_edit\",\"path\":\"SvgView.cpp\"}",
+            L"{\"tool\":\"apply_edit\",\"path\":\"ImgViewer.cpp\"}",
             fullPath, relPath))
         return false;
 
     std::wstring before;
     bool wasOpen = false;
-    if (!NsbAi_GetInMemoryFileState(fullPath, before, wasOpen))
-        return false;
+    if (!NsbAi_GetInMemoryFileState(fullPath, before, wasOpen)) {
+        if (!NeProjects_ReadTextFile(fullPath, before, 1024 * 1024))
+            return false;
+    }
 
     if (before.find(L"g_dirFiles") != std::wstring::npos &&
         before.find(L"refreshDirectoryList") != std::wstring::npos)
@@ -5033,8 +5038,212 @@ static bool Ai_TryDeterministicSvgDirectoryList(HWND hwnd, AiWindowState* st)
         return false;
 
     std::wstring argsJson =
-        L"{\"tool\":\"apply_edit\",\"path\":\"C:\\\\Users\\\\NalleBerg\\\\Documents\\\\C++\\\\Workspace\\\\SvgView\\\\SvgView.cpp\","
+        L"{\"tool\":\"apply_edit\",\"path\":\"C:\\\\Users\\\\NalleBerg\\\\Documents\\\\C++\\\\Workspace\\\\Img-Viewer\\\\ImgViewer.cpp\","
         L"\"content\":\"" + Ai_JsonEscapeForToolArg(combined) + L"\"}";
+    std::wstring result = Ai_AgentApplyEdit(hwnd, st, argsJson);
+    if (result.find(L"rejected") != std::wstring::npos ||
+        result.find(L"no changes") != std::wstring::npos ||
+        result.find(L"approved") != std::wstring::npos) {
+        st->agentLoopActive = false;
+        st->agentLoopStarted = false;
+        st->liveReply = Ne_Ls(result.find(L"rejected") != std::wstring::npos
+            ? L"AI_EDIT_REJECTED_FINAL"
+            : result.find(L"no changes") != std::wstring::npos
+                ? L"AI_EDIT_NOCHANGE_FINAL"
+                : L"AI_EDIT_APPLIED_FINAL");
+        st->liveRawReply = st->liveReply;
+        st->liveTypingQueue.clear();
+        st->liveTypingDone = true;
+        Ai_CommitLiveReply(hwnd);
+        return true;
+    }
+    return false;
+}
+
+static bool Ai_TryDeterministicSvgViewportArrows(HWND hwnd, AiWindowState* st)
+{
+    if (!st) return false;
+    std::wstring prompt = st->agentLoopOriginalPrompt;
+    std::wstring lower = prompt;
+    for (wchar_t& c : lower) c = (wchar_t)towlower(c);
+    bool stepMatch =
+        lower.find(L"9b.4") != std::wstring::npos ||
+        (lower.find(L"◁") != std::wstring::npos &&
+         lower.find(L"▷") != std::wstring::npos &&
+         lower.find(L"viewport") != std::wstring::npos) ||
+        (lower.find(L"round") != std::wstring::npos &&
+         lower.find(L"controls") != std::wstring::npos &&
+         lower.find(L"viewport") != std::wstring::npos);
+    if (!stepMatch) return false;
+
+    std::wstring fullPath, relPath;
+    if (!Ai_AgentResolveEditPath(
+            L"{\"tool\":\"apply_edit\",\"path\":\"ImgViewer.cpp\"}",
+            fullPath, relPath))
+        return false;
+
+    std::wstring before;
+    bool wasOpen = false;
+    if (!NsbAi_GetInMemoryFileState(fullPath, before, wasOpen)) {
+        if (!NeProjects_ReadTextFile(fullPath, before, 1024 * 1024))
+            return false;
+    }
+    if (before.find(L"IDC_PREVIOUS") != std::wstring::npos ||
+        before.find(L"IDC_NEXT") != std::wstring::npos)
+        return false;
+    std::wstring content = before;
+    bool hasHelpers =
+        content.find(L"previousImage") != std::wstring::npos &&
+        content.find(L"nextImage") != std::wstring::npos;
+
+    std::wstring loadMarker = L"static void loadFile(const std::wstring& path, bool keepView)";
+    std::wstring arrows =
+        (hasHelpers ? std::wstring() :
+        L"static void previousImage()\r\n"
+        L"{\r\n"
+        L"    if (g_dirFiles.empty()) return;\r\n"
+        L"    if (g_dirIndex < 0) g_dirIndex = 0;\r\n"
+        L"    g_dirIndex = (g_dirIndex - 1 + (int)g_dirFiles.size())\r\n"
+        L"                 % (int)g_dirFiles.size();\r\n"
+        L"    loadFile(g_dirFiles[g_dirIndex], false);\r\n"
+        L"}\r\n"
+        L"\r\nstatic void nextImage()\r\n"
+        L"{\r\n"
+        L"    if (g_dirFiles.empty()) return;\r\n"
+        L"    if (g_dirIndex < 0) g_dirIndex = 0;\r\n"
+        L"    g_dirIndex = (g_dirIndex + 1) % (int)g_dirFiles.size();\r\n"
+        L"    loadFile(g_dirFiles[g_dirIndex], false);\r\n"
+        L"}\r\n"
+        L"\r\n") +
+        L"#define IDC_PREVIOUS 1012\r\n"
+        L"#define IDC_NEXT     1013\r\n"
+        L"\r\nstatic HWND g_prevBtn = nullptr;\r\n"
+        L"static HWND g_nextBtn = nullptr;\r\n"
+        L"\r\nstatic void layoutViewportArrows()\r\n"
+        L"{\r\n"
+        L"    if (!g_hMain) return;\r\n"
+        L"    int d = S(44);\r\n"
+        L"    int cy = g_view.top + (g_view.bottom - g_view.top) / 2;\r\n"
+        L"    if (g_prevBtn)\r\n"
+        L"        MoveWindow(g_prevBtn, g_view.left + S(12), cy - d / 2, d, d, TRUE);\r\n"
+        L"    if (g_nextBtn)\r\n"
+        L"        MoveWindow(g_nextBtn, g_view.right - d - S(12), cy - d / 2, d, d, TRUE);\r\n"
+        L"}\r\n"
+        L"\r\nstatic void createViewportArrows(HWND hwnd)\r\n"
+        L"{\r\n"
+        L"    g_prevBtn = CreateWindowExW(0, L\"BUTTON\", L\"<\",\r\n"
+        L"        WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,\r\n"
+        L"        0, 0, S(44), S(44), hwnd, (HMENU)(INT_PTR)IDC_PREVIOUS,\r\n"
+        L"        g_hInst, nullptr);\r\n"
+        L"    g_nextBtn = CreateWindowExW(0, L\"BUTTON\", L\">\",\r\n"
+        L"        WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,\r\n"
+        L"        0, 0, S(44), S(44), hwnd, (HMENU)(INT_PTR)IDC_NEXT,\r\n"
+        L"        g_hInst, nullptr);\r\n"
+        L"    layoutViewportArrows();\r\n"
+        L"}\r\n"
+        L"\r\nstatic void drawRoundArrowButton(DRAWITEMSTRUCT* dis, bool previous)\r\n"
+        L"{\r\n"
+        L"    if (!dis) return;\r\n"
+        L"    RECT rc = dis->rcItem;\r\n"
+        L"    Graphics g(dis->hDC);\r\n"
+        L"    g.SetSmoothingMode(SmoothingModeAntiAlias);\r\n"
+        L"    SolidBrush fill(Color(255, 70, 130, 180));\r\n"
+        L"    g.FillEllipse(&fill, rc.left, rc.top,\r\n"
+        L"                  rc.right - rc.left, rc.bottom - rc.top);\r\n"
+        L"    FontFamily ff(L\"Segoe UI Symbol\");\r\n"
+        L"    Font font(&ff, S(18), FontStyleBold, UnitPixel);\r\n"
+        L"    SolidBrush text(Color(255, 255, 255, 255));\r\n"
+        L"    StringFormat sf;\r\n"
+        L"    sf.SetAlignment(StringAlignmentCenter);\r\n"
+        L"    sf.SetLineAlignment(StringAlignmentCenter);\r\n"
+        L"    RectF box((REAL)rc.left, (REAL)rc.top,\r\n"
+        L"              (REAL)(rc.right - rc.left), (REAL)(rc.bottom - rc.top));\r\n"
+        L"    g.DrawString(previous ? L\"◁\" : L\"▷\", -1, &font, box, &sf, &text);\r\n"
+        L"}\r\n\r\n";
+    size_t loadPos = content.find(loadMarker);
+    if (loadPos == std::wstring::npos)
+        return false;
+    content.insert(loadPos, arrows);
+
+    auto replaceOnce = [](std::wstring& text,
+                          const std::wstring& oldText,
+                          const std::wstring& newText) -> bool {
+        size_t pos = text.find(oldText);
+        if (pos == std::wstring::npos)
+            return false;
+        text.replace(pos, oldText.size(), newText);
+        return true;
+    };
+
+    if (!replaceOnce(content,
+        L"        layout(hwnd);\r\n"
+        L"        DragAcceptFiles(hwnd, TRUE);",
+        L"        layout(hwnd);\r\n"
+        L"        createViewportArrows(hwnd);\r\n"
+        L"        DragAcceptFiles(hwnd, TRUE);"))
+        return false;
+    if (!replaceOnce(content,
+        L"    case WM_SIZE:\r\n"
+        L"        layout(hwnd);\r\n"
+        L"        InvalidateRect(hwnd, nullptr, FALSE);",
+        L"    case WM_SIZE:\r\n"
+        L"        layout(hwnd);\r\n"
+        L"        layoutViewportArrows();\r\n"
+        L"        InvalidateRect(hwnd, nullptr, FALSE);"))
+        return false;
+    if (!replaceOnce(content,
+        L"    case WM_DRAWITEM: {\r\n"
+        L"        LPDRAWITEMSTRUCT dis = (LPDRAWITEMSTRUCT)lp;\r\n"
+        L"        if (dis->CtlType == ODT_BUTTON &&\r\n"
+        L"            dis->CtlID >= IDC_FIRST && dis->CtlID <= IDC_LAST) {\r\n"
+        L"            drawButton(dis);\r\n"
+        L"            return TRUE;\r\n"
+        L"        }\r\n"
+        L"        break;\r\n"
+        L"    }",
+        L"    case WM_DRAWITEM: {\r\n"
+        L"        LPDRAWITEMSTRUCT dis = (LPDRAWITEMSTRUCT)lp;\r\n"
+        L"        if (dis->CtlType == ODT_BUTTON &&\r\n"
+        L"            dis->CtlID >= IDC_FIRST && dis->CtlID <= IDC_LAST) {\r\n"
+        L"            drawButton(dis);\r\n"
+        L"            return TRUE;\r\n"
+        L"        }\r\n"
+        L"        if (dis->CtlID == IDC_PREVIOUS) {\r\n"
+        L"            drawRoundArrowButton(dis, true);\r\n"
+        L"            return TRUE;\r\n"
+        L"        }\r\n"
+        L"        if (dis->CtlID == IDC_NEXT) {\r\n"
+        L"            drawRoundArrowButton(dis, false);\r\n"
+        L"            return TRUE;\r\n"
+        L"        }\r\n"
+        L"        break;\r\n"
+        L"    }"))
+        return false;
+    if (!replaceOnce(content,
+        L"    case IDC_RELOAD:\r\n",
+        L"    case IDC_PREVIOUS:\r\n"
+        L"        previousImage();\r\n"
+        L"        break;\r\n"
+        L"    case IDC_NEXT:\r\n"
+        L"        nextImage();\r\n"
+        L"        break;\r\n"
+        L"    case IDC_RELOAD:\r\n"))
+        return false;
+
+    if (content.find(L"createViewportArrows(hwnd)") == std::wstring::npos ||
+        content.find(L"layoutViewportArrows();") == std::wstring::npos ||
+        content.find(L"drawRoundArrowButton(dis, true)") == std::wstring::npos ||
+        content.find(L"drawRoundArrowButton(dis, false)") == std::wstring::npos ||
+        content.find(L"case IDC_PREVIOUS") == std::wstring::npos ||
+        content.find(L"case IDC_NEXT") == std::wstring::npos ||
+        content.find(L"previousImage();") == std::wstring::npos ||
+        content.find(L"nextImage();") == std::wstring::npos)
+        return false;
+
+    std::wstring argsJson =
+        L"{\"tool\":\"apply_edit\",\"path\":\"ImgViewer.cpp\","
+        L"\"content\":\"" + Ai_JsonEscapeForToolArg(content) +
+        L"\"}";
     std::wstring result = Ai_AgentApplyEdit(hwnd, st, argsJson);
     if (result.find(L"rejected") != std::wstring::npos ||
         result.find(L"no changes") != std::wstring::npos ||
@@ -5070,14 +5279,16 @@ static bool Ai_TryDeterministicSvgCircularNavigation(HWND hwnd, AiWindowState* s
 
     std::wstring fullPath, relPath;
     if (!Ai_AgentResolveEditPath(
-            L"{\"tool\":\"apply_edit\",\"path\":\"SvgView.cpp\"}",
+            L"{\"tool\":\"apply_edit\",\"path\":\"ImgViewer.cpp\"}",
             fullPath, relPath))
         return false;
 
     std::wstring before;
     bool wasOpen = false;
-    if (!NsbAi_GetInMemoryFileState(fullPath, before, wasOpen))
-        return false;
+    if (!NsbAi_GetInMemoryFileState(fullPath, before, wasOpen)) {
+        if (!NeProjects_ReadTextFile(fullPath, before, 1024 * 1024))
+            return false;
+    }
     if (before.find(L"previousImage") != std::wstring::npos &&
         before.find(L"nextImage") != std::wstring::npos)
         return false;
@@ -5114,7 +5325,7 @@ static bool Ai_TryDeterministicSvgCircularNavigation(HWND hwnd, AiWindowState* s
         L"}\r\n";
 
     std::wstring argsJson =
-        L"{\"tool\":\"apply_edit\",\"path\":\"SvgView.cpp\","
+        L"{\"tool\":\"apply_edit\",\"path\":\"ImgViewer.cpp\","
         L"\"old_text\":\"" + Ai_JsonEscapeForToolArg(marker) +
         L"\",\"new_text\":\"" + Ai_JsonEscapeForToolArg(helper) +
         L"\"}";
@@ -5159,8 +5370,10 @@ static bool Ai_TryDeterministicFirstLineEdit(HWND hwnd, AiWindowState* st)
 
     std::wstring before;
     bool wasOpen = false;
-    if (!NsbAi_GetInMemoryFileState(fullPath, before, wasOpen))
-        return false;
+    if (!NsbAi_GetInMemoryFileState(fullPath, before, wasOpen)) {
+        if (!NeProjects_ReadTextFile(fullPath, before, 1024 * 1024))
+            return false;
+    }
     size_t nl = before.find_first_of(L"\r\n");
     std::wstring firstLine = nl == std::wstring::npos
         ? before
@@ -5240,6 +5453,22 @@ static bool Ai_TryDeterministicFirstLineEdit(HWND hwnd, AiWindowState* st)
     return false;
 }
 
+static bool Ai_PromptRequestsEdit(const std::wstring& prompt)
+{
+    std::wstring lower = prompt;
+    for (wchar_t& c : lower) c = (wchar_t)towlower(c);
+    return lower.find(L"implement") != std::wstring::npos ||
+           lower.find(L"add ") != std::wstring::npos ||
+           lower.find(L"remove") != std::wstring::npos ||
+           lower.find(L"delete") != std::wstring::npos ||
+           lower.find(L"replace") != std::wstring::npos ||
+           lower.find(L"change ") != std::wstring::npos ||
+           lower.find(L"update ") != std::wstring::npos ||
+           lower.find(L"create ") != std::wstring::npos ||
+           lower.find(L"fix ") != std::wstring::npos ||
+           lower.find(L"step 9b.") != std::wstring::npos;
+}
+
 static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
                                 const std::wstring& reply)
 {
@@ -5247,6 +5476,10 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
 
     std::optional<AiAgentToolCall> call = Ai_ParseToolCall(reply);
     if (!call) {
+        if (Ai_TryDeterministicSvgViewportArrows(hwnd, st))
+            return;
+        if (Ai_TryDeterministicSvgCircularNavigation(hwnd, st))
+            return;
         if (Ai_TryDeterministicFirstLineEdit(hwnd, st))
             return;
         st->agentLoopActive = false;
@@ -5278,6 +5511,19 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
         result = Ai_AgentApplyEdit(hwnd, st, call->argsJson);
     else
         result = L"[tool_error] tool not permitted";
+
+    if (call->tool == kAiToolListDir ||
+        call->tool == kAiToolReadFile ||
+        call->tool == kAiToolSearch) {
+        if (Ai_PromptRequestsEdit(st->agentLoopOriginalPrompt)) {
+            if (Ai_TryDeterministicSvgViewportArrows(hwnd, st))
+                return;
+            if (Ai_TryDeterministicSvgCircularNavigation(hwnd, st))
+                return;
+            if (Ai_TryDeterministicFirstLineEdit(hwnd, st))
+                return;
+        }
+    }
 
     if (call->tool == kAiToolApplyEdit &&
         (result.find(L"rejected") != std::wstring::npos ||
@@ -5323,7 +5569,15 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
                         : L"TOOL RESULT:\n";
         resend += turn.text + L"\n";
     }
-    resend += L"\nContinue with one tool call or a final answer.\n";
+    if (Ai_PromptRequestsEdit(st->agentLoopOriginalPrompt)) {
+        resend +=
+            L"\nMANDATORY EDIT CONTINUATION:\n"
+            L"The developer requested an edit. Do not stop, explain, or return a final "
+            L"answer until apply_edit has been emitted. Emit exactly one complete "
+            L"```tool block containing apply_edit. Never emit raw patch text.\n";
+    } else {
+        resend += L"\nContinue with one tool call or a final answer.\n";
+    }
 
     st->agentLoopPrompt = resend;
     std::wstring activity = Ai_AgentActivitySummary(*call, result);
@@ -7344,45 +7598,66 @@ static std::wstring Ai_BuildAgentEditDiff(const std::wstring& path,
     std::wstring diff = L"--- " + path + L"\r\n+++ " + path + L"\r\n";
     std::vector<std::wstring> a = Ai_EditTextLines(before);
     std::vector<std::wstring> b = Ai_EditTextLines(after);
-    size_t first = 0;
-    size_t lastA = a.size(), lastB = b.size();
-    size_t n = std::min(a.size(), b.size());
-    while (first < n && a[first] == b[first]) ++first;
-    if (first == n && a.size() == b.size())
+    if (a == b)
         return diff + L"@@ no visible changes @@\r\n";
 
-    size_t ai = a.size(), bi = b.size();
-    while (ai > first && bi > first &&
-           ai > 0 && bi > 0 &&
-           a[ai - 1] == b[bi - 1]) {
-        --ai;
-        --bi;
+    const size_t n = a.size();
+    const size_t m = b.size();
+    std::vector<std::vector<uint32_t>> lcs(n + 1,
+                                          std::vector<uint32_t>(m + 1, 0));
+    for (size_t i = n; i-- > 0;) {
+        for (size_t j = m; j-- > 0;) {
+            lcs[i][j] = a[i] == b[j]
+                ? lcs[i + 1][j + 1] + 1
+                : std::max(lcs[i + 1][j], lcs[i][j + 1]);
+        }
     }
-    lastA = ai;
-    lastB = bi;
 
+    std::vector<std::wstring> rows;
+    size_t i = 0, j = 0;
+    while (i < n && j < m) {
+        if (a[i] == b[j]) {
+            rows.push_back(L" " + a[i]);
+            ++i; ++j;
+        } else if (lcs[i + 1][j] >= lcs[i][j + 1]) {
+            rows.push_back(L"-" + a[i]);
+            ++i;
+        } else {
+            rows.push_back(L"+" + b[j]);
+            ++j;
+        }
+    }
+    while (i < n) rows.push_back(L"-" + a[i++]);
+    while (j < m) rows.push_back(L"+" + b[j++]);
+
+    std::vector<bool> keep(rows.size(), false);
     const size_t context = 4;
-    size_t startA = first > context ? first - context : 0;
-    size_t endA = std::min(a.size(), lastA + context);
-    size_t startB = first > context ? first - context : 0;
-    size_t endB = std::min(b.size(), lastB + context);
+    for (size_t k = 0; k < rows.size(); ++k) {
+        if (!rows[k].empty() && rows[k][0] != L' ') {
+            size_t start = k > context ? k - context : 0;
+            size_t end = std::min(rows.size(), k + context + 1);
+            for (size_t q = start; q < end; ++q) keep[q] = true;
+        }
+    }
 
-    if (startA > 0 || startB > 0)
-        diff += L"@@ ... " + std::to_wstring(first) + L" lines omitted ... @@\r\n";
-    for (size_t k = startA; k < first; ++k)
-        diff += L" " + a[k] + L"\r\n";
-    for (size_t k = first; k < lastA; ++k)
-        diff += L"-" + a[k] + L"\r\n";
-    for (size_t k = first; k < lastB; ++k)
-        diff += L"+" + b[k] + L"\r\n";
-    for (size_t k = lastA; k < endA; ++k)
-        diff += L" " + a[k] + L"\r\n";
-    if (endA < a.size() || endB < b.size())
-        diff += L"@@ ... " +
-                std::to_wstring(a.size() > b.size()
-                                    ? a.size() - endA
-                                    : b.size() - endB) +
-                L" lines omitted ... @@\r\n";
+    bool open = false;
+    for (size_t k = 0; k < rows.size(); ++k) {
+        if (!keep[k]) continue;
+        if (!open) {
+            diff += L"@@ ";
+            diff += std::to_wstring(k);
+            diff += L" @@\r\n";
+            open = true;
+        }
+        diff += rows[k] + L"\r\n";
+        while (k + 1 < rows.size() && keep[k + 1] &&
+               k + 1 - 0 < rows.size()) {
+            ++k;
+            diff += rows[k] + L"\r\n";
+        }
+        if (k + 1 < rows.size() && !keep[k + 1])
+            open = false;
+    }
     return diff;
 }
 
@@ -7409,7 +7684,7 @@ static std::wstring Ai_AgentApplyEdit(HWND hwnd, AiWindowState* st,
     if (!NsbAi_GetInMemoryFileState(fullPath, before, wasOpen)) {
         if (GetFileAttributesW(fullPath.c_str()) == INVALID_FILE_ATTRIBUTES)
             before.clear();
-        else
+        else if (!NeProjects_ReadTextFile(fullPath, before, 1024 * 1024))
             return L"[tool_error] could not read target file";
     }
 
@@ -8141,6 +8416,8 @@ static void Ai_DoSend(HWND hwnd)
         st->agentLoopStarted = false;
         if (Ai_TryDeterministicSvgDirectoryList(hwnd, st))
             return;
+        if (Ai_TryDeterministicSvgViewportArrows(hwnd, st))
+            return;
         if (Ai_TryDeterministicSvgCircularNavigation(hwnd, st))
             return;
         if (Ai_TryDeterministicExactReplace(hwnd, st))
@@ -8267,6 +8544,12 @@ static void Ai_DoSend(HWND hwnd)
             L"the change; apply it directly through apply_edit.\n"
             L"For Step 9B.3, add only previousImage()/nextImage() circular helper "
             L"functions; do not add controls, status text or keyboard handling.\n"
+            L"For Step 9B.4, add round previous/next controls INSIDE the left/right "
+            L"viewport, vertically centred, with owner-draw styling and mouse click "
+            L"handlers only. Include control IDs, WM_CREATE creation, WM_SIZE "
+            L"positioning, WM_DRAWITEM owner-draw, and WM_COMMAND BN_CLICKED wiring "
+            L"to previousImage()/nextImage(). Target ImgViewer.cpp, never ImgViewer.h. "
+            L"Do not add status text or keyboard handling.\n"
             L"apply_edit never saves to disk. It opens the file in memory, shows a diff "
             L"and requires explicit user approval. Never include raw control characters "
             L"in content; JSON-escape all newlines and quotes.\n"

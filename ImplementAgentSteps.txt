@@ -172,11 +172,19 @@
       - Build: makeit.bat -> install/test -> commit if pass.
     
     9B.4 — Add round ◁ and ▷ viewport controls
+      - Status: approved in memory on 2026-12-06; disk Save/build/runtime test pending.
       - Draw owner-draw circular/round controls on the left and right.
       - Keep controls visually separate from the image and status bar.
       - Click left/previous and right/next.
       - Test: both buttons work, remain visible, and do not cover/crop the image.
       - Build: makeit.bat -> install/test -> commit if pass.
+      - Placement for this substep: both controls float INSIDE the viewport,
+        centred vertically, near the left and right edges.
+      - Preserve enough empty edge area for the controls without changing the
+        image fit calculation; do not let a control cover the rendered image.
+      - Use the existing SvgView owner-draw button style/tones.
+      - 9B.4 adds mouse click behavior only. 9B.5 will add keyboard behavior
+        separately; do not add keyboard handling in this substep.
     
     9B.5 — Optional keyboard navigation
       - Map Left and Right arrow keys to previous/next image.
@@ -204,6 +212,48 @@
       - Test spaces, non-ASCII filenames and paths.
       - Test reload, close/reopen and external directory changes.
       - Build: makeit.bat -> install/test -> commit if pass.
+
+    [ ] STEP 9C — Verbose spinner window and edit-loop completion
+      - Replace or extend the existing Please Wait/spinner popup with a larger
+        owner-draw dialog that stays readable while a model/tool is running.
+      - Show the active operation: sending, searching files, reading a file,
+        applying an edit, waiting for the model, or finishing.
+      - For project searches, report scanned-file count and hit count in the
+        spinner window while the search runs and at completion.
+      - Make the spinner window scrollable so the developer can review all
+        operation detail and marked text.
+      - When the operation reaches 100%, keep the completed window open instead
+        of closing it automatically.
+      - At 100%, notify Windows through the notification area and glow the
+        taskbar icon red until the completed window is dismissed or brought into
+        normal focus.
+      - At 100%, play the standard Windows completion sound once.
+      - At completion, show Copy and Dismiss buttons:
+          - Copy copies all log/detail text, or the developer's selected text
+            when text is selected;
+          - Dismiss closes the completed spinner window.
+      - Keep the answer pane/tool activity and status bar free of duplicate live
+        progress where practical; the spinner window owns live operation detail.
+      - Fix the Agent edit loop:
+          - a read_file/list_dir/search result is not a final answer;
+          - for an explicit edit request, continue until apply_edit is emitted;
+          - if apply_edit is approved/rejected/no-op, stop the loop and show only
+            a short result;
+          - never leave the Agent stuck at a read_file tool call or stop at an
+            incomplete/no-edit response.
+      - 9C test sequence:
+          - 9B.4 arrow request -> read_file may be used, then apply_edit is
+            proposed and the diff is approved;
+          - no edit request -> normal read/search answer remains unchanged;
+          - reject/no-op edit -> short single result, no second model turn;
+          - spinner shows real search/hit progress in a larger window.
+      - Build only after the loop fix and spinner pass together.
+
+    [ ] STEP 9D — Img-Viewer application icon
+      - Create a new distinctive Img-Viewer icon; do not reuse the old SvgView identity.
+      - Replace App.ico and rebuild Img-Viewer.
+      - Verify the icon in Explorer, the title-bar/taskbar, and Alt+Tab.
+      - Keep this work separate from 9C and 9B navigation work.
 
 -------------------------------------------------------------------------------
  PHASE 3 — COMPILE -> FIX LOOP

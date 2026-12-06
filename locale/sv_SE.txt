@@ -728,3 +728,9 @@ AI_VISION_INSTALL_TITLE = Installera en synmodell?
 AI_VISION_INSTALL_PROMPT = Den valda lokala modellen kan inte se bilder. Vill du installera den lokala synmodellen «qwen2.5vl:7b» (cirka 6,0 GB) så att NSBEdit kan beskriva inklistrade bilder för den? Detta är en engångsnedladdning.
 AI_VISION_NO_MODEL = Den valda modellen kan inte se bilder, och ingen synförmögen molnmodell hittades för att beskriva den. Välj en synmodell eller ange en via inställningen "ai.vision_model_cloud".
 AI_VISION_FAILED = Det gick inte att beskriva bilden med synmodellen "%s".
+
+PROJECT_MISSING_TITLE = Projektmappen hittades inte
+PROJECT_MISSING_CONFIRM = Det här projektet har ingen mapp kopplad till sig.\n\nTa bort menyalternativet, leta upp en mapp eller lämna som det är?
+PROJECT_DELETE_ENTRY = Ta bort menyalternativet
+PROJECT_LOOKUP_DIRECTORY = Leta upp mapp
+PROJECT_LEAVE_AS_IS = Lämna som det är

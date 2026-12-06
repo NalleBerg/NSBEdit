@@ -100,3 +100,9 @@ AI_LOG_NO_RESPONSE = No response.
 AI_LOG_STOPPED = Request stopped. Add more details and send again.
 AI_LOG_RENDER_FAILED = Ollama: response rendering failed unexpectedly.
 AI_COPY_CODE_LABEL = Copy code
+
+PROJECT_MISSING_TITLE = Project folder not found
+PROJECT_MISSING_CONFIRM = This project has no directory attached to it.\n\nDelete menu entry, look up a directory, or leave it as is?
+PROJECT_DELETE_ENTRY = Delete menu entry
+PROJECT_LOOKUP_DIRECTORY = Look up directory
+PROJECT_LEAVE_AS_IS = Leave as is

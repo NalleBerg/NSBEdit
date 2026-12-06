@@ -171,6 +171,26 @@ bool NeProjects_Delete(int64_t id)
     return ok;
 }
 
+bool NeProjects_UpdateLocation(int64_t id, const std::wstring& name,
+                               const std::wstring& rootPath)
+{
+    sqlite3* db = NeProfiles_GetDb();
+    if (!db) return false;
+    sqlite3_stmt* st = nullptr;
+    if (sqlite3_prepare_v2(db,
+        "UPDATE projects SET name=?,root_path=?,modified=? WHERE id=?;",
+        -1, &st, NULL) != SQLITE_OK)
+        return false;
+    int64_t now = (int64_t)time(NULL);
+    sqlite3_bind_text(st, 1, Prj_W2U(name).c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(st, 2, Prj_W2U(rootPath).c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int64(st, 3, now);
+    sqlite3_bind_int64(st, 4, id);
+    bool ok = (sqlite3_step(st) == SQLITE_DONE);
+    sqlite3_finalize(st);
+    return ok;
+}
+
 bool NeProjects_List(std::vector<NeProject>& out)
 {
     out.clear();
@@ -262,18 +282,6 @@ int64_t NeProjects_GetActiveId()
     int v = 0;
     NeProfiles_GetIntSetting("active_project", 0, v);
     if (v <= 0) return 0;
-
-    // Self-heal a stale selection: if the active project's root was moved or
-    // deleted, forget it so callers don't try to walk a path that's gone.
-    NeProject proj;
-    if (NeProjects_GetById((int64_t)v, proj)) {
-        DWORD attr = proj.rootPath.empty() ? INVALID_FILE_ATTRIBUTES
-                                           : GetFileAttributesW(proj.rootPath.c_str());
-        if (attr == INVALID_FILE_ATTRIBUTES || !(attr & FILE_ATTRIBUTE_DIRECTORY)) {
-            NeProfiles_SetIntSetting("active_project", 0);
-            return 0;
-        }
-    }
     return (int64_t)v;
 }
 

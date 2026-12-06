@@ -16579,11 +16579,39 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             if (activeId) {
                 NeProject cur;
                 std::wstring nm = NeProjects_GetById(activeId, cur) ? cur.name : L"";
-                std::wstring msg = Ls(L"PROJECT_REMOVE_CONFIRM");
-                if (!nm.empty()) msg += L"\n\n" + nm;
-                if (MessageBoxW(hwnd, msg.c_str(), Ls(L"PROJECT_REMOVE_TITLE"),
-                                MB_YESNO | MB_ICONQUESTION) == IDYES) {
-                    NeProjects_Delete(activeId);    // clears active id automatically
+                DWORD attr = cur.rootPath.empty() ? INVALID_FILE_ATTRIBUTES
+                                                  : GetFileAttributesW(cur.rootPath.c_str());
+                bool missing = attr == INVALID_FILE_ATTRIBUTES ||
+                               !(attr & FILE_ATTRIBUTE_DIRECTORY);
+                if (missing) {
+                    std::wstring msg = Ls(L"PROJECT_MISSING_CONFIRM");
+                    if (!nm.empty()) msg += L"\n\n" + nm;
+                    NeDialogButtonSpec btns[3] = {
+                        { IDYES,     Ls(L"PROJECT_DELETE_ENTRY"),      NeBtnTone::Red,  IDI_WARNING,     0 },
+                        { IDRETRY,   Ls(L"PROJECT_LOOKUP_DIRECTORY"),  NeBtnTone::Blue, IDI_INFORMATION, 0 },
+                        { IDCANCEL,  Ls(L"PROJECT_LEAVE_AS_IS"),       NeBtnTone::Blue, IDI_INFORMATION, 0 },
+                    };
+                    int choice = Ne_ShowChoiceDialog(
+                        hwnd, Ls(L"PROJECT_MISSING_TITLE"), msg, btns, 3, IDCANCEL);
+                    if (choice == IDYES) {
+                        NeProjects_Delete(activeId);
+                    } else if (choice == IDRETRY) {
+                        std::wstring folder;
+                        if (Ne_PickFolder(hwnd, Ls(L"PROJECT_PICK_TITLE"), folder)) {
+                            std::wstring name = folder;
+                            size_t slash = name.find_last_of(L"\\/");
+                            if (slash != std::wstring::npos && slash + 1 < name.size())
+                                name = name.substr(slash + 1);
+                            if (name.empty()) name = cur.name;
+                            if (NeProjects_UpdateLocation(activeId, name, folder))
+                                NeProjects_SetActiveId(activeId);
+                        }
+                    }
+                } else {
+                    std::wstring msg = Ls(L"PROJECT_REMOVE_CONFIRM");
+                    if (!nm.empty()) msg += L"\n\n" + nm;
+                    if (Ne_ShowConfirmDialog(hwnd, Ls(L"PROJECT_REMOVE_TITLE"), msg.c_str()))
+                        NeProjects_Delete(activeId);
                 }
             }
             return 0;
@@ -16592,8 +16620,40 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             std::vector<NeProject> projects;
             NeProjects_List(projects);
             int idx = wmId - IDM_PROJECT_BASE;
-            if (idx >= 0 && idx < (int)projects.size())
-                NeProjects_SetActiveId(projects[idx].id);
+            if (idx >= 0 && idx < (int)projects.size()) {
+                NeProject cur = projects[idx];
+                DWORD attr = cur.rootPath.empty() ? INVALID_FILE_ATTRIBUTES
+                                                  : GetFileAttributesW(cur.rootPath.c_str());
+                bool missing = attr == INVALID_FILE_ATTRIBUTES ||
+                               !(attr & FILE_ATTRIBUTE_DIRECTORY);
+                if (missing) {
+                    std::wstring msg = Ls(L"PROJECT_MISSING_CONFIRM");
+                    if (!cur.name.empty()) msg += L"\n\n" + cur.name;
+                    NeDialogButtonSpec btns[3] = {
+                        { IDYES,    Ls(L"PROJECT_DELETE_ENTRY"),     NeBtnTone::Red,  IDI_WARNING,     0 },
+                        { IDRETRY,  Ls(L"PROJECT_LOOKUP_DIRECTORY"), NeBtnTone::Blue, IDI_INFORMATION, 0 },
+                        { IDCANCEL, Ls(L"PROJECT_LEAVE_AS_IS"),      NeBtnTone::Blue, IDI_INFORMATION, 0 },
+                    };
+                    int choice = Ne_ShowChoiceDialog(
+                        hwnd, Ls(L"PROJECT_MISSING_TITLE"), msg, btns, 3, IDCANCEL);
+                    if (choice == IDYES) {
+                        NeProjects_Delete(cur.id);
+                    } else if (choice == IDRETRY) {
+                        std::wstring folder;
+                        if (Ne_PickFolder(hwnd, Ls(L"PROJECT_PICK_TITLE"), folder)) {
+                            std::wstring name = folder;
+                            size_t slash = name.find_last_of(L"\\/");
+                            if (slash != std::wstring::npos && slash + 1 < name.size())
+                                name = name.substr(slash + 1);
+                            if (name.empty()) name = cur.name;
+                            if (NeProjects_UpdateLocation(cur.id, name, folder))
+                                NeProjects_SetActiveId(cur.id);
+                        }
+                    }
+                } else {
+                    NeProjects_SetActiveId(cur.id);
+                }
+            }
             return 0;
         }
         // ── FTP menu ──────────────────────────────────────────────────────────

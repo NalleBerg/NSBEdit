@@ -747,3 +747,9 @@ AI_VISION_INSTALL_TITLE = ¿Instalar un modelo de visión?
 AI_VISION_INSTALL_PROMPT = El modelo local seleccionado no puede ver imágenes. ¿Instalar el modelo de visión local «qwen2.5vl:7b» (unos 6,0 GB) para que NSBEdit pueda describirle las imágenes pegadas? Es una descarga única.
 AI_VISION_NO_MODEL = El modelo seleccionado no puede ver imágenes y no se encontró ningún modelo de visión en la nube para describirla. Elige un modelo de visión o define uno mediante el ajuste "ai.vision_model_cloud".
 AI_VISION_FAILED = No se pudo describir la imagen con el modelo de visión "%s".
+
+PROJECT_MISSING_TITLE = No se encontró la carpeta del proyecto
+PROJECT_MISSING_CONFIRM = Este proyecto no tiene ninguna carpeta asociada.\n\n¿Eliminar la entrada del menú, buscar una carpeta o dejarlo como está?
+PROJECT_DELETE_ENTRY = Eliminar entrada
+PROJECT_LOOKUP_DIRECTORY = Buscar carpeta
+PROJECT_LEAVE_AS_IS = Dejar como está

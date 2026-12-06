@@ -2,6 +2,15 @@
 
 # Changelog
 
+## v2026.12.05.14 (ALPHA milestone — Agent editing and Undo history) - 05.12.2026 14:34
+- **ALPHA milestone: Agent editing is now executable.** Agent/Suggest mode is available for both local and cloud model entries, with the selected mode saved independently per model. The Agent can add, remove and replace exact text through the approved `apply_edit` path.
+- **Fast deterministic edits.** First-line insertions and removals, plus exact replacement prompts, execute before the model worker starts. Large files are handled through exact `old_text`/`new_text` snippets rather than sending whole-file replacements.
+- **Approval diff polish.** Agent edits show a compact scrollable diff with 4 unchanged context lines before and after, omitted-line markers, a separator under file names, green additions and red removals.
+- **Step 9 Undo is complete.** Approved edits are stored in SQLite with before/after blobs. The newest-first history can undo one transaction or transactions 1 through the selected number in reverse order. The Undo dialog lists the exact rollback range and warns about manual live-tab changes.
+- **Session and reload preservation.** Reload keeps the caret and first visible line. Clean close saves session state, and reopening restores caret/scroll state for both Scintilla and RichEdit tabs.
+- **Dynamic confirmations.** Dialogue width and height now adapt to localized text and absolute paths, and Undo controls use the established NSBEdit owner-draw style.
+- **Alpha caveat.** This milestone establishes the Agent editing foundation but is not a final-editing release. Remaining bugs and edge cases may still appear; all edits remain in-memory until the user saves.
+
 ## v2026.12.05.08 (Edition 4 — corrected model dialogs and Agent activity) - 05.12.2026 08:29
 - **Fix: local and cloud model dialogs are separated.** Choosing **Local models** now lists only locally installed Ollama models, while **Cloud models** lists only cloud models. Mixed local/cloud entries can no longer appear in the wrong dialog.
 - **Fix: duplicate search status removed.** Project search and Agent tool activity no longer duplicate their summary in the bottom status bar; the AI answer pane is now the only place that shows the tool/activity result.

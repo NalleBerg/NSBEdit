@@ -743,3 +743,9 @@ AI_VISION_INSTALL_TITLE = Een visiemodel installeren?
 AI_VISION_INSTALL_PROMPT = Het geselecteerde lokale model kan geen afbeeldingen zien. Het lokale visiemodel «qwen2.5vl:7b» (ongeveer 6,0 GB) installeren zodat NSBEdit geplakte afbeeldingen ervoor kan beschrijven? Dit is een eenmalige download.
 AI_VISION_NO_MODEL = Het geselecteerde model kan geen afbeeldingen zien en er is geen visiemodel in de cloud gevonden om de afbeelding te beschrijven. Kies een visiemodel of stel er een in via de instelling "ai.vision_model_cloud".
 AI_VISION_FAILED = Kon de afbeelding niet beschrijven met het visiemodel "%s".
+
+PROJECT_MISSING_TITLE = Projectmap niet gevonden
+PROJECT_MISSING_CONFIRM = Dit project heeft geen gekoppelde map.\n\nMenu-item verwijderen, een map zoeken of ongewijzigd laten?
+PROJECT_DELETE_ENTRY = Menu-item verwijderen
+PROJECT_LOOKUP_DIRECTORY = Map zoeken
+PROJECT_LEAVE_AS_IS = Ongewijzigd laten

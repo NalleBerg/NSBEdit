@@ -756,3 +756,9 @@ AI_VISION_INSTALL_TITLE = Setja upp sjónlíkan?
 AI_VISION_INSTALL_PROMPT = Valda staðbundna líkanið getur ekki séð myndir. Viltu setja upp staðbundna sjónlíkanið «qwen2.5vl:7b» (um 6,0 GB) svo NSBEdit geti lýst innlímdum myndum fyrir það? Þetta er einskiptis niðurhal.
 AI_VISION_NO_MODEL = Valda líkanið getur ekki séð myndir og ekkert sjónlíkan í skýinu fannst til að lýsa henni. Veldu sjónlíkan eða stilltu eitt með stillingunni "ai.vision_model_cloud".
 AI_VISION_FAILED = Ekki tókst að lýsa myndinni með sjónlíkaninu "%s".
+
+PROJECT_MISSING_TITLE = Verkefnamappa fannst ekki
+PROJECT_MISSING_CONFIRM = Þetta verkefni er ekki tengt við möppu.\n\nEyða valmyndarfærslu, finna möppu eða láta vera?
+PROJECT_DELETE_ENTRY = Eyða valmyndarfærslu
+PROJECT_LOOKUP_DIRECTORY = Finna möppu
+PROJECT_LEAVE_AS_IS = Láta vera

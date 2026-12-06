@@ -567,6 +567,11 @@ PROJECT_NONE         = (No project)
 PROJECT_PICK_TITLE   = Select the project root folder
 PROJECT_REMOVE_TITLE = Remove project
 PROJECT_REMOVE_CONFIRM = Remove this project from the list?
+PROJECT_MISSING_TITLE = Project folder not found
+PROJECT_MISSING_CONFIRM = This project has no directory attached to it.\n\nDelete menu entry, look up a directory, or leave it as is?
+PROJECT_DELETE_ENTRY = Delete menu entry
+PROJECT_LOOKUP_DIRECTORY = Look up directory
+PROJECT_LEAVE_AS_IS = Leave as is
 
 
 # ── New Project dialog ────────────────────────────────────────────────────────

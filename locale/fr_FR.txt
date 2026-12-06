@@ -761,3 +761,9 @@ AI_VISION_INSTALL_TITLE = Installer un modèle de vision ?
 AI_VISION_INSTALL_PROMPT = Le modèle local sélectionné ne peut pas voir les images. Installer le modèle de vision local « qwen2.5vl:7b » (environ 6,0 Go) pour que NSBEdit puisse lui décrire les images collées ? Il s'agit d'un téléchargement unique.
 AI_VISION_NO_MODEL = Le modèle sélectionné ne peut pas voir les images, et aucun modèle de vision cloud n'a été trouvé pour la décrire. Choisissez un modèle de vision ou définissez-en un via le paramètre "ai.vision_model_cloud".
 AI_VISION_FAILED = Impossible de décrire l'image avec le modèle de vision "%s".
+
+PROJECT_MISSING_TITLE = Dossier du projet introuvable
+PROJECT_MISSING_CONFIRM = Ce projet n’a aucun dossier associé.\n\nSupprimer l’entrée du menu, rechercher un dossier ou laisser tel quel ?
+PROJECT_DELETE_ENTRY = Supprimer l’entrée
+PROJECT_LOOKUP_DIRECTORY = Rechercher un dossier
+PROJECT_LEAVE_AS_IS = Laisser tel quel

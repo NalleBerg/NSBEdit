@@ -23,6 +23,8 @@ bool NeProjects_Add   (NeProject& p);          // sets p.id on success
 bool NeProjects_Delete(int64_t id);
 bool NeProjects_List  (std::vector<NeProject>& out);
 bool NeProjects_GetById(int64_t id, NeProject& out);
+bool NeProjects_UpdateLocation(int64_t id, const std::wstring& name,
+                               const std::wstring& rootPath);
 
 // Full project properties, including the New Project columns (type,
 // build_command, run_command).  Empty type/build_command/run_command mean
