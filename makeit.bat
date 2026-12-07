@@ -144,7 +144,7 @@ g++ -v -std=c++17 -O2 -Wall -mwindows -municode ^
     sqlite3\sqlite3.o curl\lib\quic_stubs.o NSBEdit.res ^
     -lcomctl32 -lcomdlg32 -lshell32 -lole32 -luuid -luser32 -lgdi32 -lgdiplus -lwinspool -lmsimg32 -ldwmapi -luxtheme ^
     -Lscintilla_src\scintilla\bin -Llexilla_src\lexilla\bin -lscintilla -llexilla ^
-    -limm32 -loleaut32 -ladvapi32 -lole32 -luuid ^
+    -limm32 -loleaut32 -ladvapi32 -lole32 -luuid -lwinmm ^
     -Lcurl\lib -lcurl -lssh2 -lssl -lcrypto -lz -lnghttp2 -lbrotlidec -lbrotlicommon -lpsl -lzstd ^
     -lws2_32 -lcrypt32 -lbcrypt -lwinhttp -lwldap32 -lsecur32 -liphlpapi -lntdll ^
     -static -static-libgcc -static-libstdc++ ^

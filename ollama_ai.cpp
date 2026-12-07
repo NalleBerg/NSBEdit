@@ -5299,6 +5299,9 @@ static bool Ai_TryDeterministicImgViewerKeyboardNavigation(HWND hwnd, AiWindowSt
         before.find(L"VK_RIGHT") != std::wstring::npos) {
         st->agentLoopActive = false;
         st->agentLoopStarted = false;
+        Ai_StopThinkingTimer(hwnd);
+        Ai_EndBusyState(hwnd);
+        Ai_SetThinkingStatusText(hwnd);
         st->liveReply = Ne_Ls(L"AI_EDIT_NOCHANGE_FINAL");
         st->liveRawReply = st->liveReply;
         st->liveTypingQueue.clear();
@@ -5605,6 +5608,9 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
         result.find(L"[tool_error]") != std::wstring::npos) {
         st->agentLoopActive = false;
         st->agentLoopStarted = false;
+        Ai_StopThinkingTimer(hwnd);
+        Ai_EndBusyState(hwnd);
+        Ai_SetThinkingStatusText(hwnd);
         st->agentTranscript.push_back({
             AiAgentTranscriptKind::AssistantToolCall, call->argsJson
         });
@@ -5643,6 +5649,9 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
          result.find(L"no changes") != std::wstring::npos)) {
         st->agentLoopActive = false;
         st->agentLoopStarted = false;
+        Ai_StopThinkingTimer(hwnd);
+        Ai_EndBusyState(hwnd);
+        Ai_SetThinkingStatusText(hwnd);
         st->agentTranscript.push_back({
             AiAgentTranscriptKind::AssistantToolCall, call->argsJson
         });
