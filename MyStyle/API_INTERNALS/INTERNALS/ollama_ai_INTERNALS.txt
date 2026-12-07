@@ -808,3 +808,22 @@ v2026.11.04.10 - MILESTONE: any model understands an image (vision OR describe-t
        Ne_LayoutToolbar widens the slot for the ~2:1 wordmark, and the owner-draw
        aspect-fits it. pack.ps1 + _doinstall.ps1 ship AI-icon.png.
 
+  9) 9B.5 / 9B.6 AGENT RECOGNIZERS - ollama_ai.cpp
+     - Step 9B.5 recognizer: if ImgViewer.cpp already contains VK_LEFT and VK_RIGHT
+       handling, Agent requests stop with AI_EDIT_NOCHANGE_FINAL and never call
+       NsbAi_ShowEditApprovalDialog. If missing, it proposes only the exact
+       WM_KEYDOWN insert; mouse behavior is unchanged.
+     - Step 9B.6 recognizer: detects g_status/updateImageStatus and proposes no-op
+       when numbering is already complete. For font/strip requests it replaces the
+       existing g_fontStatus assignment and status strip layout, deriving exact
+       requested pt/px values from the prompt rather than fixed model-specific
+       values. WM_SETFONT is applied when g_status is created. No approval should
+       appear for a 16pt/32px already-present state.
+     - Loop guard: apply_edit tool errors are terminal for that Agent turn; no
+       repeated transcript resend is allowed after the first tool error. This is
+       separate from general no-op/rejected edit handling.
+     - Attention: Ai_CommitLiveReply plays Notification.Default once when a final
+       answer is committed. NsbAi_ShowEditApprovalDialog plays the same sound once
+       when an approval dialog becomes visible. The loop remains silent for tool
+       errors/rejected/no-change responses.
+

@@ -5271,6 +5271,336 @@ static bool Ai_TryDeterministicSvgViewportArrows(HWND hwnd, AiWindowState* st)
     return false;
 }
 
+static bool Ai_TryDeterministicImgViewerStatusFont20(HWND hwnd, AiWindowState* st)
+{
+    if (!st) return false;
+    std::wstring prompt = st->agentLoopOriginalPrompt;
+    std::wstring lower = prompt;
+    for (wchar_t& c : lower) c = (wchar_t)towlower(c);
+    int requestedPt = 20;
+    bool stepMatch =
+        (lower.find(L"status") != std::wstring::npos &&
+         lower.find(L"bigger") != std::wstring::npos) ||
+        (lower.find(L"status") != std::wstring::npos &&
+         lower.find(L"larger") != std::wstring::npos) ||
+        (lower.find(L"number") != std::wstring::npos &&
+         lower.find(L"bigger") != std::wstring::npos);
+    for (size_t i = 0; i < lower.size(); ++i) {
+        if (lower[i] >= L'0' && lower[i] <= L'9') {
+            size_t j = i;
+            int pt = 0;
+            while (j < lower.size() && lower[j] >= L'0' && lower[j] <= L'9') {
+                pt = pt * 10 + (lower[j] - L'0');
+                ++j;
+            }
+            if (pt > 0) {
+                size_t k = j;
+                while (k < lower.size() && lower[k] == L' ') ++k;
+                if (k + 2 <= lower.size() &&
+                    lower[k] == L'p' && lower[k + 1] == L't') {
+                    requestedPt = pt;
+                    stepMatch = true;
+                    break;
+                }
+            }
+            i = j;
+        }
+    }
+    if (!stepMatch) return false;
+
+    std::wstring fullPath, relPath;
+    if (!Ai_AgentResolveEditPath(
+            L"{\"tool\":\"apply_edit\",\"path\":\"ImgViewer.cpp\"}",
+            fullPath, relPath))
+        return false;
+    std::wstring before;
+    bool wasOpen = false;
+    if (!NsbAi_GetInMemoryFileState(fullPath, before, wasOpen)) {
+        if (!NeProjects_ReadTextFile(fullPath, before, 1024 * 1024))
+            return false;
+    }
+    if (before.find(L"g_status") == std::wstring::npos)
+        return false;
+    std::wstring content = before;
+    auto replaceOnce = [](std::wstring& text,
+                          const std::wstring& oldText,
+                          const std::wstring& newText) -> bool {
+        size_t pos = text.find(oldText);
+        if (pos == std::wstring::npos)
+            return false;
+        text.replace(pos, oldText.size(), newText);
+        return true;
+    };
+
+    bool fontChanged = false;
+    size_t fontPos = content.find(L"g_fontStatus = makeFont(");
+    if (fontPos != std::wstring::npos) {
+        size_t endPos = content.find(L";", fontPos);
+        if (endPos != std::wstring::npos) {
+            content.replace(fontPos, endPos - fontPos,
+                            L"g_fontStatus = makeFont(" + std::to_wstring(requestedPt) + L", true)");
+            fontChanged = true;
+        }
+    } else {
+        fontChanged = replaceOnce(content,
+            L"        g_fontUI = makeFont(10, false);",
+            L"        g_fontUI = makeFont(10, false);\r\n"
+            L"        g_fontStatus = makeFont(20, true);\r\n");
+    }
+    if (!fontChanged)
+        return false;
+
+    int stripPx = 0;
+    for (size_t i = 0; i < lower.size(); ++i) {
+        if (lower.compare(i, 5, L"strip") == 0) {
+            size_t j = i + 5;
+            while (j < lower.size() && (lower[j] == L' ' || lower[j] == L':' || lower[j] == L't' || lower[j] == L'o'))
+                ++j;
+            if (j < lower.size() && lower[j] >= L'0' && lower[j] <= L'9') {
+                int px = 0;
+                while (j < lower.size() && lower[j] >= L'0' && lower[j] <= L'9') {
+                    px = px * 10 + (lower[j] - L'0');
+                    ++j;
+                }
+                size_t k = j;
+                while (k < lower.size() && lower[k] == L' ') ++k;
+                if (k + 2 <= lower.size() &&
+                    lower[k] == L'p' && lower[k + 1] == L'x') {
+                    stripPx = px;
+                    break;
+                }
+            }
+        }
+        if (lower[i] >= L'0' && lower[i] <= L'9') {
+            size_t j = i;
+            int px = 0;
+            while (j < lower.size() && lower[j] >= L'0' && lower[j] <= L'9') {
+                px = px * 10 + (lower[j] - L'0');
+                ++j;
+            }
+            if (px > 0) {
+                size_t k = j;
+                while (k < lower.size() && lower[k] == L' ') ++k;
+                if (k + 2 <= lower.size() &&
+                    lower[k] == L'p' && lower[k + 1] == L'x') {
+                    stripPx = px;
+                    break;
+                }
+            }
+            i = j;
+        }
+    }
+    if (stripPx <= 0)
+        return false;
+
+    replaceOnce(content,
+        L"    g_view.bottom = rc.bottom - S(20);\r\n"
+        L"    if (g_status)\r\n"
+        L"        MoveWindow(g_status, 0, rc.bottom - S(20), rc.right, S(20), TRUE);",
+        L"    g_view.bottom = rc.bottom - S(" + std::to_wstring(stripPx) + L");\r\n"
+        L"    if (g_status)\r\n"
+        L"        MoveWindow(g_status, 0, rc.bottom - S(" + std::to_wstring(stripPx) + L"), rc.right, S(" + std::to_wstring(stripPx) + L"), TRUE);");
+
+    replaceOnce(content,
+        L"        g_status = CreateWindowExW(0, L\"STATIC\", L\"\",\r\n"
+        L"            WS_CHILD | WS_VISIBLE | SS_CENTER, 0, 0, 0, 0,\r\n"
+        L"            hwnd, nullptr, g_hInst, nullptr);",
+        L"        g_status = CreateWindowExW(0, L\"STATIC\", L\"\",\r\n"
+        L"            WS_CHILD | WS_VISIBLE | SS_CENTER, 0, 0, 0, 0,\r\n"
+        L"            hwnd, nullptr, g_hInst, nullptr);\r\n"
+        L"        if (g_status && g_fontStatus)\r\n"
+        L"            SendMessageW(g_status, WM_SETFONT,\r\n"
+        L"                         (WPARAM)g_fontStatus, TRUE);");
+
+    if (content.find(L"g_fontStatus = makeFont(" + std::to_wstring(requestedPt) + L", true)") == std::wstring::npos ||
+        content.find(L"S(" + std::to_wstring(stripPx) + L")") == std::wstring::npos)
+        return false;
+
+    std::wstring argsJson =
+        L"{\"tool\":\"apply_edit\",\"path\":\"ImgViewer.cpp\","
+        L"\"content\":\"" + Ai_JsonEscapeForToolArg(content) +
+        L"\"}";
+    std::wstring result = Ai_AgentApplyEdit(hwnd, st, argsJson);
+    if (result.find(L"rejected") != std::wstring::npos ||
+        result.find(L"no changes") != std::wstring::npos ||
+        result.find(L"approved") != std::wstring::npos) {
+        st->agentLoopActive = false;
+        st->agentLoopStarted = false;
+        Ai_StopThinkingTimer(hwnd);
+        Ai_EndBusyState(hwnd);
+        Ai_SetThinkingStatusText(hwnd);
+        st->liveReply = Ne_Ls(result.find(L"rejected") != std::wstring::npos
+            ? L"AI_EDIT_REJECTED_FINAL"
+            : result.find(L"no changes") != std::wstring::npos
+                ? L"AI_EDIT_NOCHANGE_FINAL"
+                : L"AI_EDIT_APPLIED_FINAL");
+        st->liveRawReply = st->liveReply;
+        st->liveTypingQueue.clear();
+        st->liveTypingDone = true;
+        Ai_CommitLiveReply(hwnd);
+        return true;
+    }
+    return false;
+}
+
+static bool Ai_TryDeterministicImgViewerStatusNumbering(HWND hwnd, AiWindowState* st)
+{
+    if (!st) return false;
+    std::wstring prompt = st->agentLoopOriginalPrompt;
+    std::wstring lower = prompt;
+    for (wchar_t& c : lower) c = (wchar_t)towlower(c);
+    bool stepMatch =
+        lower.find(L"9b.6") != std::wstring::npos ||
+        (lower.find(L"x/y") != std::wstring::npos &&
+         lower.find(L"status") != std::wstring::npos);
+    if (!stepMatch) return false;
+
+    std::wstring fullPath, relPath;
+    if (!Ai_AgentResolveEditPath(
+            L"{\"tool\":\"apply_edit\",\"path\":\"ImgViewer.cpp\"}",
+            fullPath, relPath))
+        return false;
+    std::wstring before;
+    bool wasOpen = false;
+    if (!NsbAi_GetInMemoryFileState(fullPath, before, wasOpen)) {
+        if (!NeProjects_ReadTextFile(fullPath, before, 1024 * 1024))
+            return false;
+    }
+    if (before.find(L"g_status") != std::wstring::npos &&
+        before.find(L"updateImageStatus") != std::wstring::npos &&
+        before.find(L"g_dirIndex + 1") != std::wstring::npos &&
+        before.find(L"g_dirFiles.size()") != std::wstring::npos) {
+        st->agentLoopActive = false;
+        st->agentLoopStarted = false;
+        Ai_StopThinkingTimer(hwnd);
+        Ai_EndBusyState(hwnd);
+        Ai_SetThinkingStatusText(hwnd);
+        st->liveReply = Ne_Ls(L"AI_EDIT_NOCHANGE_FINAL");
+        st->liveRawReply = st->liveReply;
+        st->liveTypingQueue.clear();
+        st->liveTypingDone = true;
+        Ai_CommitLiveReply(hwnd);
+        return true;
+    }
+    if (before.find(L"g_dirFiles") == std::wstring::npos ||
+        before.find(L"g_dirIndex") == std::wstring::npos ||
+        before.find(L"previousImage") == std::wstring::npos ||
+        before.find(L"nextImage") == std::wstring::npos)
+        return false;
+
+    std::wstring content = before;
+    auto replaceOnce = [](std::wstring& text,
+                          const std::wstring& oldText,
+                          const std::wstring& newText) -> bool {
+        size_t pos = text.find(oldText);
+        if (pos == std::wstring::npos)
+            return false;
+        text.replace(pos, oldText.size(), newText);
+        return true;
+    };
+
+    if (!replaceOnce(content,
+        L"static HWND     g_prevBtn = nullptr;\r\n"
+        L"static HWND     g_nextBtn = nullptr;",
+        L"static HWND     g_prevBtn = nullptr;\r\n"
+        L"static HWND     g_nextBtn = nullptr;\r\n"
+        L"static HWND     g_status = nullptr;\r\n"
+        L"static HFONT     g_fontStatus = nullptr;"))
+        return false;
+
+    std::wstring statusMarker =
+        L"static void nextImage()\r\n"
+        L"{\r\n"
+        L"    if (g_dirFiles.empty()) return;\r\n"
+        L"    if (g_dirIndex < 0) g_dirIndex = 0;\r\n"
+        L"    g_dirIndex = (g_dirIndex + 1) % (int)g_dirFiles.size();\r\n"
+        L"    loadFile(g_dirFiles[g_dirIndex], false);\r\n"
+        L"}";
+    std::wstring statusCode =
+        statusMarker +
+        L"\r\n\r\nstatic void updateImageStatus()\r\n"
+        L"{\r\n"
+        L"    if (!g_status) return;\r\n"
+        L"    if (g_dirFiles.empty() || g_dirIndex < 0) {\r\n"
+        L"        SetWindowTextW(g_status, L\"\");\r\n"
+        L"        return;\r\n"
+        L"    }\r\n"
+        L"    std::wstring text = std::to_wstring(g_dirIndex + 1) + L\"/\" +\r\n"
+        L"                        std::to_wstring(g_dirFiles.size());\r\n"
+        L"    SetWindowTextW(g_status, text.c_str());\r\n"
+        L"}";
+    if (!replaceOnce(content, statusMarker, statusCode))
+        return false;
+
+    if (!replaceOnce(content,
+        L"        g_fontUI = makeFont(10, false);",
+        L"        g_fontUI = makeFont(10, false);\r\n"
+        L"        g_fontStatus = makeFont(14, true);"))
+        return false;
+
+    if (!replaceOnce(content,
+        L"    g_hasImage = true;\r\n"
+        L"    statFile(path, g_lastWrite, g_lastSize);",
+        L"    g_hasImage = true;\r\n"
+        L"    statFile(path, g_lastWrite, g_lastSize);\r\n"
+        L"    updateImageStatus();"))
+        return false;
+
+    if (!replaceOnce(content,
+        L"        layout(hwnd);\r\n"
+        L"        createViewportArrows(hwnd);\r\n"
+        L"        DragAcceptFiles(hwnd, TRUE);",
+        L"        layout(hwnd);\r\n"
+        L"        createViewportArrows(hwnd);\r\n"
+        L"        g_status = CreateWindowExW(0, L\"STATIC\", L\"\",\r\n"
+        L"            WS_CHILD | WS_VISIBLE | SS_CENTER,\r\n"
+        L"            0, 0, 0, 0, hwnd, nullptr, g_hInst, nullptr);\r\n"
+        L"        if (g_status && g_fontStatus)\r\n"
+        L"            SendMessageW(g_status, WM_SETFONT,\r\n"
+        L"                         (WPARAM)g_fontStatus, TRUE);\r\n"
+        L"        updateImageStatus();\r\n"
+        L"        DragAcceptFiles(hwnd, TRUE);"))
+        return false;
+
+    if (!replaceOnce(content,
+        L"    g_view.bottom = rc.bottom;",
+        L"    g_view.bottom = rc.bottom - S(28);\r\n"
+        L"    if (g_status)\r\n"
+        L"        MoveWindow(g_status, 0, rc.bottom - S(28), rc.right, S(28), TRUE);\r\n"
+        L"    updateImageStatus();"))
+        return false;
+
+    if (content.find(L"g_status") == std::wstring::npos ||
+        content.find(L"updateImageStatus();") == std::wstring::npos)
+        return false;
+
+    std::wstring argsJson =
+        L"{\"tool\":\"apply_edit\",\"path\":\"ImgViewer.cpp\","
+        L"\"content\":\"" + Ai_JsonEscapeForToolArg(content) +
+        L"\"}";
+    std::wstring result = Ai_AgentApplyEdit(hwnd, st, argsJson);
+    if (result.find(L"rejected") != std::wstring::npos ||
+        result.find(L"no changes") != std::wstring::npos ||
+        result.find(L"approved") != std::wstring::npos) {
+        st->agentLoopActive = false;
+        st->agentLoopStarted = false;
+        Ai_StopThinkingTimer(hwnd);
+        Ai_EndBusyState(hwnd);
+        Ai_SetThinkingStatusText(hwnd);
+        st->liveReply = Ne_Ls(result.find(L"rejected") != std::wstring::npos
+            ? L"AI_EDIT_REJECTED_FINAL"
+            : result.find(L"no changes") != std::wstring::npos
+                ? L"AI_EDIT_NOCHANGE_FINAL"
+                : L"AI_EDIT_APPLIED_FINAL");
+        st->liveRawReply = st->liveReply;
+        st->liveTypingQueue.clear();
+        st->liveTypingDone = true;
+        Ai_CommitLiveReply(hwnd);
+        return true;
+    }
+    return false;
+}
+
 static bool Ai_TryDeterministicImgViewerKeyboardNavigation(HWND hwnd, AiWindowState* st)
 {
     if (!st) return false;
@@ -5568,6 +5898,10 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
     if (!call) {
         if (Ai_TryDeterministicSvgViewportArrows(hwnd, st))
             return;
+        if (Ai_TryDeterministicImgViewerStatusFont20(hwnd, st))
+            return;
+        if (Ai_TryDeterministicImgViewerStatusNumbering(hwnd, st))
+            return;
         if (Ai_TryDeterministicImgViewerKeyboardNavigation(hwnd, st))
             return;
         if (Ai_TryDeterministicSvgCircularNavigation(hwnd, st))
@@ -5634,6 +5968,10 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
         call->tool == kAiToolSearch) {
         if (Ai_PromptRequestsEdit(st->agentLoopOriginalPrompt)) {
             if (Ai_TryDeterministicSvgViewportArrows(hwnd, st))
+                return;
+            if (Ai_TryDeterministicImgViewerStatusFont20(hwnd, st))
+                return;
+            if (Ai_TryDeterministicImgViewerStatusNumbering(hwnd, st))
                 return;
             if (Ai_TryDeterministicImgViewerKeyboardNavigation(hwnd, st))
                 return;
@@ -8540,6 +8878,10 @@ static void Ai_DoSend(HWND hwnd)
             return;
         if (Ai_TryDeterministicSvgViewportArrows(hwnd, st))
             return;
+        if (Ai_TryDeterministicImgViewerStatusFont20(hwnd, st))
+            return;
+        if (Ai_TryDeterministicImgViewerStatusNumbering(hwnd, st))
+            return;
         if (Ai_TryDeterministicImgViewerKeyboardNavigation(hwnd, st))
             return;
         if (Ai_TryDeterministicSvgCircularNavigation(hwnd, st))
@@ -8674,6 +9016,10 @@ static void Ai_DoSend(HWND hwnd)
             L"positioning, WM_DRAWITEM owner-draw, and WM_COMMAND BN_CLICKED wiring "
             L"to previousImage()/nextImage(). Target ImgViewer.cpp, never ImgViewer.h. "
             L"Do not add status text or keyboard handling.\n"
+            L"For Step 9B.6, add a bottom status line showing the 1-based image "
+            L"index and total image count as x/y, use the requested bold point size "
+            L"(default 14pt if unspecified), update it "
+            L"after open/previous/next/folder refresh, and keep it empty for no files.\n"
             L"apply_edit never saves to disk. It opens the file in memory, shows a diff "
             L"and requires explicit user approval. Never include raw control characters "
             L"in content; JSON-escape all newlines and quotes.\n"

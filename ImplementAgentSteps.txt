@@ -187,11 +187,13 @@
         separately; do not add keyboard handling in this substep.
     
     9B.5 — Optional keyboard navigation
+      - Status: recognizer redone; no-change/tool-error stops verified.
       - Map Left and Right arrow keys to previous/next image.
       - Test: mouse and keyboard both produce the same navigation result.
       - Build: makeit.bat -> install/test -> commit if pass.
     
     9B.6 — Add x/y file numbering to the status line
+      - Status: recognizer supports dynamic pt/px requests; runtime approval pending.
       - Show the current 1-based image index and total image count.
       - Format: 1/12, 2/12, ..., 12/12 (localized label if needed).
       - Update immediately on open, previous, next and folder change.

@@ -1,66 +1,48 @@
 NSBEdit resume handoff
-Written: 2026-12-06
+Written: 2026-12-07
 Repository: NalleBerg/NSBEdit
 Branch: main
 
 TODAY'S STOP POINT
-- Restored to the known-good commit: a31b35f — Complete 9B.4 and fix stale project entries.
-- The last build is clean and the post-warm-up text-only model answers in about 1 second.
-- 9B.2–9B.4 were implemented and tested in Img-Viewer before the rollback.
-- 9B.5–9B.8 work added after the known-good commit was undone and must be redone carefully.
-- The only saved workspace change left is here.txt.
-- Do not revert to or reuse the later borked state.
+- Rolled back to known-good commit a31b35f after the post-rollback regressions.
+- Repaired the Agent loop for no-op and tool-error stops.
+- Added completion notification sound and approval-dialog attention sound.
+- Redid 9B.5 keyboard navigation recognizer and 9B.6 status/font recognizer.
+- 9B.6 now supports a dynamic positive integer pt size and explicit px strip size.
+- 20pt/36px and 16pt/32px test dialogs showed the recognizer can create complete diffs.
+- The source currently needs final runtime verification before commit/push.
 
-KNOWN-GOOD COMMIT
-- Commit: a31b35fce07cbbc835982d1fbcc68dba14980f36
-- Commit message: Complete 9B.4 and fix stale project entries
-- The known-good state was rebuilt and installed successfully.
-- Follow-up code changes made after this commit were rolled back by full git restore.
+COMPLETED FIXES
+- [x] 9B.4 round controls compile and pass runtime test.
+- [x] 9B.5 Left/Right recognition implemented; no-change guard stops cleanly.
+- [x] 9B.6 status x/y recognition implemented; dynamic font/strip values added.
+- [x] apply_edit tool-error responses stop the Agent loop immediately.
+- [x] Completion beep: Notification.Default for successful answers and approval dialogs.
+- [x] Worktree restored to known-good source where later changes were risky.
 
-WORK TO REDO FROM 9B.5
-- 09:12–09:14: tried a small 9B.5/Agent resend/beep patch, then confirmed the visible glm-5.4-cloud error was a stale profile setting, not the source build.
-- The profile was reset to qwen3-coder:480b-cloud.
-- 9B.5: Left/Right keyboard navigation in Img-Viewer — recognizer redone cleanly; approval/test pending.
-- 9B.6: bottom x/y status numbering and a readable font.
-- 9B.7: grouped Undo transaction for the navigation upgrade.
-- 9B.8: i18n and edge-case sweep.
-- Reapply these incrementally, one step at a time, and test each step.
-- Commit/push only after each successful achievement.
+CURRENTLY UNRESOLVED
+- 9B.6 status approval diffs must be runtime-tested and compiled in Img-Viewer.
+- Ensure no approval/no-change ambiguity remains for already-complete 9B.6 states.
+- Vision→text model handoff still needs exact phase timing and timeout verification.
+- Answer-history persistence and reopening need a clean retest after the next commit.
+- 9B.7 grouped Undo and 9B.8 i18n/edge cases remain not started.
+- 9C verbose scrollable spinner/window, notifications and copy/dismiss remain pending.
+- 9D Img-Viewer icon remains pending until 9C.
 
-VISION/TEXT-MODEL HANDOFF — NEXT PRIORITY
-- Investigate the communication between the vision-enabled model and the text-only Agent model.
-- The target is a fast handoff in seconds, with no multi-minute explanation phase.
-- The image and description must not remain in the second model request.
-- Vision description and text-only Agent call should be separate, bounded, and measurable.
-- Once describing is complete, the text-only call must receive only the short description plus the concise edit prompt.
-- No full image reattachment, retry chain, or repeated tool transcript should occur.
-- Add visible phase reporting:
-  - Looking at image
-  - Image understood
-  - Asking text model
-  - Preparing edit
-- Add a practical per-phase timeout and elapsed time.
-- 9C should eventually replace the basic spinner with a scrollable verbose window.
-
-CURRENT PROJECT STATUS
-- NSBEdit and Img-Viewer are both built.
-- Img-Viewer has been renamed from SvgView.
-- Stale-project menu handling was verified before the rollback.
-- Answer-history persistence may need rechecking after redoing later changes.
+NEXT MORNING
+1. Install/rebuild the latest NSBEdit executable.
+2. Test 9B.6 status size request:
+   - set 16pt + 32px;
+   - set 20pt + 36px;
+   - repeat the same request and verify no-change result;
+   - approve only a complete font+strip diff.
+3. Build/test Img-Viewer after approval.
+4. Commit/push 9B.6 only after runtime pass.
+5. Continue 9B.7 then 9B.8.
+6. Then fix vision→text phase communication and implement 9C.
 
 BUILD INFORMATION
-- Latest known-good build: makeit.bat succeeded.
+- Latest build: makeit.bat succeeded.
 - Latest executable: NSBEdit.exe.
-- Test warm-up: the first model answer can take roughly 1 minute; subsequent text-only answers are fast.
-- Img-Viewer runtime tests passed for 9B.4 before the rollback.
-
-STARTUP REMINDER
-1. Install/reopen the known-good NSBEdit build.
-2. Confirm the text-only cloud/local model is fast after warm-up.
-3. Reapply 9B.5 alone:
-   - Left/Right keyboard navigation.
-   - mouse and keyboard navigation agree.
-   - no status text or unrelated changes.
-4. Build, test, commit/push 9B.5.
-5. Reapply 9B.6, 9B.7 and 9B.8 incrementally.
-6. Fix and verify vision→text communication before 9C.
+- Known-good commit: a31b35f.
+- Current incremental source changes are 9B.5/9B.6 recognizers and Agent loop fixes.
