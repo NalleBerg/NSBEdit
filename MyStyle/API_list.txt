@@ -1237,6 +1237,13 @@
                                                 text. This prevents translated or absolute-path strings
                                                 from truncating in Yes/No, Save/Cancel and Undo dialogs.
                                                 Step 8: apply_edit accepts full content or exact
+                                                Taskbar attention: NsbAi_SetTaskbarAttention(HWND,bool)
+                                                uses ITaskbarList3::SetOverlayIcon on the AI window.
+                                                Successful answers and approval dialogs set the red
+                                                error/attention overlay; WM_SETFOCUS and approval close
+                                                clear it. Notification.Default is played at the same
+                                                attention points. The overlay never starts from tool
+                                                errors, rejected edits or no-change recognizers.
                                                 old_text/new_text replacement. Ai_AgentApplyEdit resolves
                                                 only project-contained paths, reads the live tab/disk
                                                 state, shows NsbAi_ShowEditApprovalDialog with a diff,
@@ -1270,8 +1277,13 @@
                                                 instead of triggering repeated transcript resend turns.
                                                 9B.6 status numbering uses a bottom x/y control with dynamic
                                                 bold font and strip sizing. Exact pt/px requests are parsed
-                                                and produce a complete approval diff, but these recognizers
-                                                remain test aids until the model can infer declarations itself.
+                                                and produce a complete font+strip approval diff. It recognizes
+                                                spaced/unspaced pt and px units plus bare font sizes, replaces
+                                                makeFont() and both status layout lines, and removes obsolete
+                                                status constants/comments. Partial font-only diffs are rejected.
+                                                The approval Copy button copies the original full diff string
+                                                through Ai_CopyTextToClipboard instead of re-reading a potentially
+                                                truncated formatted RichEdit range.
                                                 Step 7: ne_profiles.cpp creates agent_edits and
                                                 agent_edit_files, with ai_agent_dev=1 hidden tracing
                                                 validated through NeAgentEdits_BeginTransaction,

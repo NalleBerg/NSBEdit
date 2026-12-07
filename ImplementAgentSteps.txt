@@ -125,6 +125,10 @@
     - Build + run. Visible, working undo. Commit.
 
 [ ] STEP 9B — Complex code upgrades
+   - 9B.6 status sizing recognition: direct makeFont(pt) plus g_view.bottom and
+     MoveWindow(g_status) strip-height replacements. Accept 16 pt/16pt/16 px/
+     16px/bare 16 font sizes and explicit strip px values; require a complete
+     font+strip diff. Approval Copy copies the original full diff string.
     - Use the existing apply_edit approval path for feature upgrades that require
       several coordinated in-memory edits, not only simple add/remove/replace.
     - The Agent must inspect the project first, propose exact file/line changes,

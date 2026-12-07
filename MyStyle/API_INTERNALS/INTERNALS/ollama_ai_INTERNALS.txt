@@ -57,6 +57,19 @@ FILES:
     - Restore the owner/main window to the foreground on close with the brief
       TOPMOST trick, then immediately remove the pin so it does not stay on top.
 
+    Agent edit approval copy/status sizing:
+      - The edit approval dialog stores the original full diff string. Its Copy
+        button copies that original string through Ai_CopyTextToClipboard,
+        instead of extracting a possibly truncated/altered plain-text range from
+        the formatted RichEdit control.
+      - The Img-Viewer status/font recognizer accepts pt/px/unspaced/bare font
+        sizes and explicit strip pixel sizes.
+      - Status changes must replace both g_view.bottom and MoveWindow(g_status)
+        layout lines; partial font-only or strip-only diffs are rejected.
+      - No status sizing values or constants are hardcoded as hidden recognizer
+        constants in the generated Img-Viewer diff. Actual pt/px values come from
+        the developer prompt and are emitted as direct makeFont/S() replacements.
+
   Text wrapping:
     - Both RichEdit panes are created without horizontal scrolling.
     - EM_SETTARGETDEVICE(NULL, 0) is applied so each pane wraps to its current
