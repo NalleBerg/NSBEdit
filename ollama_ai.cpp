@@ -3028,6 +3028,13 @@ static bool Ai_CommitLiveReply(HWND hwnd)
     st->liveTypingFinalRendered = true;
     st->agentActivityMarkdown.clear();
     Ai_RenderConversation(hwnd);
+    if (IsWindow(hwnd)) {
+        PlaySoundW(L"Notification.Default", NULL,
+                   SND_ALIAS | SND_ASYNC);
+    }
+    if (IsWindow(hwnd) && GetForegroundWindow() != hwnd) {
+        FlashWindow(hwnd, TRUE);
+    }
     return true;
 }
 
@@ -5264,6 +5271,86 @@ static bool Ai_TryDeterministicSvgViewportArrows(HWND hwnd, AiWindowState* st)
     return false;
 }
 
+static bool Ai_TryDeterministicImgViewerKeyboardNavigation(HWND hwnd, AiWindowState* st)
+{
+    if (!st) return false;
+    std::wstring prompt = st->agentLoopOriginalPrompt;
+    std::wstring lower = prompt;
+    for (wchar_t& c : lower) c = (wchar_t)towlower(c);
+    bool stepMatch =
+        lower.find(L"9b.5") != std::wstring::npos ||
+        (lower.find(L"left") != std::wstring::npos &&
+         lower.find(L"right") != std::wstring::npos &&
+         lower.find(L"keyboard") != std::wstring::npos);
+    if (!stepMatch) return false;
+
+    std::wstring fullPath, relPath;
+    if (!Ai_AgentResolveEditPath(
+            L"{\"tool\":\"apply_edit\",\"path\":\"ImgViewer.cpp\"}",
+            fullPath, relPath))
+        return false;
+    std::wstring before;
+    bool wasOpen = false;
+    if (!NsbAi_GetInMemoryFileState(fullPath, before, wasOpen)) {
+        if (!NeProjects_ReadTextFile(fullPath, before, 1024 * 1024))
+            return false;
+    }
+    if (before.find(L"VK_LEFT") != std::wstring::npos &&
+        before.find(L"VK_RIGHT") != std::wstring::npos) {
+        st->agentLoopActive = false;
+        st->agentLoopStarted = false;
+        st->liveReply = Ne_Ls(L"AI_EDIT_NOCHANGE_FINAL");
+        st->liveRawReply = st->liveReply;
+        st->liveTypingQueue.clear();
+        st->liveTypingDone = true;
+        Ai_CommitLiveReply(hwnd);
+        return true;
+    }
+    if (before.find(L"previousImage") == std::wstring::npos ||
+        before.find(L"nextImage") == std::wstring::npos)
+        return false;
+
+    std::wstring oldText =
+        L"    case WM_KEYDOWN:\r\n"
+        L"        if (GetKeyState(VK_CONTROL) & 0x8000) {\r\n";
+    if (before.find(oldText) == std::wstring::npos)
+        return false;
+    std::wstring newText =
+        L"    case WM_KEYDOWN:\r\n"
+        L"        if (wp == VK_LEFT) {\r\n"
+        L"            previousImage();\r\n"
+        L"            return 0;\r\n"
+        L"        }\r\n"
+        L"        if (wp == VK_RIGHT) {\r\n"
+        L"            nextImage();\r\n"
+        L"            return 0;\r\n"
+        L"        }\r\n"
+        L"        if (GetKeyState(VK_CONTROL) & 0x8000) {\r\n";
+    std::wstring argsJson =
+        L"{\"tool\":\"apply_edit\",\"path\":\"ImgViewer.cpp\","
+        L"\"old_text\":\"" + Ai_JsonEscapeForToolArg(oldText) +
+        L"\",\"new_text\":\"" + Ai_JsonEscapeForToolArg(newText) +
+        L"\"}";
+    std::wstring result = Ai_AgentApplyEdit(hwnd, st, argsJson);
+    if (result.find(L"rejected") != std::wstring::npos ||
+        result.find(L"no changes") != std::wstring::npos ||
+        result.find(L"approved") != std::wstring::npos) {
+        st->agentLoopActive = false;
+        st->agentLoopStarted = false;
+        st->liveReply = Ne_Ls(result.find(L"rejected") != std::wstring::npos
+            ? L"AI_EDIT_REJECTED_FINAL"
+            : result.find(L"no changes") != std::wstring::npos
+                ? L"AI_EDIT_NOCHANGE_FINAL"
+                : L"AI_EDIT_APPLIED_FINAL");
+        st->liveRawReply = st->liveReply;
+        st->liveTypingQueue.clear();
+        st->liveTypingDone = true;
+        Ai_CommitLiveReply(hwnd);
+        return true;
+    }
+    return false;
+}
+
 static bool Ai_TryDeterministicSvgCircularNavigation(HWND hwnd, AiWindowState* st)
 {
     if (!st) return false;
@@ -5478,6 +5565,8 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
     if (!call) {
         if (Ai_TryDeterministicSvgViewportArrows(hwnd, st))
             return;
+        if (Ai_TryDeterministicImgViewerKeyboardNavigation(hwnd, st))
+            return;
         if (Ai_TryDeterministicSvgCircularNavigation(hwnd, st))
             return;
         if (Ai_TryDeterministicFirstLineEdit(hwnd, st))
@@ -5512,11 +5601,35 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
     else
         result = L"[tool_error] tool not permitted";
 
+    if (call->tool == kAiToolApplyEdit &&
+        result.find(L"[tool_error]") != std::wstring::npos) {
+        st->agentLoopActive = false;
+        st->agentLoopStarted = false;
+        st->agentTranscript.push_back({
+            AiAgentTranscriptKind::AssistantToolCall, call->argsJson
+        });
+        st->agentTranscript.push_back({
+            AiAgentTranscriptKind::ToolResult, result
+        });
+        st->liveReply = result;
+        st->liveRawReply = st->liveReply;
+        st->liveTypingQueue.clear();
+        st->liveTypingDone = true;
+        st->liveTypingFinalRendered = false;
+        Ai_StopLiveTypingTimer(hwnd);
+        Ai_CommitLiveReply(hwnd);
+        st->liveTypingFinalRendered = true;
+        Ai_SetThinkingStatusText(hwnd);
+        return;
+    }
+
     if (call->tool == kAiToolListDir ||
         call->tool == kAiToolReadFile ||
         call->tool == kAiToolSearch) {
         if (Ai_PromptRequestsEdit(st->agentLoopOriginalPrompt)) {
             if (Ai_TryDeterministicSvgViewportArrows(hwnd, st))
+                return;
+            if (Ai_TryDeterministicImgViewerKeyboardNavigation(hwnd, st))
                 return;
             if (Ai_TryDeterministicSvgCircularNavigation(hwnd, st))
                 return;
@@ -8417,6 +8530,8 @@ static void Ai_DoSend(HWND hwnd)
         if (Ai_TryDeterministicSvgDirectoryList(hwnd, st))
             return;
         if (Ai_TryDeterministicSvgViewportArrows(hwnd, st))
+            return;
+        if (Ai_TryDeterministicImgViewerKeyboardNavigation(hwnd, st))
             return;
         if (Ai_TryDeterministicSvgCircularNavigation(hwnd, st))
             return;

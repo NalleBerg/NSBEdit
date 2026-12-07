@@ -3809,6 +3809,8 @@ bool NsbAi_ShowEditApprovalDialog(HWND parent,
     ShowWindow(hwnd, SW_SHOW);
     Ne_ApplyDarkFrame(hwnd);
     SetForegroundWindow(hwnd);
+    PlaySoundW(L"Notification.Default", NULL,
+               SND_ALIAS | SND_ASYNC);
 
     MSG msg = {};
     while (IsWindow(hwnd) && GetMessageW(&msg, NULL, 0, 0)) {

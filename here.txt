@@ -4,61 +4,63 @@ Repository: NalleBerg/NSBEdit
 Branch: main
 
 TODAY'S STOP POINT
-- Step 9B.4 was proposed, reviewed, approved and runtime-tested successfully in Img-Viewer.
-- The project was renamed from SvgView to Img-Viewer.
-- Img-Viewer and NSBEdit both build successfully.
-- Stale project entries now open a missing-folder three-button dialog.
-- 9B.5 is the next Agent milestone.
-- 9D (new Img-Viewer application icon) is planned after 9C.
+- Restored to the known-good commit: a31b35f — Complete 9B.4 and fix stale project entries.
+- The last build is clean and the post-warm-up text-only model answers in about 1 second.
+- 9B.2–9B.4 were implemented and tested in Img-Viewer before the rollback.
+- 9B.5–9B.8 work added after the known-good commit was undone and must be redone carefully.
+- The only saved workspace change left is here.txt.
+- Do not revert to or reuse the later borked state.
 
-9B.4 PASSED
-- Runtime-tested successfully in Img-Viewer.
-- Round controls are transparent with black outlines.
-- Previous/next navigation works.
-- The image is centred in the viewport.
+KNOWN-GOOD COMMIT
+- Commit: a31b35fce07cbbc835982d1fbcc68dba14980f36
+- Commit message: Complete 9B.4 and fix stale project entries
+- The known-good state was rebuilt and installed successfully.
+- Follow-up code changes made after this commit were rolled back by full git restore.
 
-9B STATUS
-- 9B.2 — complete in-memory/disk test; sorted SVG/SVGZ directory list.
-- 9B.3 — complete helper test; previousImage()/nextImage() circular helpers.
-- 9B.4 — approved, saved, built and runtime-tested successfully in Img-Viewer.
-- 9B.5 — keyboard navigation; not started.
-- 9B.6 — x/y status numbering; not started.
-- 9B.7 — grouped undo for the full navigation upgrade; not started.
-- 9B.8 — i18n and edge-case sweep; not started.
+WORK TO REDO FROM 9B.5
+- 09:12–09:14: tried a small 9B.5/Agent resend/beep patch, then confirmed the visible glm-5.4-cloud error was a stale profile setting, not the source build.
+- The profile was reset to qwen3-coder:480b-cloud.
+- 9B.5: Left/Right keyboard navigation in Img-Viewer — recognizer redone cleanly; approval/test pending.
+- 9B.6: bottom x/y status numbering and a readable font.
+- 9B.7: grouped Undo transaction for the navigation upgrade.
+- 9B.8: i18n and edge-case sweep.
+- Reapply these incrementally, one step at a time, and test each step.
+- Commit/push only after each successful achievement.
 
-PROJECT MENU / IMG-VIEWER STATUS
-- Stale-Test Missing Folder was used to verify missing-project behavior.
-- Clicking the stale entry opens the missing-folder dialog.
-- Delete menu entry, Look up directory, and Leave as is are implemented.
-- Missing-project strings are localized in all locale files.
-- A new Img-Viewer icon is Step 9D and is deferred until after 9C.
+VISION/TEXT-MODEL HANDOFF — NEXT PRIORITY
+- Investigate the communication between the vision-enabled model and the text-only Agent model.
+- The target is a fast handoff in seconds, with no multi-minute explanation phase.
+- The image and description must not remain in the second model request.
+- Vision description and text-only Agent call should be separate, bounded, and measurable.
+- Once describing is complete, the text-only call must receive only the short description plus the concise edit prompt.
+- No full image reattachment, retry chain, or repeated tool transcript should occur.
+- Add visible phase reporting:
+  - Looking at image
+  - Image understood
+  - Asking text model
+  - Preparing edit
+- Add a practical per-phase timeout and elapsed time.
+- 9C should eventually replace the basic spinner with a scrollable verbose window.
 
-PASSED SAFETY/EDIT FEATURES
-- Agent/Suggest mode works for local and cloud models.
-- Apply_edit uses in-memory approval before disk Save.
-- Exact add/remove/replace and first-line helpers are present.
-- Undo history supports newest-to-selected rollback.
-- Manual live changes trigger an overwrite warning.
-- AI window stays active/focused after approval.
-- Reload preserves caret and first visible line.
-- Session restore preserves caret/scroll state.
-- Saved close/reopen leaves clean tabs clean.
+CURRENT PROJECT STATUS
+- NSBEdit and Img-Viewer are both built.
+- Img-Viewer has been renamed from SvgView.
+- Stale-project menu handling was verified before the rollback.
+- Answer-history persistence may need rechecking after redoing later changes.
 
 BUILD INFORMATION
-- Latest build: makeit.bat succeeded.
-- makeit.log ends with BUILD SUCCEEDED.
+- Latest known-good build: makeit.bat succeeded.
 - Latest executable: NSBEdit.exe.
-- 9B.4 recognizer was added to ollama_ai.cpp.
-- 9B.4 passed runtime testing. Img-Viewer was renamed and rebuilt successfully.
-- The stale-project menu fix also passed its runtime test.
+- Test warm-up: the first model answer can take roughly 1 minute; subsequent text-only answers are fast.
+- Img-Viewer runtime tests passed for 9B.4 before the rollback.
 
 STARTUP REMINDER
-Tomorrow morning:
-1. Install and test the latest NSBEdit build.
-2. Verify the stale project dialog remains correct after restart.
-3. Start 9B.5:
-   - Left/Right keyboard navigation in Img-Viewer;
-   - mouse and keyboard navigation produce the same result;
-   - no status-bar or unrelated changes.
-4. Commit/push 9B.5 only after the runtime test passes.
-5. Continue 9B.6–9B.8, then 9C, then 9D.
+1. Install/reopen the known-good NSBEdit build.
+2. Confirm the text-only cloud/local model is fast after warm-up.
+3. Reapply 9B.5 alone:
+   - Left/Right keyboard navigation.
+   - mouse and keyboard navigation agree.
+   - no status text or unrelated changes.
+4. Build, test, commit/push 9B.5.
+5. Reapply 9B.6, 9B.7 and 9B.8 incrementally.
+6. Fix and verify vision→text communication before 9C.
