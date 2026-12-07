@@ -14,6 +14,7 @@
 #include <commctrl.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <shobjidl.h>
 #include <string>
 #include <vector>
 #include <algorithm>
@@ -44,6 +45,7 @@
 #include "ne_ai_bootstrap.h"
 #include "ne_ai_client.h"
 #include "ollama_ai.h"
+#include "copy_ai_code.h"
 #include "ne_ftp.h"
 #include "ne_session.h"
 #include "rtf2html/ne_rtf2html_lib.h"
@@ -3512,6 +3514,7 @@ struct NsbAiEditApprovalState {
     HWND hDiff = NULL;
     HFONT hFont = NULL;
     bool approved = false;
+    std::wstring fullDiff;
 };
 
 static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
@@ -3613,31 +3616,7 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
     }
     case WM_COMMAND:
         if (LOWORD(wParam) == 1001 && st && st->hDiff) {
-            GETTEXTLENGTHEX gle = { GTL_DEFAULT, 1200 };
-            int len = (int)SendMessageW(st->hDiff, EM_GETTEXTLENGTHEX,
-                                        (WPARAM)&gle, 0);
-            if (len > 0) {
-                std::wstring text((size_t)len + 1, L'\0');
-                SendMessageW(st->hDiff, WM_GETTEXT,
-                             (WPARAM)text.size(), (LPARAM)text.data());
-                text.resize(wcslen(text.c_str()));
-                if (OpenClipboard(hwnd)) {
-                    EmptyClipboard();
-                    size_t bytes = (text.size() + 1) * sizeof(wchar_t);
-                    HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, bytes);
-                    if (hMem) {
-                        void* p = GlobalLock(hMem);
-                        if (p) {
-                            memcpy(p, text.c_str(), bytes);
-                            GlobalUnlock(hMem);
-                            SetClipboardData(CF_UNICODETEXT, hMem);
-                        } else {
-                            GlobalFree(hMem);
-                        }
-                    }
-                    CloseClipboard();
-                }
-            }
+            Ai_CopyTextToClipboard(hwnd, st->fullDiff);
             return 0;
         }
         if (LOWORD(wParam) == IDOK) {
@@ -3706,6 +3685,35 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
+void NsbAi_SetTaskbarAttention(HWND hwnd, bool active)
+{
+    if (!hwnd || !IsWindow(hwnd)) return;
+
+    HRESULT initResult = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    ITaskbarList3* taskbar = NULL;
+    if (SUCCEEDED(CoCreateInstance(CLSID_TaskbarList, NULL, CLSCTX_INPROC_SERVER,
+                                   IID_PPV_ARGS(&taskbar)))) {
+        taskbar->SetOverlayIcon(
+            hwnd,
+            NULL,
+            active ? L"NSBEdit needs attention" : L"");
+        taskbar->Release();
+    }
+    if (initResult == S_OK)
+        CoUninitialize();
+}
+
+void NsbAi_SetTaskbarAttentionForBoth(bool active)
+{
+    HWND mainHwnd = FindWindowW(L"NSBEditWnd", NULL);
+    if (mainHwnd && IsWindow(mainHwnd))
+        NsbAi_SetTaskbarAttention(mainHwnd, active);
+
+    HWND aiHwnd = FindWindowW(L"NSBEditAIWindow", NULL);
+    if (aiHwnd && IsWindow(aiHwnd))
+        NsbAi_SetTaskbarAttention(aiHwnd, active);
+}
+
 bool NsbAi_ShowEditApprovalDialog(HWND parent,
                                   const std::wstring& title,
                                   const std::wstring& message,
@@ -3733,6 +3741,7 @@ bool NsbAi_ShowEditApprovalDialog(HWND parent,
     int y = pr.top + ((pr.bottom - pr.top) - winH) / 2;
 
     NsbAiEditApprovalState st = {};
+    st.fullDiff = diff;
     EnableWindow(parent, FALSE);
     HWND hwnd = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE,
         wc.lpszClassName, title.c_str(),
@@ -3809,6 +3818,7 @@ bool NsbAi_ShowEditApprovalDialog(HWND parent,
     ShowWindow(hwnd, SW_SHOW);
     Ne_ApplyDarkFrame(hwnd);
     SetForegroundWindow(hwnd);
+    NsbAi_SetTaskbarAttentionForBoth(true);
     PlaySoundW(L"Notification.Default", NULL,
                SND_ALIAS | SND_ASYNC);
 
@@ -3822,6 +3832,7 @@ bool NsbAi_ShowEditApprovalDialog(HWND parent,
     if (parent && IsWindow(parent)) {
         EnableWindow(parent, TRUE);
         SetForegroundWindow(parent);
+        NsbAi_SetTaskbarAttentionForBoth(false);
     }
     return st.approved;
 }
@@ -17830,6 +17841,7 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
     // keyboard focus to the top-level window first, then sends WM_SETFOCUS here.
     // We forward it to the active editor so the selection is immediately live.
     case WM_SETFOCUS: {
+        NsbAi_SetTaskbarAttentionForBoth(false);
         NeTabDoc* doc = NeTabs_GetActiveDoc(hwnd);
         if (doc) {
             HWND hTarget = doc->hSci ? doc->hSci : doc->hEdit;

@@ -5277,36 +5277,106 @@ static bool Ai_TryDeterministicImgViewerStatusFont20(HWND hwnd, AiWindowState* s
     std::wstring prompt = st->agentLoopOriginalPrompt;
     std::wstring lower = prompt;
     for (wchar_t& c : lower) c = (wchar_t)towlower(c);
-    int requestedPt = 20;
-    bool stepMatch =
-        (lower.find(L"status") != std::wstring::npos &&
-         lower.find(L"bigger") != std::wstring::npos) ||
-        (lower.find(L"status") != std::wstring::npos &&
-         lower.find(L"larger") != std::wstring::npos) ||
-        (lower.find(L"number") != std::wstring::npos &&
-         lower.find(L"bigger") != std::wstring::npos);
-    for (size_t i = 0; i < lower.size(); ++i) {
-        if (lower[i] >= L'0' && lower[i] <= L'9') {
+    int requestedPt = 0;
+    int stripPx = 0;
+
+    auto parseUnitBefore = [](const std::wstring& text,
+                              const std::wstring& unit,
+                              bool lastMatch) -> int {
+        int found = 0;
+        for (size_t i = 0; i + unit.size() <= text.size(); ++i) {
+            if (text.compare(i, unit.size(), unit) != 0)
+                continue;
             size_t j = i;
-            int pt = 0;
-            while (j < lower.size() && lower[j] >= L'0' && lower[j] <= L'9') {
-                pt = pt * 10 + (lower[j] - L'0');
-                ++j;
-            }
-            if (pt > 0) {
-                size_t k = j;
-                while (k < lower.size() && lower[k] == L' ') ++k;
-                if (k + 2 <= lower.size() &&
-                    lower[k] == L'p' && lower[k + 1] == L't') {
-                    requestedPt = pt;
-                    stepMatch = true;
+            while (j > 0 && text[j - 1] == L' ') --j;
+            size_t end = j;
+            while (j > 0 && text[j - 1] >= L'0' && text[j - 1] <= L'9') --j;
+            if (end > j) {
+                int value = 0;
+                for (size_t k = j; k < end; ++k)
+                    value = value * 10 + (text[k] - L'0');
+                if (value > 0)
+                    found = value;
+                if (!lastMatch)
                     break;
+            }
+        }
+        return found;
+    };
+
+    requestedPt = 0;
+    size_t promptFontPos = lower.find(L"font");
+    if (promptFontPos != std::wstring::npos) {
+        std::wstring fontText = lower.substr(promptFontPos);
+        requestedPt = parseUnitBefore(fontText, L"px", true);
+        if (requestedPt <= 0)
+            requestedPt = parseUnitBefore(fontText, L"pt", false);
+        if (requestedPt <= 0) {
+            for (size_t i = 0; i < fontText.size(); ++i) {
+                if (fontText[i] >= L'0' && fontText[i] <= L'9') {
+                    int value = 0;
+                    while (i < fontText.size() &&
+                           fontText[i] >= L'0' && fontText[i] <= L'9') {
+                        value = value * 10 + (fontText[i] - L'0');
+                        ++i;
+                    }
+                    if (value > 0) {
+                        requestedPt = value;
+                        break;
+                    }
                 }
             }
-            i = j;
         }
     }
-    if (!stepMatch) return false;
+    if (requestedPt <= 0) {
+        for (size_t i = 0; i < lower.size(); ++i) {
+            if (lower[i] >= L'0' && lower[i] <= L'9') {
+                int value = 0;
+                size_t j = i;
+                while (j < lower.size() &&
+                       lower[j] >= L'0' && lower[j] <= L'9') {
+                    value = value * 10 + (lower[j] - L'0');
+                    ++j;
+                }
+                if (value > 0) {
+                    requestedPt = value;
+                    break;
+                }
+                i = j;
+            }
+        }
+    }
+
+    size_t stripPos = lower.find(L"strip");
+    if (stripPos != std::wstring::npos) {
+        std::wstring stripText = lower.substr(stripPos);
+        stripPx = parseUnitBefore(stripText, L"px", true);
+        if (stripPx <= 0) {
+            for (size_t i = 0; i < stripText.size(); ++i) {
+                if (stripText[i] >= L'0' && stripText[i] <= L'9') {
+                    int value = 0;
+                    while (i < stripText.size() &&
+                           stripText[i] >= L'0' && stripText[i] <= L'9') {
+                        value = value * 10 + (stripText[i] - L'0');
+                        ++i;
+                    }
+                    if (value > 0) {
+                        stripPx = value;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    bool hasFontAndStrip =
+        (lower.find(L"font") != std::wstring::npos &&
+         lower.find(L"strip") != std::wstring::npos);
+    bool hasStatusAndFont =
+        (lower.find(L"status") != std::wstring::npos &&
+         lower.find(L"font") != std::wstring::npos);
+    if (requestedPt <= 0 || stripPx <= 0 ||
+        (!hasFontAndStrip && !hasStatusAndFont))
+        return false;
 
     std::wstring fullPath, relPath;
     if (!Ai_AgentResolveEditPath(
@@ -5332,87 +5402,109 @@ static bool Ai_TryDeterministicImgViewerStatusFont20(HWND hwnd, AiWindowState* s
         return true;
     };
 
-    bool fontChanged = false;
+    auto removeMatchingStatusDeclaration =
+        [&replaceOnce](std::wstring& text, const std::wstring& name) {
+            size_t pos = text.find(name);
+            while (pos != std::wstring::npos) {
+                size_t lineStart = text.rfind(L"\n", pos);
+                lineStart = lineStart == std::wstring::npos ? 0 : lineStart + 1;
+                size_t lineEnd = text.find(L"\n", pos);
+                if (lineEnd == std::wstring::npos)
+                    lineEnd = text.size();
+                text.erase(lineStart, lineEnd - lineStart +
+                                       (lineEnd < text.size() ? 1 : 0));
+                pos = text.find(name);
+            }
+        };
+    removeMatchingStatusDeclaration(content, L"STATUS_FONT_POINT");
+    removeMatchingStatusDeclaration(content, L"STATUS_STRIP_HEIGHT");
+    removeMatchingStatusDeclaration(content, L"STATUS_FONT_PT");
+    removeMatchingStatusDeclaration(content, L"STATUS_STRIP_H");
+    removeMatchingStatusDeclaration(content, L"g_statusFontPt");
+    removeMatchingStatusDeclaration(content, L"g_statusStripHeight");
+
+    size_t commentPos = content.find(L"// Status line uses ");
+    if (commentPos != std::wstring::npos) {
+        size_t commentEnd = content.find(L"\r\n", commentPos);
+        if (commentEnd == std::wstring::npos)
+            commentEnd = content.find(L"\n", commentPos);
+        if (commentEnd != std::wstring::npos)
+            content.erase(commentPos, commentEnd - commentPos + 2);
+    }
+
     size_t fontPos = content.find(L"g_fontStatus = makeFont(");
     if (fontPos != std::wstring::npos) {
         size_t endPos = content.find(L";", fontPos);
-        if (endPos != std::wstring::npos) {
+        if (endPos != std::wstring::npos)
             content.replace(fontPos, endPos - fontPos,
-                            L"g_fontStatus = makeFont(" + std::to_wstring(requestedPt) + L", true)");
-            fontChanged = true;
-        }
-    } else {
-        fontChanged = replaceOnce(content,
-            L"        g_fontUI = makeFont(10, false);",
-            L"        g_fontUI = makeFont(10, false);\r\n"
-            L"        g_fontStatus = makeFont(20, true);\r\n");
+                L"g_fontStatus = makeFont(" +
+                std::to_wstring(requestedPt) + L", true)");
     }
-    if (!fontChanged)
+
+    bool viewChanged = false;
+    size_t viewPos = content.find(L"g_view.bottom = rc.bottom - S(");
+    if (viewPos != std::wstring::npos) {
+        size_t lineEnd = content.find(L"\r\n", viewPos);
+        if (lineEnd == std::wstring::npos)
+            lineEnd = content.find(L"\n", viewPos);
+        if (lineEnd != std::wstring::npos)
+            content.replace(viewPos, lineEnd - viewPos,
+                L"    g_view.bottom = rc.bottom - S(" +
+                std::to_wstring(stripPx) + L");");
+        viewChanged = true;
+    }
+
+    bool statusMoveChanged = false;
+    size_t movePos = content.find(L"MoveWindow(g_status,");
+    if (movePos != std::wstring::npos) {
+        size_t lineEnd = content.find(L"\r\n", movePos);
+        if (lineEnd == std::wstring::npos)
+            lineEnd = content.find(L"\n", movePos);
+        if (lineEnd != std::wstring::npos)
+            content.replace(movePos, lineEnd - movePos,
+                L"        MoveWindow(g_status, 0, rc.bottom - S(" +
+                std::to_wstring(stripPx) + L"), rc.right, S(" +
+                std::to_wstring(stripPx) + L"), TRUE);");
+        statusMoveChanged = true;
+    }
+    if (!viewChanged || !statusMoveChanged)
         return false;
 
-    int stripPx = 0;
-    for (size_t i = 0; i < lower.size(); ++i) {
-        if (lower.compare(i, 5, L"strip") == 0) {
-            size_t j = i + 5;
-            while (j < lower.size() && (lower[j] == L' ' || lower[j] == L':' || lower[j] == L't' || lower[j] == L'o'))
-                ++j;
-            if (j < lower.size() && lower[j] >= L'0' && lower[j] <= L'9') {
-                int px = 0;
-                while (j < lower.size() && lower[j] >= L'0' && lower[j] <= L'9') {
-                    px = px * 10 + (lower[j] - L'0');
-                    ++j;
-                }
-                size_t k = j;
-                while (k < lower.size() && lower[k] == L' ') ++k;
-                if (k + 2 <= lower.size() &&
-                    lower[k] == L'p' && lower[k + 1] == L'x') {
-                    stripPx = px;
-                    break;
-                }
-            }
-        }
-        if (lower[i] >= L'0' && lower[i] <= L'9') {
-            size_t j = i;
-            int px = 0;
-            while (j < lower.size() && lower[j] >= L'0' && lower[j] <= L'9') {
-                px = px * 10 + (lower[j] - L'0');
-                ++j;
-            }
-            if (px > 0) {
-                size_t k = j;
-                while (k < lower.size() && lower[k] == L' ') ++k;
-                if (k + 2 <= lower.size() &&
-                    lower[k] == L'p' && lower[k + 1] == L'x') {
-                    stripPx = px;
-                    break;
-                }
-            }
-            i = j;
-        }
-    }
-    if (stripPx <= 0)
-        return false;
-
-    replaceOnce(content,
-        L"    g_view.bottom = rc.bottom - S(20);\r\n"
-        L"    if (g_status)\r\n"
-        L"        MoveWindow(g_status, 0, rc.bottom - S(20), rc.right, S(20), TRUE);",
-        L"    g_view.bottom = rc.bottom - S(" + std::to_wstring(stripPx) + L");\r\n"
-        L"    if (g_status)\r\n"
-        L"        MoveWindow(g_status, 0, rc.bottom - S(" + std::to_wstring(stripPx) + L"), rc.right, S(" + std::to_wstring(stripPx) + L"), TRUE);");
-
-    replaceOnce(content,
-        L"        g_status = CreateWindowExW(0, L\"STATIC\", L\"\",\r\n"
-        L"            WS_CHILD | WS_VISIBLE | SS_CENTER, 0, 0, 0, 0,\r\n"
-        L"            hwnd, nullptr, g_hInst, nullptr);",
-        L"        g_status = CreateWindowExW(0, L\"STATIC\", L\"\",\r\n"
-        L"            WS_CHILD | WS_VISIBLE | SS_CENTER, 0, 0, 0, 0,\r\n"
-        L"            hwnd, nullptr, g_hInst, nullptr);\r\n"
+    const std::wstring setFont =
         L"        if (g_status && g_fontStatus)\r\n"
         L"            SendMessageW(g_status, WM_SETFONT,\r\n"
-        L"                         (WPARAM)g_fontStatus, TRUE);");
+        L"                         (WPARAM)g_fontStatus, TRUE);";
+    size_t firstSetFont = content.find(setFont);
+    if (firstSetFont != std::wstring::npos) {
+        size_t secondSetFont = content.find(setFont, firstSetFont + setFont.size());
+        if (secondSetFont != std::wstring::npos) {
+            size_t eraseEnd = secondSetFont + setFont.size();
+            if (eraseEnd < content.size() &&
+                content.compare(eraseEnd, 2, L"\r\n") == 0)
+                eraseEnd += 2;
+            else if (eraseEnd < content.size() && content[eraseEnd] == L'\n')
+                ++eraseEnd;
+            content.erase(secondSetFont, eraseEnd - secondSetFont);
+        }
+    } else {
+        replaceOnce(content,
+            L"        g_status = CreateWindowExW(0, L\"STATIC\", L\"\",\r\n"
+            L"            WS_CHILD | WS_VISIBLE | SS_CENTER, 0, 0, 0, 0,\r\n"
+            L"            hwnd, nullptr, g_hInst, nullptr);",
+            L"        g_status = CreateWindowExW(0, L\"STATIC\", L\"\",\r\n"
+            L"            WS_CHILD | WS_VISIBLE | SS_CENTER, 0, 0, 0, 0,\r\n"
+            L"            hwnd, nullptr, g_hInst, nullptr);\r\n" +
+            setFont);
+    }
 
-    if (content.find(L"g_fontStatus = makeFont(" + std::to_wstring(requestedPt) + L", true)") == std::wstring::npos ||
+    if (content.find(L"STATUS_FONT") != std::wstring::npos ||
+        content.find(L"STATUS_STRIP") != std::wstring::npos ||
+        content.find(L"g_statusFont") != std::wstring::npos ||
+        content.find(L"g_statusStrip") != std::wstring::npos)
+        return false;
+
+    if (content.find(L"g_fontStatus = makeFont(" +
+                     std::to_wstring(requestedPt) + L", true)") == std::wstring::npos ||
         content.find(L"S(" + std::to_wstring(stripPx) + L")") == std::wstring::npos)
         return false;
 
@@ -5885,6 +5977,12 @@ static bool Ai_PromptRequestsEdit(const std::wstring& prompt)
            lower.find(L"change ") != std::wstring::npos ||
            lower.find(L"update ") != std::wstring::npos ||
            lower.find(L"create ") != std::wstring::npos ||
+           lower.find(L"reduce") != std::wstring::npos ||
+           lower.find(L"decrease") != std::wstring::npos ||
+           lower.find(L"set ") != std::wstring::npos ||
+           lower.find(L"set the ") != std::wstring::npos ||
+           lower.find(L"font") != std::wstring::npos ||
+           lower.find(L"strip") != std::wstring::npos ||
            lower.find(L"fix ") != std::wstring::npos ||
            lower.find(L"step 9b.") != std::wstring::npos;
 }
@@ -5893,6 +5991,9 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
                                 const std::wstring& reply)
 {
     if (!st || !st->agentLoopActive) return;
+
+    if (Ai_TryDeterministicImgViewerStatusFont20(hwnd, st))
+        return;
 
     std::optional<AiAgentToolCall> call = Ai_ParseToolCall(reply);
     if (!call) {
@@ -9744,6 +9845,7 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         return 0;
     case WM_SETFOCUS:
         Ai_RefreshUi(hwnd);
+        NsbAi_SetTaskbarAttentionForBoth(false);
         // Put the caret straight in the query box so the user can type or paste
         // the moment the AI window gets focus, without clicking it first.
         if (HWND hInput = GetDlgItem(hwnd, IDC_AI_INPUT))
@@ -9873,6 +9975,7 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                 Ai_AppendLog(hwnd, Ne_Ls(L"AI_LOG_RETRY_FALLBACK"));
             }
             if (result->ok) {
+                NsbAi_SetTaskbarAttentionForBoth(true);
                 // Use the worker's complete reply as the authoritative text.
                 // The live-typing queue may not be fully pumped when this
                 // completion arrives (fast cloud responses especially), so

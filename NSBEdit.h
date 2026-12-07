@@ -36,6 +36,8 @@ bool Ne_ShowInputDialog(HWND parent, const wchar_t* title, const wchar_t* prompt
 // true when the user chooses Yes.  Shared so other modules (e.g. the AI panel)
 // use the same look instead of a bare MessageBox.  Implemented in NSBEdit.cpp.
 bool Ne_ShowConfirmDialog(HWND parent, const wchar_t* title, const wchar_t* message);
+void NsbAi_SetTaskbarAttention(HWND hwnd, bool active);
+void NsbAi_SetTaskbarAttentionForBoth(bool active);
 bool NsbAi_ShowEditApprovalDialog(HWND parent,
                                   const std::wstring& title,
                                   const std::wstring& message,

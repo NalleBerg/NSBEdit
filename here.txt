@@ -4,6 +4,9 @@ Repository: NalleBerg/NSBEdit
 Branch: main
 
 TODAY'S STOP POINT
+- Fixed approval-diff Copy button to copy the original complete diff instead of re-reading a truncated/altered RichEdit text range.
+- Status/font recognizer now produces direct 20→16pt and 36→32px replacement diffs; 16pt/32px approval remains pending runtime approval/testing.
+- Added taskbar attention overlay for successful AI answers and approval dialogs.
 - Rolled back to known-good commit a31b35f after the post-rollback regressions.
 - Repaired the Agent loop for no-op and tool-error stops.
 - Added completion notification sound and approval-dialog attention sound.
