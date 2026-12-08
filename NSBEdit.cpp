@@ -3517,6 +3517,50 @@ struct NsbAiEditApprovalState {
     std::wstring fullDiff;
 };
 
+static bool NsbAi_CopyApprovalDiff(HWND hwnd, const std::wstring& diff)
+{
+    if (!hwnd || diff.empty()) return false;
+
+    std::wstring text;
+    text.reserve(diff.size() + 2);
+    for (size_t i = 0; i < diff.size(); ++i) {
+        wchar_t c = diff[i];
+        if (c == L'\r') {
+            text += L"\r\n";
+            if (i + 1 < diff.size() && diff[i + 1] == L'\n') ++i;
+        } else if (c == L'\n') {
+            text += L"\r\n";
+        } else {
+            text += c;
+        }
+    }
+
+    for (int attempt = 0; attempt < 10; ++attempt) {
+        if (!OpenClipboard(hwnd)) {
+            Sleep(10);
+            continue;
+        }
+        EmptyClipboard();
+        SIZE_T bytes = (text.size() + 1) * sizeof(wchar_t);
+        HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, bytes);
+        bool copied = false;
+        if (hMem) {
+            wchar_t* dst = (wchar_t*)GlobalLock(hMem);
+            if (dst) {
+                memcpy(dst, text.c_str(), bytes);
+                GlobalUnlock(hMem);
+                copied = SetClipboardData(CF_UNICODETEXT, hMem) != NULL;
+                if (!copied) GlobalFree(hMem);
+            } else {
+                GlobalFree(hMem);
+            }
+        }
+        CloseClipboard();
+        if (copied) return true;
+    }
+    return false;
+}
+
 static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
                                                  WPARAM wParam, LPARAM lParam)
 {
@@ -3616,7 +3660,7 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
     }
     case WM_COMMAND:
         if (LOWORD(wParam) == 1001 && st && st->hDiff) {
-            Ai_CopyTextToClipboard(hwnd, st->fullDiff);
+            NsbAi_CopyApprovalDiff(hwnd, st->fullDiff);
             return 0;
         }
         if (LOWORD(wParam) == IDOK) {

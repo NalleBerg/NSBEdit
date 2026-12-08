@@ -4,6 +4,8 @@ Repository: NalleBerg/NSBEdit
 Branch: main
 
 TODAY'S STOP POINT
+- Fixed approval-diff Copy to use an exact stored diff copy with clipboard-open retries instead of re-reading the formatted RichEdit range.
+- 16pt/32px status diff shows the complete g_view.bottom, MoveWindow(g_status), and g_fontStatus replacements.
 - Fixed approval-diff Copy button to copy the original complete diff instead of re-reading a truncated/altered RichEdit text range.
 - Status/font recognizer now produces direct 20→16pt and 36→32px replacement diffs; 16pt/32px approval remains pending runtime approval/testing.
 - Added taskbar attention overlay for successful AI answers and approval dialogs.

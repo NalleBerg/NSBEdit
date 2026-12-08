@@ -1282,8 +1282,9 @@
                                                 makeFont() and both status layout lines, and removes obsolete
                                                 status constants/comments. Partial font-only diffs are rejected.
                                                 The approval Copy button copies the original full diff string
-                                                through Ai_CopyTextToClipboard instead of re-reading a potentially
-                                                truncated formatted RichEdit range.
+                                                through NsbAi_CopyApprovalDiff instead of re-reading a potentially
+                                                truncated formatted RichEdit range. Clipboard open retries and a
+                                                direct Unicode HGLOBAL preserve the complete diff tail.
                                                 Step 7: ne_profiles.cpp creates agent_edits and
                                                 agent_edit_files, with ai_agent_dev=1 hidden tracing
                                                 validated through NeAgentEdits_BeginTransaction,

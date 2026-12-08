@@ -59,9 +59,10 @@ FILES:
 
     Agent edit approval copy/status sizing:
       - The edit approval dialog stores the original full diff string. Its Copy
-        button copies that original string through Ai_CopyTextToClipboard,
-        instead of extracting a possibly truncated/altered plain-text range from
-        the formatted RichEdit control.
+        button copies that original string through NsbAi_CopyApprovalDiff,
+        with clipboard-open retries and a direct Unicode allocation. It no longer
+        extracts a plain-text range from the formatted RichEdit control, because
+        that could truncate the tail or alter whitespace.
       - The Img-Viewer status/font recognizer accepts pt/px/unspaced/bare font
         sizes and explicit strip pixel sizes.
       - Status changes must replace both g_view.bottom and MoveWindow(g_status)
