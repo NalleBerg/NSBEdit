@@ -1285,6 +1285,13 @@
                                                 through NsbAi_CopyApprovalDiff instead of re-reading a potentially
                                                 truncated formatted RichEdit range. Clipboard open retries and a
                                                 direct Unicode HGLOBAL preserve the complete diff tail.
+                                                SVG/resvg font-size requests update every
+                                                resvg_options_set_font_size(g_opt, ...) call and open the
+                                                normal approval diff. Approval and Undo confirmations restore
+                                                the exact previously foreground window.
+                                                9B.7 grouped Undo reuses one agentEditTransactionId for the
+                                                prompt and SnapshotBefore preserves each file's original
+                                                beforeBlob across later apply_edit calls.
                                                 Step 7: ne_profiles.cpp creates agent_edits and
                                                 agent_edit_files, with ai_agent_dev=1 hidden tracing
                                                 validated through NeAgentEdits_BeginTransaction,

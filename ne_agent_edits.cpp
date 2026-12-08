@@ -81,18 +81,13 @@ bool NeAgentEdits_SnapshotBefore(int64_t editId,
     sqlite3_stmt* stmt = nullptr;
     if (fileId > 0) {
         if (sqlite3_prepare_v2(db,
-            "UPDATE agent_edit_files SET before_blob=?,was_new=?,content_kind=? "
+            "UPDATE agent_edit_files SET was_new=?,content_kind=? "
             "WHERE id=?;",
             -1, &stmt, nullptr) != SQLITE_OK)
             return false;
-        if (beforeBlob.empty())
-            sqlite3_bind_null(stmt, 1);
-        else
-            sqlite3_bind_blob(stmt, 1, beforeBlob.data(),
-                              (int)beforeBlob.size(), SQLITE_TRANSIENT);
-        sqlite3_bind_int(stmt, 2, wasNew ? 1 : 0);
-        sqlite3_bind_int(stmt, 3, contentKind);
-        sqlite3_bind_int64(stmt, 4, fileId);
+        sqlite3_bind_int(stmt, 1, wasNew ? 1 : 0);
+        sqlite3_bind_int(stmt, 2, contentKind);
+        sqlite3_bind_int64(stmt, 3, fileId);
     } else {
         if (sqlite3_prepare_v2(db,
             "INSERT INTO agent_edit_files(edit_id,path,before_blob,after_blob,"

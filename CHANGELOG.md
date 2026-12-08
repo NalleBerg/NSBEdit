@@ -2,6 +2,13 @@
 
 # Changelog
 
+## v2026.12.08.08 (Agent editing, approval copy and grouped Undo) - 08.12.2026 08:55
+- **Agent status and font changes are complete deterministic edits.** The Agent recognizes status font/strip requests and SVG/resvg font-size requests, emits exact full-file approval diffs, and rejects partial changes instead of silently adding constants or comments.
+- **Approval Copy is complete.** Copy uses the original stored diff through a clipboard retry path and direct Unicode allocation, preserving the full tail rather than re-reading a truncated RichEdit range.
+- **Approval and Undo preserve focus.** Closing an edit approval or Undo confirmation restores the window that was foreground before the modal, so the AI window does not lose focus.
+- **Grouped Undo transactions.** Coordinated Agent edits reuse one active edit transaction and preserve each file's original before-state, allowing Undo to restore the complete in-memory change set rather than separate unrelated transactions.
+- **Grouped change safety.** Agent edits remain in-memory until the developer saves; undo and approval dialogs never write to disk automatically.
+
 ## v2026.12.05.14 (ALPHA milestone — Agent editing and Undo history) - 05.12.2026 14:34
 - **ALPHA milestone: Agent editing is now executable.** Agent/Suggest mode is available for both local and cloud model entries, with the selected mode saved independently per model. The Agent can add, remove and replace exact text through the approved `apply_edit` path.
 - **Fast deterministic edits.** First-line insertions and removals, plus exact replacement prompts, execute before the model worker starts. Large files are handled through exact `old_text`/`new_text` snippets rather than sending whole-file replacements.

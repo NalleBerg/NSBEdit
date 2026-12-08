@@ -70,6 +70,15 @@ FILES:
       - No status sizing values or constants are hardcoded as hidden recognizer
         constants in the generated Img-Viewer diff. Actual pt/px values come from
         the developer prompt and are emitted as direct makeFont/S() replacements.
+      - SVG/resvg font-size requests are recognized independently and update every
+        resvg_options_set_font_size(g_opt, ...) call in add_resvg.ps1.
+      - Approval and Undo confirmations record the foreground window before opening
+        and restore that exact window afterward; they do not unconditionally send
+        focus back to the editor or AI parent.
+      - Each Agent prompt starts a new transaction. Multiple apply_edit calls during
+        that prompt reuse the same transaction ID. SnapshotBefore preserves the
+        original before-state for a file; later RecordAfter calls update only the
+        after-state, so Undo can restore the complete coordinated change set.
 
   Text wrapping:
     - Both RichEdit panes are created without horizontal scrolling.

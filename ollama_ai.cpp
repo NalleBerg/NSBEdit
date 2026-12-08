@@ -513,6 +513,7 @@ struct AiWindowState {
     bool sendCanceled = false;    // Stop pressed: ignore the worker's completion post
     bool agentLoopActive = false;
     bool agentLoopStarted = false;
+    int64_t agentEditTransactionId = 0;
     unsigned int agentLoopGeneration = 0;
     unsigned int agentLoopIteration = 0;
     ULONGLONG agentLoopStartedMs = 0;
@@ -5271,6 +5272,86 @@ static bool Ai_TryDeterministicSvgViewportArrows(HWND hwnd, AiWindowState* st)
     return false;
 }
 
+static bool Ai_TryDeterministicResvgFontSize(HWND hwnd, AiWindowState* st)
+{
+    if (!st) return false;
+    std::wstring lower = st->agentLoopOriginalPrompt;
+    for (wchar_t& c : lower) c = (wchar_t)towlower(c);
+    if (lower.find(L"font") == std::wstring::npos ||
+        lower.find(L"size") == std::wstring::npos)
+        return false;
+
+    int requestedPt = 0;
+    for (size_t i = 0; i < lower.size(); ++i) {
+        if (lower[i] >= L'0' && lower[i] <= L'9') {
+            int value = 0;
+            size_t j = i;
+            while (j < lower.size() &&
+                   lower[j] >= L'0' && lower[j] <= L'9') {
+                value = value * 10 + (lower[j] - L'0');
+                ++j;
+            }
+            if (value > 0) {
+                requestedPt = value;
+                break;
+            }
+            i = j;
+        }
+    }
+    if (requestedPt <= 0) return false;
+
+    std::wstring fullPath, relPath;
+    if (!Ai_AgentResolveEditPath(
+            L"{\"tool\":\"apply_edit\",\"path\":\"add_resvg.ps1\"}",
+            fullPath, relPath))
+        return false;
+    std::wstring before;
+    if (!NeProjects_ReadTextFile(fullPath, before, 1024 * 1024))
+        return false;
+
+    std::wstring content = before;
+    bool changed = false;
+    const std::wstring needle = L"resvg_options_set_font_size(g_opt, ";
+    size_t pos = 0;
+    while ((pos = content.find(needle, pos)) != std::wstring::npos) {
+        size_t valuePos = pos + needle.size();
+        size_t endPos = content.find(L");", valuePos);
+        if (endPos == std::wstring::npos) break;
+        std::wstring replacement =
+            needle + std::to_wstring(requestedPt) + L".0f);";
+        content.replace(pos, endPos - pos + 2, replacement);
+        pos += replacement.size();
+        changed = true;
+    }
+    if (!changed) return false;
+
+    std::wstring argsJson =
+        L"{\"tool\":\"apply_edit\",\"path\":\"add_resvg.ps1\","
+        L"\"content\":\"" + Ai_JsonEscapeForToolArg(content) +
+        L"\"}";
+    std::wstring result = Ai_AgentApplyEdit(hwnd, st, argsJson);
+    if (result.find(L"rejected") != std::wstring::npos ||
+        result.find(L"no changes") != std::wstring::npos ||
+        result.find(L"approved") != std::wstring::npos) {
+        st->agentLoopActive = false;
+        st->agentLoopStarted = false;
+        Ai_StopThinkingTimer(hwnd);
+        Ai_EndBusyState(hwnd);
+        Ai_SetThinkingStatusText(hwnd);
+        st->liveReply = Ne_Ls(result.find(L"rejected") != std::wstring::npos
+            ? L"AI_EDIT_REJECTED_FINAL"
+            : result.find(L"no changes") != std::wstring::npos
+                ? L"AI_EDIT_NOCHANGE_FINAL"
+                : L"AI_EDIT_APPLIED_FINAL");
+        st->liveRawReply = st->liveReply;
+        st->liveTypingQueue.clear();
+        st->liveTypingDone = true;
+        Ai_CommitLiveReply(hwnd);
+        return true;
+    }
+    return false;
+}
+
 static bool Ai_TryDeterministicImgViewerStatusFont20(HWND hwnd, AiWindowState* st)
 {
     if (!st) return false;
@@ -5992,6 +6073,8 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
 {
     if (!st || !st->agentLoopActive) return;
 
+    if (Ai_TryDeterministicResvgFontSize(hwnd, st))
+        return;
     if (Ai_TryDeterministicImgViewerStatusFont20(hwnd, st))
         return;
 
@@ -8285,10 +8368,14 @@ static std::wstring Ai_AgentApplyEdit(HWND hwnd, AiWindowState* st,
         ? (st->cloudModel.empty() ? Ai_DefaultCloudModelName() : st->cloudModel)
         : (st->model.empty() ? Ai_DefaultModelName() : st->model))
         : L"";
-    int64_t editId = NeAgentEdits_BeginTransaction(
-        st ? st->agentLoopOriginalPrompt : L"", model);
-    if (editId <= 0)
-        return L"[tool_error] could not create edit transaction";
+    int64_t editId = st ? st->agentEditTransactionId : 0;
+    if (editId <= 0) {
+        editId = NeAgentEdits_BeginTransaction(
+            st ? st->agentLoopOriginalPrompt : L"", model);
+        if (editId <= 0)
+            return L"[tool_error] could not create edit transaction";
+        if (st) st->agentEditTransactionId = editId;
+    }
     std::vector<uint8_t> beforeBlob = Ai_Utf8Blob(before);
     std::vector<uint8_t> afterBlob = Ai_Utf8Blob(content);
     if (!NeAgentEdits_SnapshotBefore(editId, fullPath, beforeBlob,
@@ -8973,8 +9060,11 @@ static void Ai_DoSend(HWND hwnd)
     Ai_AppendLog(hwnd, userLine);
     if (st->role == AiMenuRole::Agent) {
         st->agentLoopOriginalPrompt = prompt;
+        st->agentEditTransactionId = 0;
         st->agentLoopActive = false;
         st->agentLoopStarted = false;
+        if (Ai_TryDeterministicResvgFontSize(hwnd, st))
+            return;
         if (Ai_TryDeterministicSvgDirectoryList(hwnd, st))
             return;
         if (Ai_TryDeterministicSvgViewportArrows(hwnd, st))

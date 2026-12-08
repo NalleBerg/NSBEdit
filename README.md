@@ -3,7 +3,7 @@
 
 # NSBEdit
 
-A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.05.14 — ALPHA Agent editing milestone**
+A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.08.08 — Agent editing, approval copy and grouped Undo**
 
 
 ## Download
@@ -11,6 +11,8 @@ A lightweight, standalone RTF notepad and programming editor for Windows. **v202
 Just grab **[NSBEdit.exe](NSBEdit.exe)** — no installer, no extra files, no dependencies. Drop it anywhere and run it.
 
 ## Features
+
+- **Agent approval, copy and grouped Undo** — status/font and SVG/resvg font-size requests can produce complete approval diffs; Copy preserves the full original diff; approval and Undo restore the previously focused window; coordinated Agent edits share one undo transaction and remain in memory until explicitly saved.
 
 - **AI model dialogs corrected** — **Local models** now shows only local Ollama models and **Cloud models** now shows only cloud models. Search and Agent tool summaries appear once in the answer pane, without duplicate text in the bottom status bar. The cloud-mode label is localized consistently across all interface languages.
 

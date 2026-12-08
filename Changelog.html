@@ -1,6 +1,16 @@
 <h2 style="text-align: center; background-color: #e8f4f8; padding: 15px; border-radius: 5px; margin-bottom: 20px;"><span style="color: #0066cc;">&#x1F4DD; NSBEdit &mdash; Standalone RTF Notepad and Programming Editor</span></h2>
 <h3 style="text-align: center;">&nbsp;</h3>
-<p style="text-align: center; font-size: 14px; color: #666; margin-bottom: 30px;"><strong>Latest Update:</strong> 5 December 2026 &mdash; 05.12.2026 (14:34)<br />Lightweight portable RTF notepad and programming editor for Windows. Drop the exe anywhere and run.</p>
+<p style="text-align: center; font-size: 14px; color: #666; margin-bottom: 30px;"><strong>Latest Update:</strong> 8 December 2026 &mdash; 08.12.2026 (08:55)<br />Lightweight portable RTF notepad and programming editor for Windows. Drop the exe anywhere and run.</p>
+
+<h3 style="text-align: center;"><span style="color: #ff0000;">NSBEdit Version 2026.12.08.08 (Agent editing, approval copy and grouped Undo)</span></h3>
+<p><strong>Agent editing, approval copy and grouped Undo (08.12.2026 08:55):</strong></p>
+<ul>
+<li><strong>Agent status and font changes are complete deterministic edits.</strong> Status font/strip requests and SVG/resvg font-size requests now emit exact approval diffs and reject partial font-only or strip-only changes.</li>
+<li><strong>Approval Copy preserves the full diff.</strong> Copy uses the original stored diff through a clipboard retry path and direct Unicode allocation instead of re-reading the formatted RichEdit range.</li>
+<li><strong>Approval and Undo preserve focus.</strong> Closing a modal restores the exact previously focused window, keeping the AI window in focus when it started the action.</li>
+<li><strong>Grouped Undo transactions.</strong> Coordinated Agent edits reuse one transaction and preserve each file's original before-state for complete in-memory rollback.</li>
+<li><strong>In-memory safety remains intact.</strong> No Agent approval or Undo action writes to disk automatically; the developer still explicitly saves.</li>
+</ul>
 
 <h3 style="text-align: center;"><span style="color: #ff0000;">NSBEdit Version 2026.12.05.14 (ALPHA milestone &mdash; Agent editing and Undo history)</span></h3>
 <p><strong>ALPHA milestone &mdash; Agent editing and Undo history (05.12.2026 14:34):</strong></p>

@@ -3502,12 +3502,18 @@ bool NsbAi_ShowUndoConfirmationDialog(HWND parent,
                                       const std::wstring& title,
                                       const std::wstring& message)
 {
+    HWND previousForeground = GetForegroundWindow();
     NeDialogButtonSpec btns[2] = {
         { IDCANCEL, Ls(L"BTN_CANCEL"), NeBtnTone::Blue,  IDI_INFORMATION, 0 },
         { IDYES,    Ls(L"BTN_YES"),    NeBtnTone::Green, IDI_WARNING,     0 },
     };
-    return Ne_ShowChoiceDialog(parent, title.c_str(), message,
-                               btns, 2, IDCANCEL) == IDYES;
+    bool confirmed = Ne_ShowChoiceDialog(parent, title.c_str(), message,
+                                        btns, 2, IDCANCEL) == IDYES;
+    if (previousForeground && IsWindow(previousForeground))
+        SetForegroundWindow(previousForeground);
+    else if (parent && IsWindow(parent))
+        SetForegroundWindow(parent);
+    return confirmed;
 }
 
 struct NsbAiEditApprovalState {
@@ -3786,6 +3792,7 @@ bool NsbAi_ShowEditApprovalDialog(HWND parent,
 
     NsbAiEditApprovalState st = {};
     st.fullDiff = diff;
+    HWND previousForeground = GetForegroundWindow();
     EnableWindow(parent, FALSE);
     HWND hwnd = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE,
         wc.lpszClassName, title.c_str(),
@@ -3875,7 +3882,13 @@ bool NsbAi_ShowEditApprovalDialog(HWND parent,
     }
     if (parent && IsWindow(parent)) {
         EnableWindow(parent, TRUE);
+    }
+    if (previousForeground && IsWindow(previousForeground)) {
+        SetForegroundWindow(previousForeground);
+    } else if (parent && IsWindow(parent)) {
         SetForegroundWindow(parent);
+    }
+    if (parent && IsWindow(parent)) {
         NsbAi_SetTaskbarAttentionForBoth(false);
     }
     return st.approved;

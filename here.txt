@@ -4,6 +4,10 @@ Repository: NalleBerg/NSBEdit
 Branch: main
 
 TODAY'S STOP POINT
+- Release version 2026.12.08.08 prepared; build, commit and push pending.
+- Undo confirmation restores the exact previously focused window and keeps the AI window from losing focus.
+- Fixed approval dialog to restore the exact previously focused window instead of explicitly changing focus to the parent window.
+- [~] 9B.7 grouped undo: Agent apply_edit now reuses one active transaction across coordinated turns; original before-state is preserved for each file.
 - Fixed approval-diff Copy to use an exact stored diff copy with clipboard-open retries instead of re-reading the formatted RichEdit range.
 - 16pt/32px status diff shows the complete g_view.bottom, MoveWindow(g_status), and g_fontStatus replacements.
 - Fixed approval-diff Copy button to copy the original complete diff instead of re-reading a truncated/altered RichEdit text range.
@@ -26,7 +30,7 @@ COMPLETED FIXES
 - [x] Worktree restored to known-good source where later changes were risky.
 
 CURRENTLY UNRESOLVED
-- 9B.6 status approval diffs must be runtime-tested and compiled in Img-Viewer.
+- [~] 9B.6 status approval diffs: 16pt/32px approved and Img-Viewer compiled/runtime-tested successfully; approval Copy button still needs a copy/paste retest.
 - Ensure no approval/no-change ambiguity remains for already-complete 9B.6 states.
 - Vision→text model handoff still needs exact phase timing and timeout verification.
 - Answer-history persistence and reopening need a clean retest after the next commit.

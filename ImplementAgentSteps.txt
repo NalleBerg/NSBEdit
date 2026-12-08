@@ -197,7 +197,8 @@
       - Build: makeit.bat -> install/test -> commit if pass.
     
     9B.6 — Add x/y file numbering to the status line
-      - Status: recognizer supports dynamic pt/px requests; runtime approval pending.
+        - Status: recognizer supports dynamic pt/px requests; 16pt/32px approved and
+          Img-Viewer runtime-tested successfully.
       - Show the current 1-based image index and total image count.
       - Format: 1/12, 2/12, ..., 12/12 (localized label if needed).
       - Update immediately on open, previous, next and folder change.
@@ -206,6 +207,7 @@
       - Build: makeit.bat -> install/test -> commit if pass.
     
     9B.7 — Group the feature into one undo transaction
+        - Status: implementation added; runtime Undo test pending.
       - Record all file snapshots before the coordinated upgrade.
       - Record all after-images after implementation.
       - Undo removes/reverts the complete navigation feature in one confirmed action.
