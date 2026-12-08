@@ -1292,6 +1292,17 @@
                                                 9B.7 grouped Undo reuses one agentEditTransactionId for the
                                                 prompt and SnapshotBefore preserves each file's original
                                                 beforeBlob across later apply_edit calls.
+                                                9C operation log reuses the spinner dialog as a completed,
+                                                scrollable operation detail window. The normal spinner closes
+                                                automatically; the bottom-left Operation log button reopen
+                                                the stored prompt/progress/tool/completion text with Copy/Dismiss.
+                                                The button width is measured from localized text, and the
+                                                AI_OPERATION_LOG_BTN/TITLE keys exist in every UI locale.
+                                                The latest log is persisted as ai.operation_log in the SQLite
+                                                settings store and restored on AI-window open. A new send resets
+                                                the log; live entries append prompt/model/thinking/tool/result/
+                                                approval/memory/completion stages. Exact target matching and
+                                                final Dismiss/Copy/runtime behavior remain 9C validation items.
                                                 Step 7: ne_profiles.cpp creates agent_edits and
                                                 agent_edit_files, with ai_agent_dev=1 hidden tracing
                                                 validated through NeAgentEdits_BeginTransaction,

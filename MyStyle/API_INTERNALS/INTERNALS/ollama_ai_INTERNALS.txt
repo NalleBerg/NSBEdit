@@ -79,6 +79,20 @@ FILES:
         that prompt reuse the same transaction ID. SnapshotBefore preserves the
         original before-state for a file; later RecordAfter calls update only the
         after-state, so Undo can restore the complete coordinated change set.
+      - 9C operation log: each send starts a prompt detail text in AiWindowState.
+        Search/tool/progress/completion lines append to it. The spinner closes
+        automatically at send completion. The bottom-left Operation log button
+        reopens a scrollable completed SpinnerDialog with Copy and Dismiss, using
+        the stored text rather than rebuilding it from the answer pane.
+      - The Operation log status button uses Ai_MeasureButtonWidth(), so it adapts
+        to translated text and window DPI. AI_OPERATION_LOG_BTN and
+        AI_OPERATION_LOG_TITLE exist in every embedded UI locale.
+      - The latest operation log is persisted under ai.operation_log in NeProfiles
+        SQLite settings and restored by Ai_LoadPrefs. Ai_StartOperationLog resets
+        it for each new query; Ai_OperationLogAppend appends live stages and caps
+        storage at 250,000 wide characters. 9C runtime validation is still required
+        for exact edit matching, answer-pane separation, spinner stability, Copy
+        and Dismiss behavior, and complete tool/result logging.
 
   Text wrapping:
     - Both RichEdit panes are created without horizontal scrolling.

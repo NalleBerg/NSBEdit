@@ -51,6 +51,7 @@
 #define IDC_AI_STOP_BTN           1961
 #define IDC_AI_PREV_BTN           1962
 #define IDC_AI_NEXT_BTN           1963
+#define IDC_AI_OPERATION_LOG      1964
 #define IDC_AI_MANAGE_INSTALLED_LIST  1970
 #define IDC_AI_MANAGE_POPULAR_LIST    1971
 #define IDC_AI_MANAGE_NAME_EDIT       1972
@@ -472,6 +473,7 @@ struct AiWindowState {
     HWND hSendBtn = NULL;
     HWND hStopBtn = NULL;
     HWND hCopyBtn = NULL;
+    HWND hOperationLogBtn = NULL;
     HWND hClearBtn = NULL;
     HWND hCloseBtn = NULL;
     HWND hUndoHistoryLabel = NULL;
@@ -527,6 +529,7 @@ struct AiWindowState {
     std::vector<std::string> lastImages;    // images of the in-flight send, restored on Stop
     SpinnerDialog* spinner = NULL;
     std::wstring answerCopyText;
+    std::wstring operationLog;
     std::vector<HWND> answerBlocks;
     std::wstring answerIntroText;
     std::wstring answerRawMarkdown;
@@ -983,6 +986,9 @@ static bool Ai_CopyAnswerText(HWND hwndLog);
 static void Ai_HistoryRemember(AiWindowState* st, const std::wstring& prompt,
                                const std::vector<std::string>& images);
 static bool Ai_HistoryBrowse(HWND hwnd, AiWindowState* st, int delta);
+static void Ai_OperationLogAppend(HWND hwnd, const std::wstring& text);
+static void Ai_StartOperationLog(HWND hwnd, const std::wstring& prompt);
+static void Ai_ShowOperationLog(HWND hwnd);
 static void Ai_DoSend(HWND hwnd);
 static void Ai_StopSend(HWND hwnd);
 static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
@@ -1215,6 +1221,16 @@ static void Ai_LoadPrefs(AiWindowState* st)
     // was closed); ask the daemon and adopt its real sign-in state.
     Ai_ReconcileSignInState(st);
     Ai_LoadHistory();
+    saved.clear();
+    if (NeProfiles_GetStrSetting("ai.operation_log", "", saved) && !saved.empty()) {
+        int wlen = MultiByteToWideChar(CP_UTF8, 0, saved.c_str(), -1, NULL, 0);
+        if (wlen > 1) {
+            std::wstring wide((size_t)wlen, L'\0');
+            MultiByteToWideChar(CP_UTF8, 0, saved.c_str(), -1, &wide[0], wlen);
+            wide.resize((size_t)wlen - 1);
+            st->operationLog = std::move(wide);
+        }
+    }
 }
 
 static std::wstring Ai_BuildSummary(const AiWindowState* st)
@@ -2143,6 +2159,10 @@ static void Ai_ClearRenderedAnswer(HWND hwnd)
 
     st->answerRawMarkdown.clear();
     st->answerCopyText.clear();
+    st->operationLog.clear();
+    NeProfiles_SetStrSetting("ai.operation_log", "");
+    if (st->hOperationLogBtn)
+        EnableWindow(st->hOperationLogBtn, FALSE);
     st->answerContentHeight = 0;
     st->answerScrollY = 0;
     st->answerWheelAccum = 0;
@@ -3221,8 +3241,8 @@ static void Ai_AppendLog(HWND hwnd, const std::wstring& line)
 // paint until it returns).
 static void Ai_SearchStatus(HWND hwnd, const std::wstring& text)
 {
-    (void)hwnd;
-    (void)text;
+    if (!text.empty())
+        Ai_OperationLogAppend(hwnd, text);
 }
 
 // Two-argument "%s … %s" formatter (Ai_FormatLocaleText only fills one).
@@ -3318,49 +3338,7 @@ static void Ai_AppendAgentActivity(HWND hwnd, const std::wstring& summary)
 {
     AiWindowState* st = (AiWindowState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     if (!st) return;
-    HWND hLog = st->hLog;
-    if (!hLog || !IsWindow(hLog)) {
-        hLog = GetDlgItem(hwnd, IDC_AI_LOG);
-        st->hLog = hLog;
-    }
-    if (!hLog) return;
-
-    static const CHARFORMAT2W kLabel = []() {
-        CHARFORMAT2W cf = {}; cf.cbSize = sizeof(cf);
-        cf.dwMask = CFM_FACE | CFM_SIZE | CFM_COLOR | CFM_BACKCOLOR | CFM_BOLD;
-        cf.dwEffects = CFE_BOLD;
-        cf.yHeight = MulDiv(11, 20, 1);
-        cf.crTextColor = RGB(0, 105, 180);
-        cf.crBackColor = RGB(232, 244, 252);
-        lstrcpyW(cf.szFaceName, L"Segoe UI");
-        return cf;
-    }();
-    static const CHARFORMAT2W kSummary = []() {
-        CHARFORMAT2W cf = {}; cf.cbSize = sizeof(cf);
-        cf.dwMask = CFM_FACE | CFM_SIZE | CFM_COLOR | CFM_BACKCOLOR | CFM_BOLD;
-        cf.yHeight = MulDiv(12, 20, 1);
-        cf.crTextColor = RGB(32, 32, 32);
-        cf.crBackColor = RGB(232, 244, 252);
-        lstrcpyW(cf.szFaceName, L"Segoe UI");
-        return cf;
-    }();
-    static const CHARFORMAT2W kReset = []() {
-        CHARFORMAT2W cf = {}; cf.cbSize = sizeof(cf);
-        cf.dwMask = CFM_FACE | CFM_SIZE | CFM_COLOR | CFM_BACKCOLOR;
-        cf.yHeight = MulDiv(12, 20, 1);
-        cf.crTextColor = RGB(0, 0, 0);
-        cf.crBackColor = RGB(255, 255, 255);
-        lstrcpyW(cf.szFaceName, L"Segoe UI");
-        return cf;
-    }();
-
-    Ai_AppendRichRun(hLog, L"\r\n", nullptr, &kReset, false);
-    Ai_AppendRichRun(hLog, std::wstring(Ne_Ls(L"AI_AGENT_ACTIVITY")) + L"\r\n",
-                     &kLabel, &kReset, false);
-    Ai_AppendRichRun(hLog, L"\u2022 " + summary + L"\r\n",
-                     &kSummary, &kReset, false);
-    Ai_AppendRichRun(hLog, L"\r\n", nullptr, &kReset, true);
-    if (st->hLogSb) msb_notify_content_changed(st->hLogSb);
+    Ai_OperationLogAppend(hwnd, L"Action: " + summary);
 }
 
 static void Ai_StreamChunkCallback(void* context, const std::wstring& chunk)
@@ -3389,7 +3367,8 @@ static void Ai_BeginBusyState(HWND hwnd)
         // Mirror the window's Stop button inside the spinner, below the animation.
         st->spinner->SetTitle(Ne_Ls(L"AI_WAIT_TITLE"));
         st->spinner->SetStopButton(Ne_Ls(L"BTN_STOP"), [hwnd]() { Ai_StopSend(hwnd); });
-        st->spinner->Show(Ne_Ls(L"AI_WAKING_OLLAMA"));
+        if (!st->operationLog.empty())
+            st->spinner->ShowLiveDetail(st->operationLog);
     }
     if (st->hSendBtn) {
         EnableWindow(st->hSendBtn, FALSE);
@@ -3414,6 +3393,55 @@ static void Ai_EndBusyState(HWND hwnd)
     if (st->hStopBtn) {
         EnableWindow(st->hStopBtn, FALSE);
     }
+}
+
+static void Ai_OperationLogAppend(HWND hwnd, const std::wstring& text)
+{
+    AiWindowState* st = (AiWindowState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    if (!st || text.empty()) return;
+    if (!st->operationLog.empty())
+        st->operationLog += L"\r\n";
+    st->operationLog += text;
+    if (st->operationLog.size() > 250000)
+        st->operationLog.erase(0, st->operationLog.size() - 250000);
+    NeProfiles_SetStrSetting("ai.operation_log", Ai_WideToUtf8(st->operationLog));
+    if (st->spinner && st->spinner->IsCompleted())
+        st->spinner->UpdateDetail(st->operationLog);
+    else if (st->spinner)
+        st->spinner->UpdateLiveDetail(st->operationLog);
+    if (st->hOperationLogBtn) {
+        EnableWindow(st->hOperationLogBtn, TRUE);
+        InvalidateRect(st->hOperationLogBtn, NULL, TRUE);
+        UpdateWindow(st->hOperationLogBtn);
+    }
+}
+
+static void Ai_StartOperationLog(HWND hwnd, const std::wstring& prompt)
+{
+    AiWindowState* st = (AiWindowState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    if (!st) return;
+    st->operationLog = L"Prompt:\r\n" + prompt;
+    NeProfiles_SetStrSetting("ai.operation_log", Ai_WideToUtf8(st->operationLog));
+    if (st->hOperationLogBtn) {
+        EnableWindow(st->hOperationLogBtn, TRUE);
+        InvalidateRect(st->hOperationLogBtn, NULL, TRUE);
+        UpdateWindow(st->hOperationLogBtn);
+    }
+}
+
+static void Ai_ShowOperationLog(HWND hwnd)
+{
+    AiWindowState* st = (AiWindowState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    if (!st || st->operationLog.empty()) return;
+    if (st->spinner) {
+        st->spinner->Hide();
+        delete st->spinner;
+        st->spinner = NULL;
+    }
+    SpinnerDialog* dialog = new SpinnerDialog(hwnd);
+    dialog->SetTitle(Ne_Ls(L"AI_OPERATION_LOG_TITLE"));
+    dialog->Complete(st->operationLog, true);
+    st->spinner = dialog;
 }
 
 static void Ai_StopLiveTypingTimer(HWND hwnd)
@@ -5275,6 +5303,13 @@ static bool Ai_TryDeterministicSvgViewportArrows(HWND hwnd, AiWindowState* st)
 static bool Ai_TryDeterministicResvgFontSize(HWND hwnd, AiWindowState* st)
 {
     if (!st) return false;
+    Ai_StartOperationLog(hwnd, st->agentLoopOriginalPrompt);
+    Ai_OperationLogAppend(hwnd, L"Mode: Agent");
+    Ai_StartOperationLog(hwnd, st->agentLoopOriginalPrompt);
+    Ai_OperationLogAppend(hwnd, L"Model: " +
+        (st->cloudMode
+            ? (st->cloudModel.empty() ? Ai_DefaultCloudModelName() : st->cloudModel)
+            : (st->model.empty() ? Ai_DefaultModelName() : st->model)));
     std::wstring lower = st->agentLoopOriginalPrompt;
     for (wchar_t& c : lower) c = (wchar_t)towlower(c);
     if (lower.find(L"font") == std::wstring::npos ||
@@ -6092,6 +6127,39 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
             return;
         if (Ai_TryDeterministicFirstLineEdit(hwnd, st))
             return;
+        if (Ai_PromptRequestsEdit(st->agentLoopOriginalPrompt)) {
+            ++st->agentLoopIteration;
+            if (st->agentLoopIteration > 12 ||
+                GetTickCount64() - st->agentLoopStartedMs > 5 * 60 * 1000) {
+                st->agentLoopActive = false;
+                st->agentLoopStarted = false;
+                Ai_AppendLog(hwnd, L"[Agent] stopped: iteration or time limit reached");
+                return;
+            }
+            std::wstring resend =
+                st->agentLoopPrompt +
+                L"\n\n[AGENT LOOP GUARD]\n"
+                L"The developer requested an edit. Do not return a final answer or explain "
+                L"the change manually. Emit exactly one complete apply_edit tool block now.\n";
+            st->agentLoopPrompt = resend;
+            Ai_StopLiveTypingTimer(hwnd);
+            Ai_AppendLog(hwnd, L"[Agent] Edit response had no tool call - requesting apply_edit");
+            Ai_StartSendWorker(
+                hwnd,
+                resend,
+                st->agentLoopOriginalPrompt,
+                st->agentLoopModel,
+                st->agentLoopFallback,
+                0,
+                {},
+                {},
+                st->agentLoopImages,
+                false,
+                {},
+                {},
+                false);
+            return;
+        }
         st->agentLoopActive = false;
         st->agentLoopStarted = false;
         return;
@@ -6109,6 +6177,13 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
     st->agentTranscript.push_back({
         AiAgentTranscriptKind::AssistantToolCall, call->argsJson
     });
+    std::wstring toolDetail = L"Tool call: " + std::wstring(call->tool);
+    std::wstring path, query;
+    if (Ai_JsonFindStringField(call->argsJson, L"path", path))
+        toolDetail += L" — path: " + path;
+    if (Ai_JsonFindStringField(call->argsJson, L"query", query))
+        toolDetail += L" — query: " + query;
+    Ai_OperationLogAppend(hwnd, toolDetail);
 
     std::wstring result;
     if (call->tool == kAiToolListDir)
@@ -6121,6 +6196,8 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
         result = Ai_AgentApplyEdit(hwnd, st, call->argsJson);
     else
         result = L"[tool_error] tool not permitted";
+
+    Ai_OperationLogAppend(hwnd, L"Tool result: " + result);
 
     if (call->tool == kAiToolApplyEdit &&
         result.find(L"[tool_error]") != std::wstring::npos) {
@@ -6135,6 +6212,7 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
         st->agentTranscript.push_back({
             AiAgentTranscriptKind::ToolResult, result
         });
+        Ai_OperationLogAppend(hwnd, L"Tool result: " + result);
         st->liveReply = result;
         st->liveRawReply = st->liveReply;
         st->liveTypingQueue.clear();
@@ -8343,10 +8421,81 @@ static std::wstring Ai_AgentApplyEdit(HWND hwnd, AiWindowState* st,
         if (oldText.empty())
             return L"[tool_error] old_text cannot be empty";
         size_t pos = before.find(oldText);
-        if (pos == std::wstring::npos)
-            return L"[tool_error] old_text not found in target file";
-        content = before;
-        content.replace(pos, oldText.size(), newText);
+        if (pos == std::wstring::npos) {
+            bool originalCrlf = before.find(L"\r\n") != std::wstring::npos;
+            auto normalizeLineEndings = [](const std::wstring& text) {
+                std::wstring out;
+                out.reserve(text.size());
+                for (size_t i = 0; i < text.size(); ++i) {
+                    if (text[i] == L'\r') {
+                        out += L'\n';
+                        if (i + 1 < text.size() && text[i + 1] == L'\n') ++i;
+                    } else {
+                        out += text[i];
+                    }
+                }
+                return out;
+            };
+            std::wstring normalizedBefore = normalizeLineEndings(before);
+            std::wstring normalizedOld = normalizeLineEndings(oldText);
+            std::wstring normalizedNew = normalizeLineEndings(newText);
+            size_t normalizedPos = normalizedBefore.find(normalizedOld);
+            bool fallbackReplaced = false;
+            if (normalizedPos == std::wstring::npos) {
+                std::vector<std::wstring> lines;
+                size_t lp = 0;
+                while (lp < normalizedOld.size()) {
+                    size_t le = normalizedOld.find(L'\n', lp);
+                    std::wstring line = normalizedOld.substr(lp,
+                        le == std::wstring::npos ? std::wstring::npos : le - lp);
+                    while (!line.empty() && (line.front() == L' ' || line.front() == L'\t'))
+                        line.erase(line.begin());
+                    while (!line.empty() && (line.back() == L' ' || line.back() == L'\t'))
+                        line.pop_back();
+                    if (!line.empty()) lines.push_back(line);
+                    if (le == std::wstring::npos) break;
+                    lp = le + 1;
+                }
+                if (lines.size() >= 2) {
+                    size_t start = normalizedBefore.find(lines.front());
+                    size_t end = normalizedBefore.find(lines.back(), start);
+                    if (start != std::wstring::npos && end != std::wstring::npos &&
+                        end >= start) {
+                        end += lines.back().size();
+                        normalizedBefore.replace(start, end - start,
+                                                 normalizedNew.empty()
+                                                     ? L"" : normalizedNew);
+                        normalizedPos = start;
+                        fallbackReplaced = true;
+                        Ai_OperationLogAppend(hwnd, L"Retry: matched exact first/last lines in " + relPath);
+                        content = normalizedBefore;
+                        if (originalCrlf) {
+                            std::wstring crlfContent;
+                            for (wchar_t c : content)
+                                crlfContent += c == L'\n' ? L"\r\n" : std::wstring(1, c);
+                            content = crlfContent;
+                        }
+                    }
+                }
+            }
+            if (!fallbackReplaced && normalizedPos == std::wstring::npos) {
+                Ai_OperationLogAppend(hwnd, L"Error: old_text not found in " + relPath +
+                    L"; exact snippet length " + std::to_wstring(oldText.size()));
+                return L"[tool_error] old_text not found in target file";
+            }
+            if (!fallbackReplaced) {
+                content = normalizedBefore;
+                content.replace(normalizedPos, normalizedOld.size(), normalizedNew);
+                if (originalCrlf) {
+                    std::wstring crlfContent;
+                    for (wchar_t c : content) crlfContent += c == L'\n' ? L"\r\n" : std::wstring(1, c);
+                    content = crlfContent;
+                }
+            }
+        } else {
+            content = before;
+            content.replace(pos, oldText.size(), newText);
+        }
     }
     if (before == content)
         return L"[apply_edit] no changes";
@@ -8354,15 +8503,20 @@ static std::wstring Ai_AgentApplyEdit(HWND hwnd, AiWindowState* st,
     std::wstring diff = Ai_BuildAgentEditDiff(relPath, before, content);
     std::wstring approvalMessage =
         std::wstring(Ne_Ls(L"AI_EDIT_APPROVE_MSG")) + L"\r\n\r\n" + diff;
+    Ai_OperationLogAppend(hwnd, L"Approval: proposed edit for " + relPath);
     bool approved = NsbAi_ShowEditApprovalDialog(
         hwnd,
         Ne_Ls(L"AI_EDIT_APPROVE_TITLE"),
         approvalMessage,
         diff);
-    if (!approved)
+    if (!approved) {
+        Ai_OperationLogAppend(hwnd, L"Rejected: edit approval declined");
         return L"[apply_edit] rejected by user";
+    }
+    Ai_OperationLogAppend(hwnd, L"Approval: approved " + relPath);
     if (!NsbAi_ApplyInMemoryEdit(fullPath, content))
         return L"[tool_error] could not apply edit to in-memory tab";
+    Ai_OperationLogAppend(hwnd, L"Memory write: updated " + relPath);
 
     std::wstring model = st ? (st->cloudMode
         ? (st->cloudModel.empty() ? Ai_DefaultCloudModelName() : st->cloudModel)
@@ -9037,6 +9191,12 @@ static void Ai_DoSend(HWND hwnd)
     st->lastPrompt = prompt;
     st->lastImages = std::move(inputImages);
     st->pendingImages.clear();
+    Ai_StartOperationLog(hwnd, prompt);
+    Ai_OperationLogAppend(hwnd, L"Model: " +
+        (st->cloudMode
+            ? (st->cloudModel.empty() ? Ai_DefaultCloudModelName() : st->cloudModel)
+            : (st->model.empty() ? Ai_DefaultModelName() : st->model)));
+    Ai_OperationLogAppend(hwnd, L"Thinking: waiting for model output");
     st->sendCanceled = false;
     NeAiClient_ResetCancel();
 
@@ -9563,10 +9723,24 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             S(10), S(470), S(240), S(22), hwnd, (HMENU)(UINT_PTR)IDC_AI_STATUS_TIMER, GetModuleHandleW(NULL), NULL);
         if (hStatusTimer && st->hFont) SendMessageW(hStatusTimer, WM_SETFONT, (WPARAM)st->hFont, TRUE);
 
+        HWND hOperationLog = CreateWindowExW(0, L"BUTTON",
+            Ne_Ls(L"AI_OPERATION_LOG_BTN"),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+            S(10), S(470),
+            Ai_MeasureButtonWidth(Ne_Ls(L"AI_OPERATION_LOG_BTN")),
+            S(34), hwnd,
+            (HMENU)(UINT_PTR)IDC_AI_OPERATION_LOG, GetModuleHandleW(NULL), NULL);
+        if (hOperationLog && st->hFont)
+            SendMessageW(hOperationLog, WM_SETFONT, (WPARAM)st->hFont, TRUE);
+        if (hOperationLog) EnableWindow(hOperationLog, FALSE);
+        if (hOperationLog && st->operationLog.empty() == false)
+            EnableWindow(hOperationLog, TRUE);
+
         st->hHeader = hHdr;
         st->hInput = hInput;
         st->hStatus = hStatus;
         st->hStatusTimer = hStatusTimer;
+        st->hOperationLogBtn = hOperationLog;
         st->hSendBtn = hSend;
         st->hStopBtn = hStop;
         st->hCopyBtn = hCopy;
@@ -9608,7 +9782,7 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         RECT rc; GetClientRect(hwnd, &rc);
         int pad = S(10);
         int hdrH = S(24);
-        int statusH = S(18);
+        int statusH = S(40);
         int buttonH = S(34);
         int gap = S(6);
         int undoH = S(34);
@@ -9617,6 +9791,9 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         HWND hInput = GetDlgItem(hwnd, IDC_AI_INPUT);
         HWND hStatus = GetDlgItem(hwnd, IDC_AI_STATUS);
         HWND hStatusTimer = st->hStatusTimer ? st->hStatusTimer : GetDlgItem(hwnd, IDC_AI_STATUS_TIMER);
+        HWND hOperationLog = st->hOperationLogBtn
+            ? st->hOperationLogBtn
+            : GetDlgItem(hwnd, IDC_AI_OPERATION_LOG);
         HWND hUndoLabel = st->hUndoHistoryLabel;
         HWND hUndoHistory = st->hUndoHistory;
         HWND hUndoBtn = st->hUndoBtn;
@@ -9679,7 +9856,19 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             SetWindowPos(st->hLog, NULL, 0, 0, std::max(1, (int)hrc.right), std::max(1, (int)hrc.bottom), SWP_NOZORDER | SWP_NOACTIVATE);
         }
         if (st->hLogSb) msb_reposition(st->hLogSb);
-        if (hStatus) SetWindowPos(hStatus, NULL, pad, rc.bottom - pad - statusH, std::max(0, (int)rc.right - 2 * pad - S(250)), statusH, SWP_NOZORDER | SWP_NOACTIVATE);
+        int operationLogW =
+            Ai_MeasureButtonWidth(Ne_Ls(L"AI_OPERATION_LOG_BTN"));
+        if (hOperationLog)
+            SetWindowPos(hOperationLog, NULL, pad,
+                         rc.bottom - pad - S(34), operationLogW, S(34),
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+        int statusLeft = pad + (hOperationLog ? operationLogW + S(8) : 0);
+        int statusRight = std::max(statusLeft, (int)rc.right - pad - S(240));
+        if (hStatus)
+            SetWindowPos(hStatus, NULL, statusLeft,
+                         rc.bottom - pad - statusH,
+                         std::max(0, statusRight - statusLeft),
+                         statusH, SWP_NOZORDER | SWP_NOACTIVATE);
         if (hStatusTimer) SetWindowPos(hStatusTimer, NULL, std::max(pad, (int)rc.right - pad - S(240)), rc.bottom - pad - statusH, S(240), statusH, SWP_NOZORDER | SWP_NOACTIVATE);
         if (wParam == SIZE_MAXIMIZED || wParam == SIZE_RESTORED)
             if (s_aiGeometryReady && !s_aiClosing) Ai_SaveWinPlacement(hwnd);
@@ -9900,6 +10089,9 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         case IDC_AI_UNDO_BTN:
             Ai_UndoThroughSelected(hwnd);
             return 0;
+        case IDC_AI_OPERATION_LOG:
+            Ai_ShowOperationLog(hwnd);
+            return 0;
         case IDC_AI_COPY_BTN:
             SendMessageW(hwnd, WM_COMMAND, IDM_AI_LOG_COPY, 0);
             return 0;
@@ -9989,6 +10181,7 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
     case WM_AI_PROGRESS: {
         auto* text = (std::wstring*)lParam;
         if (text) {
+            Ai_OperationLogAppend(hwnd, *text);
             if (st && st->spinner) st->spinner->SetText(*text);
             delete text;
         }
@@ -10010,6 +10203,10 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
     case WM_AI_SEND_APPEND: {
         auto* chunk = (AiStreamChunk*)lParam;
         if (st && chunk && !chunk->chunk.empty()) {
+            std::wstring chunkText = chunk->chunk;
+            Ai_UnescapeModelText(chunkText);
+            if (!chunkText.empty())
+                Ai_OperationLogAppend(hwnd, L"Response: " + chunkText);
             if (st->liveReply.empty() && st->liveTypingQueue.empty()) {
                 Ai_SetThinkingStatusText(hwnd);
             }
@@ -10055,6 +10252,11 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             }
         }
         Ai_EndBusyState(hwnd);
+        Ai_OperationLogAppend(hwnd, result && result->ok
+            ? L"100% - Complete"
+            : L"Complete - " + (result && !result->error.empty()
+                ? result->error
+                : Ne_Ls(L"AI_LOG_NO_RESPONSE")));
         if (result) {
             if (st) {
                 st->liveTypingDone = true;
@@ -10130,6 +10332,19 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             return TRUE;
         }
         if (DRAWITEMSTRUCT* dis = (DRAWITEMSTRUCT*)lParam) {
+            if (dis->CtlID == IDC_AI_OPERATION_LOG) {
+                AiDialogData temp = {};
+                temp.buttonCount = 1;
+                temp.buttons[0] = AiButtonSpec{
+                    IDC_AI_OPERATION_LOG,
+                    Ne_Ls(L"AI_OPERATION_LOG_BTN"),
+                    AiBtnTone::Blue,
+                    Ai_MeasureButtonWidth(Ne_Ls(L"AI_OPERATION_LOG_BTN")),
+                    true
+                };
+                Ai_DrawButton(dis, &temp);
+                return TRUE;
+            }
             if (dis->CtlID == IDC_AI_UNDO_BTN) {
                 AiDialogData temp = {};
                 temp.buttonCount = 1;

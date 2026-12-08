@@ -214,7 +214,9 @@
       - Test: apply, undo, verify no disk writes, then reapply one step.
       - Build: makeit.bat -> install/test -> commit if pass.
     
-    9B.8 — i18n and edge-case sweep
+    9B.8 — i18n and edge-case sweep — SKIPPED for now
+      - Deferred: the remaining Img-Viewer edge cases will be exercised naturally
+        while the Agent is taught to handle the project correctly during 9C.
       - Add locale keys only for visible labels/tooltips/status text.
       - Test zero-image, one-image and mixed-image folders.
       - Test spaces, non-ASCII filenames and paths.
@@ -222,6 +224,11 @@
       - Build: makeit.bat -> install/test -> commit if pass.
 
     [ ] STEP 9C — Verbose spinner window and edit-loop completion
+      - Status: first increment implemented — spinner closes normally and the
+        bottom-left Operation log button reopens stored scrollable detail.
+      - Runtime follow-up: exact edit matching, answer-pane separation, verbose
+        tool/result log population, fixed spinner dimensions and Dismiss/Copy-all
+        reliability must be verified before this step is marked done.
       - Replace or extend the existing Please Wait/spinner popup with a larger
         owner-draw dialog that stays readable while a model/tool is running.
       - Show the active operation: sending, searching files, reading a file,

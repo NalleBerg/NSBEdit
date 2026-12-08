@@ -35,6 +35,24 @@ public:
     // text: New message to display
     void SetText(const std::wstring& text);
 
+    // Switch to the completed state: show a scrollable detail pane and
+    // Copy/Dismiss controls. When keepOpen is false, Hide() is called after
+    // the completed state is set.
+    void Complete(const std::wstring& detail, bool keepOpen);
+
+    // Copy the current RichEdit selection, or the complete detail text when
+    // no selection is active.
+    void CopyDetail();
+
+    // Update an already-open completed detail dialog with live text.
+    void UpdateDetail(const std::wstring& detail);
+    bool IsCompleted() const { return m_completed; }
+
+    // Switch an active spinner into a live operation-log viewport while
+    // retaining the spinner animation and optional Stop button.
+    void ShowLiveDetail(const std::wstring& detail);
+    void UpdateLiveDetail(const std::wstring& detail);
+
     // Set the title-bar caption (defaults to "Please Wait"). Call before Show()
     // to localise the caption.
     void SetTitle(const std::wstring& title);
@@ -58,6 +76,13 @@ private:
     HWND m_hTextCtrl;
     HWND m_hStopBtn = NULL;
     HFONT m_hStopFont = NULL;
+    HWND m_hDetail = NULL;
+    HWND m_hCopyBtn = NULL;
+    HWND m_hDismissBtn = NULL;
+    HFONT m_hDetailFont = NULL;
+    HFONT m_hCompletionFont = NULL;
+    std::wstring m_detail;
+    bool m_completed = false;
     std::wstring m_stopLabel;
     std::wstring m_title = L"Please Wait";
     std::function<void()> m_onStop;

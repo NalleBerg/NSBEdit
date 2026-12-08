@@ -1,57 +1,39 @@
 NSBEdit resume handoff
-Written: 2026-12-07
+Written: 2026-12-08
 Repository: NalleBerg/NSBEdit
 Branch: main
 
 TODAY'S STOP POINT
-- Release version 2026.12.08.08 prepared; build, commit and push pending.
-- Undo confirmation restores the exact previously focused window and keeps the AI window from losing focus.
-- Fixed approval dialog to restore the exact previously focused window instead of explicitly changing focus to the parent window.
-- [~] 9B.7 grouped undo: Agent apply_edit now reuses one active transaction across coordinated turns; original before-state is preserved for each file.
-- Fixed approval-diff Copy to use an exact stored diff copy with clipboard-open retries instead of re-reading the formatted RichEdit range.
-- 16pt/32px status diff shows the complete g_view.bottom, MoveWindow(g_status), and g_fontStatus replacements.
-- Fixed approval-diff Copy button to copy the original complete diff instead of re-reading a truncated/altered RichEdit text range.
-- Status/font recognizer now produces direct 20→16pt and 36→32px replacement diffs; 16pt/32px approval remains pending runtime approval/testing.
-- Added taskbar attention overlay for successful AI answers and approval dialogs.
-- Rolled back to known-good commit a31b35f after the post-rollback regressions.
-- Repaired the Agent loop for no-op and tool-error stops.
-- Added completion notification sound and approval-dialog attention sound.
-- Redid 9B.5 keyboard navigation recognizer and 9B.6 status/font recognizer.
-- 9B.6 now supports a dynamic positive integer pt size and explicit px strip size.
-- 20pt/36px and 16pt/32px test dialogs showed the recognizer can create complete diffs.
-- The source currently needs final runtime verification before commit/push.
+- Release version 2026.12.08.11 prepared; build, package, commit and push pending.
+- 9B.8 skipped/deferred: Img-Viewer i18n and edge cases continue through 9C runtime work.
+- 9C live operation log exists, but runtime validation is not complete.
+- Persisted log uses ai.operation_log in the shared SQLite settings database.
+- Remaining critical tests:
+  - new query overwrites the previous log;
+  - prompt/model/thinking/tool-call/tool-result/approval/memory/disk/completion lines are all present;
+  - exact apply_edit old_text failures are safe and never silently stop without a retry/error;
+  - activity text no longer replaces the answer pane;
+  - spinner stays fixed-size while detail text changes;
+  - Dismiss closes and Copy selection/all work;
+  - completed log remains readable and reopenable after app/window restart.
 
-COMPLETED FIXES
-- [x] 9B.4 round controls compile and pass runtime test.
-- [x] 9B.5 Left/Right recognition implemented; no-change guard stops cleanly.
-- [x] 9B.6 status x/y recognition implemented; dynamic font/strip values added.
-- [x] apply_edit tool-error responses stop the Agent loop immediately.
-- [x] Completion beep: Notification.Default for successful answers and approval dialogs.
-- [x] Worktree restored to known-good source where later changes were risky.
+COMPLETED
+- 9B.4 round/viewport controls implemented and runtime-tested.
+- 9B.5 keyboard navigation implemented.
+- 9B.6 status font/strip sizing implemented and runtime-tested.
+- 9B.7 grouped edit transaction implementation added.
+- Operation log status button and localized text added.
+- Dynamic owner-draw button width uses Ai_MeasureButtonWidth.
+- Operation log is saved/restored through NeProfiles string settings.
+- Live spinner/detail viewport added.
 
-CURRENTLY UNRESOLVED
-- [~] 9B.6 status approval diffs: 16pt/32px approved and Img-Viewer compiled/runtime-tested successfully; approval Copy button still needs a copy/paste retest.
-- Ensure no approval/no-change ambiguity remains for already-complete 9B.6 states.
-- Vision→text model handoff still needs exact phase timing and timeout verification.
-- Answer-history persistence and reopening need a clean retest after the next commit.
-- 9B.7 grouped Undo and 9B.8 i18n/edge cases remain not started.
-- 9C verbose scrollable spinner/window, notifications and copy/dismiss remain pending.
-- 9D Img-Viewer icon remains pending until 9C.
-
-NEXT MORNING
-1. Install/rebuild the latest NSBEdit executable.
-2. Test 9B.6 status size request:
-   - set 16pt + 32px;
-   - set 20pt + 36px;
-   - repeat the same request and verify no-change result;
-   - approve only a complete font+strip diff.
-3. Build/test Img-Viewer after approval.
-4. Commit/push 9B.6 only after runtime pass.
-5. Continue 9B.7 then 9B.8.
-6. Then fix vision→text phase communication and implement 9C.
+UNRESOLVED
+- multi-file Agent edits need stronger exact-text matching and verification;
+- log formatting and answer-pane separation need final runtime polish;
+- Dismiss/copy behavior needs final runtime verification;
+- 9C notification, 9D icon and 9B.8 remain pending.
 
 BUILD INFORMATION
-- Latest build: makeit.bat succeeded.
-- Latest executable: NSBEdit.exe.
-- Known-good commit: a31b35f.
-- Current incremental source changes are 9B.5/9B.6 recognizers and Agent loop fixes.
+- Build command: makeit.bat
+- Latest source build succeeded at 2026-12-08.
+- Commit/push required only after this release package is complete.

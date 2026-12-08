@@ -1,5 +1,12 @@
 # Changelog
 
+## v2026.12.08.11 (Agent operation log and 9C spinner foundation) - 08.12.2026 11:13
+- **Live operation log foundation.** The AI window now tracks a latest operation log for prompts, model selection, thinking, tool calls/results, approvals, memory writes and completion.
+- **SQLite persistence.** The latest operation log is stored under `ai.operation_log`, restored on reopen, and overwritten by the next query.
+- **Localized status button.** The Operation log button is owner-drawn, dynamically measured and translated in all 14 embedded UI locales.
+- **Runtime follow-up remains open.** Exact edit matching, answer-pane separation, complete log population, fixed spinner sizing and Dismiss/Copy reliability are still under 9C testing.
+- **9B.8 deferred.** Img-Viewer i18n and edge-case sweep work continues naturally through 9C runtime testing.
+
 # Changelog
 
 ## v2026.12.08.08 (Agent editing, approval copy and grouped Undo) - 08.12.2026 08:55

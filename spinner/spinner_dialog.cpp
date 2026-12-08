@@ -1,12 +1,16 @@
 #include "spinner_dialog.h"
 #include <algorithm>
 #include <map>
+#include <cstring>
+#include <richedit.h>
 
 // Static map to associate HWND with SpinnerDialog instance
 static std::map<HWND, SpinnerDialog*> g_spinnerInstances;
 
 // Control id of the optional Stop button.
 #define SPINNER_STOP_BTN_ID 1001
+#define SPINNER_COPY_BTN_ID 1002
+#define SPINNER_DISMISS_BTN_ID 1003
 
 static HFONT Spinner_CreatePointFont(HWND hwnd, int ptSize, const wchar_t* face)
 {
@@ -197,6 +201,28 @@ void SpinnerDialog::CreateDialogWindow() {
     // Optional Stop button (only when a handler was set).
     EnsureStopButton();
 
+    LoadLibraryW(L"Msftedit.dll");
+    m_hDetail = CreateWindowExW(WS_EX_CLIENTEDGE, L"RICHEDIT50W", L"",
+        WS_CHILD | ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL | ES_READONLY,
+        0, 0, 10, 10, m_hDialog, NULL, hInstance, NULL);
+    m_hDetailFont = Spinner_CreatePointFont(m_hDialog, 10, L"Segoe UI");
+    if (m_hDetail && m_hDetailFont)
+        SendMessageW(m_hDetail, WM_SETFONT, (WPARAM)m_hDetailFont, TRUE);
+
+    m_hCopyBtn = CreateWindowExW(0, L"BUTTON", L"Copy",
+        WS_CHILD | BS_OWNERDRAW,
+        0, 0, 110, 34, m_hDialog,
+        (HMENU)(UINT_PTR)SPINNER_COPY_BTN_ID, hInstance, NULL);
+    m_hDismissBtn = CreateWindowExW(0, L"BUTTON", L"Dismiss",
+        WS_CHILD | BS_OWNERDRAW,
+        0, 0, 110, 34, m_hDialog,
+        (HMENU)(UINT_PTR)SPINNER_DISMISS_BTN_ID, hInstance, NULL);
+    m_hCompletionFont = Spinner_CreatePointFont(m_hDialog, 12, L"Segoe UI");
+    if (m_hCopyBtn && m_hCompletionFont)
+        SendMessageW(m_hCopyBtn, WM_SETFONT, (WPARAM)m_hCompletionFont, TRUE);
+    if (m_hDismissBtn && m_hCompletionFont)
+        SendMessageW(m_hDismissBtn, WM_SETFONT, (WPARAM)m_hCompletionFont, TRUE);
+
     // Start timer
     SetTimer(m_hDialog, 1, 60, NULL);
 }
@@ -303,7 +329,19 @@ void SpinnerDialog::LayoutForText(const std::wstring& text) {
 void SpinnerDialog::Show(const std::wstring& text) {
     CreateDialogWindow();
     if (!m_hDialog) return;
-    
+
+    m_completed = false;
+    KillTimer(m_hDialog, 1);
+    SetTimer(m_hDialog, 1, 60, NULL);
+    if (m_hDetail) ShowWindow(m_hDetail, SW_HIDE);
+    if (m_hCopyBtn) ShowWindow(m_hCopyBtn, SW_HIDE);
+    if (m_hDismissBtn) ShowWindow(m_hDismissBtn, SW_HIDE);
+    if (m_hSpinnerCtrl) ShowWindow(m_hSpinnerCtrl, SW_SHOW);
+    if (m_hStopBtn) ShowWindow(m_hStopBtn, SW_SHOW);
+    if (m_hTextCtrl) ShowWindow(m_hTextCtrl, SW_SHOW);
+    if (HWND hIcon = GetWindow(m_hDialog, GW_CHILD))
+        ShowWindow(hIcon, SW_SHOW);
+
     SetText(text);
     LayoutForText(text);
     ShowWindow(m_hDialog, SW_SHOWNA);   // show without stealing focus (keep editing)
@@ -330,8 +368,13 @@ void SpinnerDialog::Hide() {
         m_hSpinnerCtrl = NULL;
         m_hTextCtrl = NULL;
         m_hStopBtn = NULL;
+        m_hDetail = NULL;
+        m_hCopyBtn = NULL;
+        m_hDismissBtn = NULL;
     }
     if (m_hStopFont) { DeleteObject(m_hStopFont); m_hStopFont = NULL; }
+    if (m_hDetailFont) { DeleteObject(m_hDetailFont); m_hDetailFont = NULL; }
+    if (m_hCompletionFont) { DeleteObject(m_hCompletionFont); m_hCompletionFont = NULL; }
     m_visible = false;
 }
 
@@ -341,6 +384,316 @@ void SpinnerDialog::SetText(const std::wstring& text) {
         UpdateWindow(m_hTextCtrl);
     }
     LayoutForText(text);
+}
+
+void SpinnerDialog::Complete(const std::wstring& detail, bool keepOpen) {
+    m_detail = detail;
+    m_completed = true;
+    if (!m_hDialog || !IsWindow(m_hDialog)) {
+        if (!keepOpen) return;
+        CreateDialogWindow();
+        if (!m_hDialog) return;
+    }
+
+    KillTimer(m_hDialog, 1);
+    if (HWND hIcon = GetWindow(m_hDialog, GW_CHILD))
+        ShowWindow(hIcon, SW_HIDE);
+    if (m_hSpinnerCtrl) ShowWindow(m_hSpinnerCtrl, SW_HIDE);
+    if (m_hStopBtn) ShowWindow(m_hStopBtn, SW_HIDE);
+
+    if (m_hTextCtrl) {
+        SetWindowTextW(m_hTextCtrl, L"Operation complete");
+        ShowWindow(m_hTextCtrl, SW_SHOW);
+    }
+    if (m_hDetail) {
+        SetWindowTextW(m_hDetail, L"");
+        SendMessageW(m_hDetail, EM_SETSEL, 0, 0);
+        size_t pos = 0;
+        while (pos < m_detail.size()) {
+            size_t end = m_detail.find_first_of(L"\r\n", pos);
+            std::wstring line = m_detail.substr(pos, end == std::wstring::npos
+                                                   ? std::wstring::npos
+                                                   : end - pos);
+            if (end != std::wstring::npos) {
+                pos = end + 1;
+                if (pos < m_detail.size() && m_detail[pos] == L'\n') ++pos;
+            } else pos = m_detail.size();
+
+            CHARFORMAT2W cf = {};
+            cf.cbSize = sizeof(cf);
+            cf.dwMask = CFM_FACE | CFM_SIZE | CFM_COLOR | CFM_BOLD | CFM_ITALIC;
+            lstrcpyW(cf.szFaceName, L"Segoe UI");
+            cf.yHeight = 200;
+            cf.crTextColor = RGB(40, 40, 40);
+            cf.dwEffects = 0;
+
+            if (line.rfind(L"Prompt:", 0) == 0 ||
+                line.rfind(L"Model:", 0) == 0) {
+                cf.crTextColor = RGB(20, 95, 170);
+                cf.dwEffects = CFE_BOLD;
+            } else if (line.rfind(L"Thinking:", 0) == 0 ||
+                       line.rfind(L"Response:", 0) == 0) {
+                cf.crTextColor = RGB(120, 120, 120);
+                cf.dwEffects = CFE_ITALIC;
+            } else if (line.rfind(L"Tool call:", 0) == 0 ||
+                       line.rfind(L"Action:", 0) == 0 ||
+                       line.rfind(L"Reading:", 0) == 0 ||
+                       line.rfind(L"Searching:", 0) == 0 ||
+                       line.rfind(L"Running:", 0) == 0) {
+                cf.crTextColor = RGB(20, 130, 145);
+                cf.dwEffects = CFE_BOLD;
+            } else if (line.rfind(L"Tool result:", 0) == 0 ||
+                       line.rfind(L"Memory write:", 0) == 0 ||
+                       line.rfind(L"Disk write:", 0) == 0) {
+                cf.crTextColor = RGB(25, 135, 70);
+                cf.dwEffects = CFE_BOLD;
+            } else if (line.rfind(L"Approval:", 0) == 0 ||
+                       line.rfind(L"100%", 0) == 0 ||
+                       line.rfind(L"Complete:", 0) == 0) {
+                cf.crTextColor = line.rfind(L"100%", 0) == 0
+                    ? RGB(20, 145, 70) : RGB(190, 120, 20);
+                cf.dwEffects = CFE_BOLD;
+            } else if (line.rfind(L"Error:", 0) == 0 ||
+                       line.rfind(L"Stopped:", 0) == 0 ||
+                       line.rfind(L"Rejected:", 0) == 0) {
+                cf.crTextColor = RGB(190, 45, 45);
+                cf.dwEffects = CFE_BOLD;
+            }
+            SendMessageW(m_hDetail, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&cf);
+            SendMessageW(m_hDetail, EM_REPLACESEL, FALSE, (LPARAM)(line + L"\r\n").c_str());
+        }
+        SendMessageW(m_hDetail, EM_SETSEL, 0, 0);
+        SendMessageW(m_hDetail, EM_SCROLLCARET, 0, 0);
+        ShowWindow(m_hDetail, SW_SHOW);
+    }
+    if (m_hCopyBtn) ShowWindow(m_hCopyBtn, SW_SHOW);
+    if (m_hDismissBtn) ShowWindow(m_hDismissBtn, SW_SHOW);
+
+    RECT wr = { 0, 0, 920, 620 };
+    AdjustWindowRectEx(&wr, WS_POPUP | WS_CAPTION, FALSE, WS_EX_DLGMODALFRAME);
+    int winW = wr.right - wr.left;
+    int winH = wr.bottom - wr.top;
+    int x = 0, y = 0;
+    if (m_hParent && IsWindow(m_hParent)) {
+        RECT pr = {};
+        GetWindowRect(m_hParent, &pr);
+        x = pr.left + ((pr.right - pr.left) - winW) / 2;
+        y = pr.top + ((pr.bottom - pr.top) - winH) / 2;
+    } else {
+        x = (GetSystemMetrics(SM_CXSCREEN) - winW) / 2;
+        y = (GetSystemMetrics(SM_CYSCREEN) - winH) / 2;
+    }
+    SetWindowPos(m_hDialog, NULL, x, y, winW, winH,
+                 SWP_NOACTIVATE | SWP_NOZORDER);
+    SetWindowTextW(m_hDialog, L"Operation complete");
+
+    if (m_hTextCtrl)
+        SetWindowPos(m_hTextCtrl, NULL, 20, 16, 880, 28,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+    if (m_hDetail)
+        SetWindowPos(m_hDetail, NULL, 20, 52, 880, 470,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+    if (m_hCopyBtn)
+        SetWindowPos(m_hCopyBtn, NULL, 330, 462, 120, 34,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+    if (m_hDismissBtn)
+        SetWindowPos(m_hDismissBtn, NULL, 470, 462, 120, 34,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+
+    if (keepOpen) {
+        ShowWindow(m_hDialog, SW_SHOWNA);
+        UpdateWindow(m_hDialog);
+        m_visible = true;
+    } else {
+        Hide();
+    }
+}
+
+void SpinnerDialog::CopyDetail() {
+    if (!m_hDetail || !IsWindow(m_hDetail)) return;
+    std::wstring text;
+    CHARRANGE range = {};
+    SendMessageW(m_hDetail, EM_EXGETSEL, 0, (LPARAM)&range);
+    if (range.cpMin != range.cpMax) {
+        int len = range.cpMax - range.cpMin;
+        text.assign((size_t)len + 1, L'\0');
+        TEXTRANGEW tr = {};
+        tr.chrg = range;
+        tr.lpstrText = text.data();
+        LRESULT copied = SendMessageW(m_hDetail, EM_GETTEXTRANGE, 0, (LPARAM)&tr);
+        if (copied > 0) text.resize((size_t)copied);
+        else text.clear();
+    } else {
+        text = m_detail;
+    }
+    if (text.empty()) return;
+    for (int attempt = 0; attempt < 10; ++attempt) {
+        if (!OpenClipboard(m_hDialog)) {
+            Sleep(10);
+            continue;
+        }
+        EmptyClipboard();
+        SIZE_T bytes = (text.size() + 1) * sizeof(wchar_t);
+        HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, bytes);
+        bool copied = false;
+        if (hMem) {
+            wchar_t* dst = (wchar_t*)GlobalLock(hMem);
+            if (dst) {
+                memcpy(dst, text.c_str(), bytes);
+                GlobalUnlock(hMem);
+                copied = SetClipboardData(CF_UNICODETEXT, hMem) != NULL;
+                if (!copied) GlobalFree(hMem);
+            } else {
+                GlobalFree(hMem);
+            }
+        }
+        CloseClipboard();
+        if (copied) return;
+    }
+}
+
+void SpinnerDialog::UpdateDetail(const std::wstring& detail) {
+    if (!m_completed || !m_hDetail || !IsWindow(m_hDetail)) return;
+    m_detail = detail;
+    SetWindowTextW(m_hDetail, L"");
+    SendMessageW(m_hDetail, EM_SETSEL, 0, 0);
+    size_t pos = 0;
+    while (pos < m_detail.size()) {
+        size_t end = m_detail.find_first_of(L"\r\n", pos);
+        std::wstring line = m_detail.substr(pos, end == std::wstring::npos ? std::wstring::npos : end - pos);
+        if (end != std::wstring::npos) {
+            pos = end + 1;
+            if (pos < m_detail.size() && m_detail[pos] == L'\n') ++pos;
+        } else pos = m_detail.size();
+        CHARFORMAT2W cf = {};
+        cf.cbSize = sizeof(cf);
+        cf.dwMask = CFM_FACE | CFM_SIZE | CFM_COLOR | CFM_BOLD | CFM_ITALIC;
+        lstrcpyW(cf.szFaceName, L"Segoe UI");
+        cf.yHeight = 200;
+        cf.crTextColor = RGB(40,40,40);
+        cf.dwEffects = 0;
+        if (line.rfind(L"Prompt:",0)==0 || line.rfind(L"Model:",0)==0) {
+            cf.crTextColor=RGB(20,95,170); cf.dwEffects=CFE_BOLD;
+        } else if (line.rfind(L"Thinking:",0)==0 || line.rfind(L"Response:",0)==0) {
+            cf.crTextColor=RGB(120,120,120); cf.dwEffects=CFE_ITALIC;
+        } else if (line.rfind(L"Tool call:",0)==0 || line.rfind(L"Action:",0)==0 ||
+                   line.rfind(L"Reading:",0)==0 || line.rfind(L"Searching:",0)==0 ||
+                   line.rfind(L"Running:",0)==0) {
+            cf.crTextColor=RGB(20,130,145); cf.dwEffects=CFE_BOLD;
+        } else if (line.rfind(L"Tool result:",0)==0 || line.rfind(L"Memory write:",0)==0 ||
+                   line.rfind(L"Disk write:",0)==0) {
+            cf.crTextColor=RGB(25,135,70); cf.dwEffects=CFE_BOLD;
+        } else if (line.rfind(L"Approval:",0)==0 || line.rfind(L"100%",0)==0 ||
+                   line.rfind(L"Complete:",0)==0) {
+            cf.crTextColor=RGB(20,145,70); cf.dwEffects=CFE_BOLD;
+        } else if (line.rfind(L"Error:",0)==0 || line.rfind(L"Stopped:",0)==0 ||
+                   line.rfind(L"Rejected:",0)==0) {
+            cf.crTextColor=RGB(190,45,45); cf.dwEffects=CFE_BOLD;
+        }
+        SendMessageW(m_hDetail, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&cf);
+        SendMessageW(m_hDetail, EM_REPLACESEL, FALSE, (LPARAM)(line + L"\r\n").c_str());
+    }
+    SendMessageW(m_hDetail, EM_SETSEL, (WPARAM)m_detail.size(), (LPARAM)m_detail.size());
+    SendMessageW(m_hDetail, EM_SCROLLCARET, 0, 0);
+}
+
+void SpinnerDialog::ShowLiveDetail(const std::wstring& detail) {
+    if (!m_hDialog || !IsWindow(m_hDialog)) {
+        CreateDialogWindow();
+        if (!m_hDialog) return;
+    }
+    m_completed = false;
+    m_detail = detail;
+    if (m_hTextCtrl) {
+        SetWindowTextW(m_hTextCtrl, L"Operation in progress");
+        ShowWindow(m_hTextCtrl, SW_SHOW);
+        SetWindowPos(m_hTextCtrl, NULL, 20, 12, 880, 28,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    if (m_hDetail) {
+        SetWindowTextW(m_hDetail, m_detail.c_str());
+        SendMessageW(m_hDetail, EM_SETSEL, (WPARAM)m_detail.size(), (LPARAM)m_detail.size());
+        SendMessageW(m_hDetail, EM_SCROLLCARET, 0, 0);
+        ShowWindow(m_hDetail, SW_SHOW);
+        SetWindowPos(m_hDetail, NULL, 20, 48, 880, 460,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    if (m_hCopyBtn) ShowWindow(m_hCopyBtn, SW_HIDE);
+    if (m_hDismissBtn) ShowWindow(m_hDismissBtn, SW_HIDE);
+    if (m_hSpinnerCtrl) {
+        ShowWindow(m_hSpinnerCtrl, SW_SHOW);
+        SetWindowPos(m_hSpinnerCtrl, NULL, 338, 418, 44, 44,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    if (m_hStopBtn) {
+        ShowWindow(m_hStopBtn, SW_SHOW);
+        SetWindowPos(m_hStopBtn, NULL, 300, 466, 120, 34,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    RECT wr = { 0, 0, 920, 620 };
+    AdjustWindowRectEx(&wr, WS_POPUP | WS_CAPTION, FALSE, WS_EX_DLGMODALFRAME);
+    int winW = wr.right - wr.left;
+    int winH = wr.bottom - wr.top;
+    int x = 0, y = 0;
+    if (m_hParent && IsWindow(m_hParent)) {
+        RECT pr = {};
+        GetWindowRect(m_hParent, &pr);
+        x = pr.left + ((pr.right - pr.left) - winW) / 2;
+        y = pr.top + ((pr.bottom - pr.top) - winH) / 2;
+    } else {
+        x = (GetSystemMetrics(SM_CXSCREEN) - winW) / 2;
+        y = (GetSystemMetrics(SM_CYSCREEN) - winH) / 2;
+    }
+    SetWindowPos(m_hDialog, NULL, x, y, winW, winH,
+                 SWP_NOACTIVATE | SWP_NOZORDER);
+    ShowWindow(m_hDialog, SW_SHOWNA);
+    UpdateWindow(m_hDialog);
+    m_visible = true;
+}
+
+void SpinnerDialog::UpdateLiveDetail(const std::wstring& detail) {
+    if (m_completed || !m_hDetail || !IsWindow(m_hDetail)) return;
+    m_detail = detail;
+    SetWindowTextW(m_hDetail, L"");
+    SendMessageW(m_hDetail, EM_SETSEL, 0, 0);
+    size_t pos = 0;
+    while (pos < m_detail.size()) {
+        size_t end = m_detail.find_first_of(L"\r\n", pos);
+        std::wstring line = m_detail.substr(pos, end == std::wstring::npos ? std::wstring::npos : end - pos);
+        if (end != std::wstring::npos) {
+            pos = end + 1;
+            if (pos < m_detail.size() && m_detail[pos] == L'\n') ++pos;
+        } else pos = m_detail.size();
+        CHARFORMAT2W cf = {};
+        cf.cbSize = sizeof(cf);
+        cf.dwMask = CFM_FACE | CFM_SIZE | CFM_COLOR | CFM_BOLD | CFM_ITALIC;
+        lstrcpyW(cf.szFaceName, L"Segoe UI");
+        cf.yHeight = 200;
+        cf.crTextColor = RGB(40,40,40);
+        cf.dwEffects = 0;
+        if (line.rfind(L"Prompt:",0)==0 || line.rfind(L"Model:",0)==0) {
+            cf.crTextColor=RGB(20,95,170); cf.dwEffects=CFE_BOLD;
+        } else if (line.rfind(L"Thinking:",0)==0 || line.rfind(L"Response:",0)==0) {
+            cf.crTextColor=RGB(120,120,120); cf.dwEffects=CFE_ITALIC;
+        } else if (line.rfind(L"Tool call:",0)==0 || line.rfind(L"Action:",0)==0 ||
+                   line.rfind(L"Reading:",0)==0 || line.rfind(L"Searching:",0)==0 ||
+                   line.rfind(L"Running:",0)==0) {
+            cf.crTextColor=RGB(20,130,145); cf.dwEffects=CFE_BOLD;
+        } else if (line.rfind(L"Tool result:",0)==0 || line.rfind(L"Memory write:",0)==0 ||
+                   line.rfind(L"Disk write:",0)==0) {
+            cf.crTextColor=RGB(25,135,70); cf.dwEffects=CFE_BOLD;
+        } else if (line.rfind(L"Approval:",0)==0 || line.rfind(L"100%",0)==0 ||
+                   line.rfind(L"Complete:",0)==0) {
+            cf.crTextColor=RGB(20,145,70); cf.dwEffects=CFE_BOLD;
+        } else if (line.rfind(L"Error:",0)==0 || line.rfind(L"Stopped:",0)==0 ||
+                   line.rfind(L"Rejected:",0)==0) {
+            cf.crTextColor=RGB(190,45,45); cf.dwEffects=CFE_BOLD;
+        }
+        SendMessageW(m_hDetail, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&cf);
+        SendMessageW(m_hDetail, EM_REPLACESEL, FALSE, (LPARAM)(line + L"\r\n").c_str());
+    }
+    SendMessageW(m_hDetail, EM_SETSEL, (WPARAM)m_detail.size(), (LPARAM)m_detail.size());
+    SendMessageW(m_hDetail, EM_SCROLLCARET, 0, 0);
 }
 
 bool SpinnerDialog::IsVisible() const {
@@ -411,6 +764,33 @@ LRESULT CALLBACK SpinnerDialog::DialogProc(HWND hwnd, UINT uMsg, WPARAM wParam, 
         }
 
         case WM_DRAWITEM: {
+            if ((wParam == SPINNER_COPY_BTN_ID ||
+                 wParam == SPINNER_DISMISS_BTN_ID) && pThis) {
+                DRAWITEMSTRUCT* dis = (DRAWITEMSTRUCT*)lParam;
+                RECT rc = dis->rcItem;
+                bool pressed = (dis->itemState & ODS_SELECTED) != 0;
+                bool dismiss = wParam == SPINNER_DISMISS_BTN_ID;
+                COLORREF fill = pressed
+                    ? (dismiss ? RGB(150, 30, 30) : RGB(20, 80, 150))
+                    : (dismiss ? RGB(190, 55, 55) : RGB(55, 120, 190));
+                HBRUSH hb = CreateSolidBrush(fill);
+                HGDIOBJ ob = SelectObject(dis->hDC, hb);
+                RoundRect(dis->hDC, rc.left, rc.top, rc.right, rc.bottom, 8, 8);
+                SelectObject(dis->hDC, ob);
+                DeleteObject(hb);
+
+                wchar_t label[256] = {};
+                GetWindowTextW(dis->hwndItem, label, 256);
+                SetBkMode(dis->hDC, TRANSPARENT);
+                SetTextColor(dis->hDC, RGB(255, 255, 255));
+                HGDIOBJ of = pThis->m_hCompletionFont
+                    ? SelectObject(dis->hDC, pThis->m_hCompletionFont)
+                    : NULL;
+                DrawTextW(dis->hDC, label, -1, &rc,
+                          DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                if (of) SelectObject(dis->hDC, of);
+                return TRUE;
+            }
             if (wParam == SPINNER_STOP_BTN_ID && pThis) {
                 DRAWITEMSTRUCT* dis = (DRAWITEMSTRUCT*)lParam;
                 RECT rc = dis->rcItem;
@@ -441,6 +821,14 @@ LRESULT CALLBACK SpinnerDialog::DialogProc(HWND hwnd, UINT uMsg, WPARAM wParam, 
         }
 
         case WM_COMMAND:
+            if (LOWORD(wParam) == SPINNER_COPY_BTN_ID && pThis) {
+                pThis->CopyDetail();
+                return 0;
+            }
+            if (LOWORD(wParam) == SPINNER_DISMISS_BTN_ID && pThis) {
+                pThis->Hide();
+                return 0;
+            }
             if (LOWORD(wParam) == SPINNER_STOP_BTN_ID && pThis && pThis->m_onStop) {
                 // Copy the handler before invoking: it may Hide()/destroy us.
                 std::function<void()> cb = pThis->m_onStop;
@@ -449,8 +837,20 @@ LRESULT CALLBACK SpinnerDialog::DialogProc(HWND hwnd, UINT uMsg, WPARAM wParam, 
             }
             break;
 
+        case WM_KEYDOWN:
+            if (pThis && wParam == VK_ESCAPE) {
+                pThis->Hide();
+                return 0;
+            }
+            if (pThis && wParam == 'C' && (GetKeyState(VK_CONTROL) & 0x8000)) {
+                pThis->CopyDetail();
+                return 0;
+            }
+            break;
+
         case WM_CLOSE:
-            // Don't allow user to close
+            if (pThis) pThis->Hide();
+            else DestroyWindow(hwnd);
             return 0;
     }
     
