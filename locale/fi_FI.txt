@@ -343,6 +343,7 @@ DLG_REPL_WITH       = Korvaa:
 BTN_FIND_NEXT       = Etsi seuraava
 BTN_FIND            = Etsi
 BTN_CLOSE           = Sulje
+BTN_DISMISS         = Sulje
 BTN_REPLACE         = Korvaa
 BTN_REPLACE_ALL     = Korvaa kaikki
 CHK_MATCHCASE       = Sama kirjainkoko

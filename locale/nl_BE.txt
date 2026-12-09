@@ -332,6 +332,7 @@ DLG_REPL_WITH       = Vervangen met:
 BTN_FIND_NEXT       = Volgende zoeken
 BTN_FIND            = Zoeken
 BTN_CLOSE           = Sluiten
+BTN_DISMISS         = Sluiten
 BTN_REPLACE         = Vervangen
 BTN_REPLACE_ALL     = Alles vervangen
 CHK_MATCHCASE       = Hoofdlettergevoelig

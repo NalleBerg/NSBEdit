@@ -335,6 +335,7 @@ DLG_REPL_WITH       = Reemplazar con:
 BTN_FIND_NEXT       = Buscar siguiente
 BTN_FIND            = Buscar
 BTN_CLOSE           = Cerrar
+BTN_DISMISS         = Cerrar
 BTN_REPLACE         = Reemplazar
 BTN_REPLACE_ALL     = Reemplazar todo
 CHK_MATCHCASE       = Coincidir mayúsculas/minúsculas

@@ -205,6 +205,7 @@ ABOUT_DESC_FTP           = Säkert uppladdning och redigering av filer på fjär
 BTN_VIEW_LICENCE         = Visa licens
 BTN_CREDITS              = Tack
 BTN_CLOSE                = Stäng
+BTN_DISMISS              = Stäng
 
 # ── Miscellaneous UI strings (examples – extend as needed) ─────────────────────
 REGEX_GUIDE_TITLE        = Regex‑guide

@@ -344,6 +344,7 @@ DLG_REPL_WITH       = Αντικατάσταση με:
 BTN_FIND_NEXT       = Επόμενο
 BTN_FIND            = Εύρεση
 BTN_CLOSE           = Κλείσιμο
+BTN_DISMISS         = Κλείσιμο
 BTN_REPLACE         = Αντικατάσταση
 BTN_REPLACE_ALL     = Αντικατάσταση όλων
 CHK_MATCHCASE       = Διάκριση πεζών/κεφαλαίων

@@ -335,6 +335,7 @@ DLG_REPL_WITH       = Замінити на:
 BTN_FIND_NEXT       = Знайти далі
 BTN_FIND            = Знайти
 BTN_CLOSE           = Закрити
+BTN_DISMISS         = Закрити
 BTN_REPLACE         = Замінити
 BTN_REPLACE_ALL     = Замінити все
 CHK_MATCHCASE       = Враховувати регістр

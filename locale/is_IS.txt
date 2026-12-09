@@ -344,6 +344,7 @@ DLG_REPL_WITH       = Skipta út fyrir:
 BTN_FIND_NEXT       = Leita að næsta
 BTN_FIND            = Leita
 BTN_CLOSE           = Loka
+BTN_DISMISS         = Loka
 BTN_REPLACE         = Skipta út
 BTN_REPLACE_ALL     = Skipta út öllu
 CHK_MATCHCASE       = Passa há/lágstafi

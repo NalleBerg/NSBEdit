@@ -42,6 +42,7 @@ MENU_ABOUT      = &Om NSBEdit
 BTN_OK          = OK
 BTN_CANCEL      = Avbryt
 BTN_CLOSE       = Lukk
+BTN_DISMISS     = Lukk
 BTN_YES         = Ja
 BTN_NO          = Nei
 BTN_SEND        = Send

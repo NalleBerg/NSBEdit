@@ -344,6 +344,7 @@ DLG_REPL_WITH       = Ersetzen durch:
 BTN_FIND_NEXT       = Weitersuchen
 BTN_FIND            = Suchen
 BTN_CLOSE           = Schließen
+BTN_DISMISS         = Schließen
 BTN_REPLACE         = Ersetzen
 BTN_REPLACE_ALL     = Alle ersetzen
 CHK_MATCHCASE       = Groß-/Kleinschreibung beachten

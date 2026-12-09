@@ -331,6 +331,7 @@ DLG_REPL_WITH       = Erstat med:
 BTN_FIND_NEXT       = Find næste
 BTN_FIND            = Find
 BTN_CLOSE           = Luk
+BTN_DISMISS         = Luk
 BTN_REPLACE         = Erstat
 BTN_REPLACE_ALL     = Erstat alle
 CHK_MATCHCASE       = Forskel på store/små bogstaver

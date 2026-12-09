@@ -336,6 +336,7 @@ DLG_REPL_WITH       = Remplacer par :
 BTN_FIND_NEXT       = Suivant
 BTN_FIND            = Rechercher
 BTN_CLOSE           = Fermer
+BTN_DISMISS         = Fermer
 BTN_REPLACE         = Remplacer
 BTN_REPLACE_ALL     = Tout remplacer
 CHK_MATCHCASE       = Respecter la casse
