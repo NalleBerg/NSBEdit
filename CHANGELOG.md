@@ -1,5 +1,15 @@
 # Changelog
 
+## v2026.12.09.10 (Milestone — complete operation log, rejected diffs and localized copy menu) - 09.12.2026 10:44
+- **Operation log is complete.** Prompt, model, model reasoning, tool calls/results, approval decisions, rejected diffs, memory writes and completion stages are appended to the persisted `ai.operation_log`.
+- **Rejected edits preserve their diff.** Rejecting an edit now records the complete generated diff, tool result and completion line instead of stopping at a short rejection summary.
+- **Copy is complete.** Both the button and RichEdit context menu copy the full live or completed log, not only the visible remainder of a selection-free copy.
+- **Localized owner-draw copy menu.** Copy selection / Copy all use the active GUI language and a DPI-aware measured owner-draw popup in all 14 locales.
+- **Reasoning capture.** Cloud and local streaming now request reasoning where supported and store it separately for the operation log, without adding chain-of-thought to the visible answer.
+- **Spinner milestone ready for runtime testing.** The completed log viewport is centered, DPI-scaled and independently tested for full text and control layout.
+
+# Changelog
+
 ## v2026.12.08.11 (Agent operation log and 9C spinner foundation) - 08.12.2026 11:13
 - **Live operation log foundation.** The AI window now tracks a latest operation log for prompts, model selection, thinking, tool calls/results, approvals, memory writes and completion.
 - **SQLite persistence.** The latest operation log is stored under `ai.operation_log`, restored on reopen, and overwritten by the next query.

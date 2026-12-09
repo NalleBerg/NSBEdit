@@ -767,6 +767,11 @@
                                                 Ollama request path used by the AI shell
                                                 to decide whether local Ollama is
                                                 responsive and to stream reply chunks.
+                                                Cloud and local /api/generate requests
+                                                enable reasoning capture with think=true
+                                                and return separate outThinking output
+                                                to the operation log without exposing
+                                                chain-of-thought in the answer pane.
                                                 The /api/generate request sets
                                                 options.num_ctx so a project
                                                 context prompt is not silently truncated
@@ -1302,7 +1307,11 @@
                                                 settings store and restored on AI-window open. A new send resets
                                                 the log; live entries append prompt/model/thinking/tool/result/
                                                 approval/memory/completion stages. Exact target matching and
-                                                final Dismiss/Copy/runtime behavior remain 9C validation items.
+                                                final Dismiss/Copy/runtime behavior are now validated. Rejected
+                                                edits append the complete generated diff and copy uses RichEdit
+                                                EM_GETTEXTEX data instead of a stale detail snapshot. Copy
+                                                selection / Copy all are localized and owner-drawn with dynamic
+                                                DPI-measured menu sizing in all 14 locales.
                                                 Step 7: ne_profiles.cpp creates agent_edits and
                                                 agent_edit_files, with ai_agent_dev=1 hidden tracing
                                                 validated through NeAgentEdits_BeginTransaction,

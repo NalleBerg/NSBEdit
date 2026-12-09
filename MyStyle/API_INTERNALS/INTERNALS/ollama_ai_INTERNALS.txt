@@ -87,12 +87,27 @@ FILES:
       - The Operation log status button uses Ai_MeasureButtonWidth(), so it adapts
         to translated text and window DPI. AI_OPERATION_LOG_BTN and
         AI_OPERATION_LOG_TITLE exist in every embedded UI locale.
+      - Answer redraws clear only the rendered answer controls, not operationLog
+        or its persisted setting. A new query replaces the log; confirmed Clear
+        conversation clears it explicitly. Completed logs show the localized
+        AI_OPERATION_LOG_TITLE in a centered client-area heading. Copy/Dismiss
+        sizing uses the current font metrics and DPI-scaled padding.
+      - Copy reads the live RichEdit text through EM_GETTEXTEX for both the button
+        and copy-all menu path, preserving late appended rejected diffs and completion
+        lines. Rejection appends the complete generated diff before the tool-result
+        and 100% completion entries. The right-click menu is localized and owner-drawn
+        with DPI-measured item height and width from AI_LOG_COPY_SELECTION/COPY_ALL.
+      - Model requests enable reasoning capture (think=true) for cloud and local
+        generate calls where supported. Separate outThinking data is appended to the
+        operation log but is never streamed into the visible answer.
       - The latest operation log is persisted under ai.operation_log in NeProfiles
         SQLite settings and restored by Ai_LoadPrefs. Ai_StartOperationLog resets
         it for each new query; Ai_OperationLogAppend appends live stages and caps
-        storage at 250,000 wide characters. 9C runtime validation is still required
-        for exact edit matching, answer-pane separation, spinner stability, Copy
-        and Dismiss behavior, and complete tool/result logging.
+        storage at 250,000 wide characters. Approved, rejected, and no-change
+        apply_edit results terminate the Agent loop immediately and show only the
+        short final result. 9C runtime validation is still required for exact edit
+        matching, answer-pane separation, spinner stability, Copy and Dismiss
+        behavior, and complete tool/result logging.
 
   Text wrapping:
     - Both RichEdit panes are created without horizontal scrolling.

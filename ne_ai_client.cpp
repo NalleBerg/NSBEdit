@@ -1067,11 +1067,12 @@ static std::string Ai_BuildOptionsJson(int ctx, double temperature)
 
 static bool Ai_CloudAskStream(const std::wstring& model, const std::wstring& prompt,
     const std::wstring& apiKey, void* context, NeAiOllamaChunkFn onChunk,
-    std::wstring& outReply, std::wstring& outError, int numCtx,
+    std::wstring& outReply, std::wstring& outError, std::wstring& outThinking, int numCtx,
     const std::vector<std::string>& images, double temperature)
 {
     outReply.clear();
     outError.clear();
+    outThinking.clear();
 
     int ctx = numCtx > 0 ? numCtx : 12288;
     std::string body = std::string("{\"model\":\"") +
@@ -1079,7 +1080,7 @@ static bool Ai_CloudAskStream(const std::wstring& model, const std::wstring& pro
         "\",\"prompt\":\"" +
         Ai_EscapeJson(Ai_WideToUtf8(prompt)) +
         "\"" + Ai_BuildImagesJson(images) +
-        ",\"stream\":true,\"think\":false" +
+        ",\"stream\":true,\"think\":true" +
         Ai_BuildOptionsJson(ctx, temperature);
 
     HINTERNET hSession = WinHttpOpen(L"NSBEdit/AI", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
@@ -1157,6 +1158,7 @@ static bool Ai_CloudAskStream(const std::wstring& model, const std::wstring& pro
                             outReply = thinkingOnly;
                             if (onChunk) onChunk(context, thinkingOnly);
                         }
+                        outThinking = std::move(thinkingOnly);
                         ok = outError.empty() && (done || !outReply.empty());
                     } else {
                         // Non-200: surface the daemon's real error message (e.g.
@@ -1191,10 +1193,11 @@ static bool Ai_CloudAskStream(const std::wstring& model, const std::wstring& pro
 
 bool NeAiClient_AskOllamaStream(const std::wstring& model, const std::wstring& prompt,
     void* context, NeAiOllamaChunkFn onChunk, std::wstring& outReply, std::wstring& outError,
-    int numCtx, const std::vector<std::string>& images, double temperature)
+    std::wstring& outThinking, int numCtx, const std::vector<std::string>& images, double temperature)
 {
     outReply.clear();
     outError.clear();
+    outThinking.clear();
 
     // Cloud routing: when the model is a "-cloud" model and the user has set an
     // API key, talk straight to https://ollama.com/api over WinHTTP (schannel +
@@ -1203,7 +1206,7 @@ bool NeAiClient_AskOllamaStream(const std::wstring& model, const std::wstring& p
     {
         std::wstring apiKey = Ai_GetCloudApiKey();
         if (!apiKey.empty() && model.find(L"-cloud") != std::wstring::npos) {
-            return Ai_CloudAskStream(model, prompt, apiKey, context, onChunk, outReply, outError, numCtx, images, temperature);
+            return Ai_CloudAskStream(model, prompt, apiKey, context, onChunk, outReply, outError, outThinking, numCtx, images, temperature);
         }
     }
 
@@ -1224,7 +1227,7 @@ bool NeAiClient_AskOllamaStream(const std::wstring& model, const std::wstring& p
         "\",\"prompt\":\"" +
         Ai_EscapeJson(Ai_WideToUtf8(prompt)) +
         "\"" + Ai_BuildImagesJson(images) +
-        ",\"stream\":true,\"think\":false,\"keep_alive\":\"30m\"" +
+        ",\"stream\":true,\"think\":true,\"keep_alive\":\"30m\"" +
         Ai_BuildOptionsJson(ctx, temperature);
 
     std::string responseBody;
@@ -1289,6 +1292,7 @@ bool NeAiClient_AskOllamaStream(const std::wstring& model, const std::wstring& p
             ok = state.ok || !state.outReply.empty();
             outReply = std::move(state.outReply);
             outError = std::move(state.outError);
+            outThinking = std::move(state.thinkingOnly);
         } else {
             outError = L"Ollama returned HTTP status ";
             outError += std::to_wstring(status);
@@ -1306,5 +1310,6 @@ bool NeAiClient_AskOllamaStream(const std::wstring& model, const std::wstring& p
 bool NeAiClient_AskOllama(const std::wstring& model, const std::wstring& prompt,
     std::wstring& outReply, std::wstring& outError, int numCtx)
 {
-    return NeAiClient_AskOllamaStream(model, prompt, NULL, NULL, outReply, outError, numCtx);
+    std::wstring outThinking;
+    return NeAiClient_AskOllamaStream(model, prompt, NULL, NULL, outReply, outError, outThinking, numCtx);
 }

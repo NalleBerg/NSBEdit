@@ -3,7 +3,7 @@
 
 # NSBEdit
 
-A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.08.11 — Agent operation log and 9C foundation**
+A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.09.10 — Complete operation log and localized copy menu**
 
 
 ## Download
@@ -11,6 +11,8 @@ A lightweight, standalone RTF notepad and programming editor for Windows. **v202
 Just grab **[NSBEdit.exe](NSBEdit.exe)** — no installer, no extra files, no dependencies. Drop it anywhere and run it.
 
 ## Features
+
+- **Complete Agent operation log** — the log records prompts, model selection, captured reasoning, tool calls/results, approvals and rejected diffs, memory writes and completion. Rejected edits include the complete generated patch, and Copy / Copy all copy the full operation-log text without losing the tail. The right-click menu is localized and DPI-measured in all 14 interface languages.
 
 - **Agent approval, copy and grouped Undo** — status/font and SVG/resvg font-size requests can produce complete approval diffs; Copy preserves the full original diff; approval and Undo restore the previously focused window; coordinated Agent edits share one undo transaction and remain in memory until explicitly saved.
 

@@ -74,7 +74,8 @@ bool NeAiClient_DeleteOllamaModel(const std::wstring& model, std::wstring& outEr
 // 0.0 for a deterministic, low-hallucination reply (used by the image describer).
 bool NeAiClient_AskOllamaStream(const std::wstring& model, const std::wstring& prompt,
 	void* context, NeAiOllamaChunkFn onChunk, std::wstring& outReply, std::wstring& outError,
-	int numCtx = 0, const std::vector<std::string>& images = std::vector<std::string>(),
+	std::wstring& outThinking, int numCtx = 0,
+	const std::vector<std::string>& images = std::vector<std::string>(),
 	double temperature = -1.0);
 bool NeAiClient_AskOllama(const std::wstring& model, const std::wstring& prompt,
 	std::wstring& outReply, std::wstring& outError, int numCtx = 0);

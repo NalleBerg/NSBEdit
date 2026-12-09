@@ -1,3 +1,3 @@
 ﻿#pragma once
-#define NE_PUBLISHED L"08.12.2026 11:13"
-#define NE_VERSION   L"2026.12.08.11"
+#define NE_PUBLISHED L"09.12.2026 10:44"
+#define NE_VERSION   L"2026.12.09.10"

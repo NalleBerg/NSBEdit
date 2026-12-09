@@ -192,6 +192,51 @@ Example:
   spinner->SetStopButton(L"Stop", [] { Ai_StopSend(); });
 
 
+METHOD: Complete() / UpdateDetail()
+-----------------------------------
+void Complete(const std::wstring& detail, bool keepOpen)
+void UpdateDetail(const std::wstring& detail)
+
+Switches the dialog into a completed operation-log viewport and keeps RichEdit
+detail text synchronized. The heading is provided through SetStatusText(), while
+Copy and Dismiss labels come from SetCompletionButtons(). The window uses a
+centered client-area heading, a scrollable RichEdit detail control, and a
+measured button row. Layout is DPI-aware and bounded to the monitor work area.
+
+
+METHOD: ShowLiveDetail() / UpdateLiveDetail()
+---------------------------------------------
+void ShowLiveDetail(const std::wstring& detail)
+void UpdateLiveDetail(const std::wstring& detail)
+
+Shows and updates the live operation-log viewport while a worker remains active.
+The detail pane scrolls automatically and the spinner/Stop controls remain
+available. Copy and Dismiss stay hidden until the live view completes.
+
+
+METHOD: SetStatusText() / SetCompletionButtons()
+------------------------------------------------
+void SetStatusText(const std::wstring& liveText,
+                   const std::wstring& logTitle)
+void SetCompletionButtons(const std::wstring& copyText,
+                          const std::wstring& dismissText)
+
+Provides localized live/completed headings and localized completion buttons.
+Call before showing the dialog or to update it while open.
+
+
+METHOD: SetContextMenuText() / CopyAllDetail()
+-----------------------------------------------
+void SetContextMenuText(const std::wstring& copySelectionText,
+                        const std::wstring& copyAllText)
+void CopyAllDetail()
+
+Sets the localized RichEdit context-menu labels and exposes complete-log
+copying. Copy actions read text directly from the RichEdit control through
+EM_GETTEXTEX, so late appended lines and rejected diffs are not lost. The
+context menu is owner-drawn and measured from the localized font/text width.
+
+
 METHOD: IsVisible()
 -------------------
 bool IsVisible() const
