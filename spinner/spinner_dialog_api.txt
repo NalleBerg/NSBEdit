@@ -21,6 +21,10 @@ FEATURES
 • Confirmed Clear button for explicit operation-log reset
 • Localized Copy/Clear/Dismiss completion controls
 • DPI-aware owner-draw controls and cumulative elapsed-time status support
+• Standard title bar with minimize, maximize and close controls
+• Resizable, draggable live/completed viewport clamped to the monitor work area
+• Compact live Stop strip with equal blue paired spinners
+• Live detail autoscroll to newest operation activity
 • Windows accent blue spinner (RGB 0, 120, 215)
 • Auto-centers on parent window or screen
 • Independent timer-based animation

@@ -1316,6 +1316,11 @@
                                                 EM_GETTEXTEX data instead of a stale detail snapshot. Copy
                                                 selection / Copy all are localized and owner-drawn with dynamic
                                                 DPI-measured menu sizing in all 14 locales.
+                                                2026.12.10.12 adds the standard resizable live/completed title
+                                                bar, monitor work-area clamping, equal blue paired spinners,
+                                                compact Stop-strip sizing, live RichEdit bottom autoscroll,
+                                                localized wait titles, and filtering of hardcoded Thinking/
+                                                Agent guard preambles.
                                                 2026.12.10.11 adds a localized Clear button and confirmation,
                                                 cumulative approved-tool timer segments, live action accumulation,
                                                 rejected-path exclusion, approved-path completion guards, and

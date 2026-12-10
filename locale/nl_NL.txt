@@ -710,7 +710,7 @@ MENU_REGEX_GUIDE = &Regex-gids
 AI_WAKING_OLLAMA = Ollama wordt geraadpleegd, even geduld!
 AI_TIME_USED = Gebruikte tijd:
 AI_LAST_QUERY_USED = Laatste vraag gebruikte:
-AI_WAIT_TITLE = Even geduld
+AI_WAIT_TITLE = Ollama werkt, even geduld.
 SCF_RELOAD_FILE = Bestand herladen
 SCD_RELOAD_FILE = Het huidige bestand opnieuw laden van schijf of FTP en lokale wijzigingen verwerpen
 

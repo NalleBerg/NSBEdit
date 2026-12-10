@@ -4,43 +4,36 @@ Repository: NalleBerg/NSBEdit
 Branch: main
 
 TODAY'S STOP POINT
-- Release 2026.12.10.11 is prepared and ready for final build, commit and push.
-- The operation log is now runtime-tested and complete in source:
-  prompts, model, thinking, tool calls, tool results, actions, approvals, rejected
-  diffs, memory writes and completion are retained in the persisted log.
-- Multi-file Agent approval/rejection flow is complete in source for this milestone.
-- Rejected edits no longer stop the remaining Agent loop; the rejected path is
-  excluded and the next affected file is presented.
-- Approved edits restart cumulative timer time, close the approval modal before
-  worker continuation, and stop the completed process after the final edit.
-- All folding code remains removed; Thinking text is visibly rendered in a
-  dedicated warm thinking table and never hidden or removed.
-- Copy/Clear/Dismiss controls are complete; operation-log clearing requires a
-  localized confirmation and next queries reset the operation log only at send start.
-- All operation-log confirmation keys are translated in all 14 locales.
+- Release 2026.12.10.12 is prepared and ready for final build, commit and push.
+- The spinner is complete for this round.
+- Live spinner is screen-bounded and DPI-aware.
+- Live spinner uses a standard title bar with minimize, maximize and close.
+- Live and completed shells are resizable and draggable.
+- Live viewport clamps to monitor work area and uses a compact default.
+- The live strip uses equal blue spinners on both sides of a centered Stop button.
+- Live detail autoscroll follows explicit caret-to-end and bottom-scroll calls.
+- AI_WAIT_TITLE is localized across all 14 bundled locales.
+- Hardcoded Thinking preamble and Agent edit guard echoes are filtered.
+- The operation log remains cumulative and genuine Thinking stays visible.
 
 COMPLETED
-- Operation log captures Thinking and Tool activity as separate cumulative lines.
-- Live and completed operation-log rendering share one renderer.
-- Rejected diffs render in the same bordered code-table style as Suggest mode.
-- Thinking text renders in a distinct warm Thinking table.
-- Reasoning fields are captured from thinking/reasoning/reasoning_content/analysis JSON fields.
-- Copy selection/all and clear confirmation behavior are localized.
-- Approval dialogs stop and resume the cumulative processing timer correctly.
-- Approved in-memory edits continue the Agent loop only while affected files remain.
-- Rejected/no-change edit results stop retrying the rejected path and allow the next file.
-- Multi-action operation-log entries remain appended; no action overwrites the previous action.
+- Spinner title-bar, resize, drag and monitor work-area sizing.
+- Equal blue spinner animation and compact horizontal Stop strip.
+- Live status title and percentage remain visible.
+- Live operation detail follows newest activity.
+- Localized live title: Ollama is working, please wait.
+- Thinking preamble filtering for plain-answer, indentation and apply_edit guard instructions.
+- Operation log and spinner source fixes are ready for final release packaging.
 
 UNRESOLVED
-- Runtime-test the final multi-file approval/rejection sequence in the installed app.
-- Runtime-test final accepted edit completion and confirmation that no extra worker turn runs.
-- 9C notification/taskbar glow/sound follow-up remains pending if not already completed.
-- 9D Img-Viewer icon work remains separate.
-- 9B.8 i18n/edge-case sweep continues separately from 9C completion.
+- Runtime follow-up for `9C` notifications/taskbar glow/sound remains separate.
+- `9D` Img-Viewer icon work remains separate.
+- `9B.8` i18n/edge-case sweep remains separate.
+- Folding remains deferred for a later release.
 
 BUILD INFORMATION
 - Build command: makeit.bat
-- Release version: 2026.12.10.11
-- Published: 10.12.2026 11:04
-- Final parameterless build and release package succeeded at 11:07 on 10.12.2026.
-- Package: NSBEdit_v2026.12.10.11_20261210-11-07-48.zip
+- Release version: 2026.12.10.12
+- Published: 10.12.2026 12:46
+- Final parameterless build and release package succeeded at 12:49 on 10.12.2026.
+- Package: NSBEdit_v2026.12.10.12_20261210-12-49-58.zip

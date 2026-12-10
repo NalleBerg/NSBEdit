@@ -330,9 +330,13 @@ void SpinnerDialog::CreateDialogWindow() {
     m_hSpinnerCtrl = CreateWindowExW(0, L"STATIC", L"◐", 
         WS_CHILD | WS_VISIBLE | SS_CENTER,
         0, 0, 60, 52, m_hDialog, NULL, hInstance, NULL);
+    m_hSpinnerRightCtrl = CreateWindowExW(0, L"STATIC", L"◐",
+        WS_CHILD | WS_VISIBLE | SS_CENTER,
+        0, 0, 60, 52, m_hDialog, NULL, hInstance, NULL);
     
-    HFONT hSpinnerFont = Spinner_CreatePointFont(m_hDialog, 26, L"Segoe UI Symbol");
+    HFONT hSpinnerFont = Spinner_CreatePointFont(m_hDialog, 34, L"Segoe UI Symbol");
     SendMessageW(m_hSpinnerCtrl, WM_SETFONT, (WPARAM)hSpinnerFont, TRUE);
+    SendMessageW(m_hSpinnerRightCtrl, WM_SETFONT, (WPARAM)hSpinnerFont, TRUE);
 
     // Optional Stop button (only when a handler was set).
     EnsureStopButton();
@@ -485,7 +489,8 @@ void SpinnerDialog::Show(const std::wstring& text) {
     CreateDialogWindow();
     if (!m_hDialog) return;
 
-    SetWindowLongPtrW(m_hDialog, GWL_STYLE, WS_POPUP | WS_CAPTION);
+    const DWORD liveStyle = WS_OVERLAPPEDWINDOW;
+    SetWindowLongPtrW(m_hDialog, GWL_STYLE, liveStyle);
     SetWindowPos(m_hDialog, NULL, 0, 0, 0, 0,
                  SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
                  SWP_NOACTIVATE | SWP_FRAMECHANGED);
@@ -528,6 +533,7 @@ void SpinnerDialog::Hide() {
         DestroyWindow(m_hDialog);        // destroys child controls too
         m_hDialog = NULL;
         m_hSpinnerCtrl = NULL;
+        m_hSpinnerRightCtrl = NULL;
         m_hTextCtrl = NULL;
         m_hStopBtn = NULL;
         m_hDetail = NULL;
@@ -572,9 +578,11 @@ static bool Spinner_IsDetailSectionHeader(const std::wstring& line)
            line.rfind(L"Retry:", 0) == 0;
 }
 
-static void Spinner_RenderDetailText(HWND hDetail, const std::wstring& detail)
+static void Spinner_RenderDetailText(HWND hDetail, const std::wstring& detail,
+                                     bool scrollToEnd)
 {
     if (!hDetail || !IsWindow(hDetail)) return;
+    SendMessageW(hDetail, WM_SETREDRAW, FALSE, 0);
     SetWindowTextW(hDetail, L"");
     SendMessageW(hDetail, EM_SETSEL, 0, 0);
 
@@ -711,8 +719,109 @@ static void Spinner_RenderDetailText(HWND hDetail, const std::wstring& detail)
         SendMessageW(hDetail, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&cf);
         SendMessageW(hDetail, EM_REPLACESEL, FALSE, (LPARAM)(line + L"\r\n").c_str());
     }
-    SendMessageW(hDetail, EM_SETSEL, 0, 0);
-    SendMessageW(hDetail, EM_SCROLLCARET, 0, 0);
+    if (scrollToEnd) {
+        int textLength = GetWindowTextLengthW(hDetail);
+        CHARRANGE endRange = { textLength, textLength };
+        SendMessageW(hDetail, EM_EXSETSEL, 0, (LPARAM)&endRange);
+        SendMessageW(hDetail, EM_SCROLLCARET, 0, 0);
+        SendMessageW(hDetail, WM_VSCROLL, SB_BOTTOM, 0);
+        SendMessageW(hDetail, EM_LINESCROLL, 0, 0x7FFFFFFF);
+    } else {
+        SendMessageW(hDetail, EM_SETSEL, 0, 0);
+        SendMessageW(hDetail, EM_SCROLLCARET, 0, 0);
+    }
+    SendMessageW(hDetail, WM_SETREDRAW, TRUE, 0);
+    RedrawWindow(hDetail, NULL, NULL, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
+}
+
+void SpinnerDialog::LayoutLiveDetail()
+{
+    if (!m_hDialog || !IsWindow(m_hDialog)) return;
+    RECT rc = {};
+    GetClientRect(m_hDialog, &rc);
+    const int clientW = std::max(S(640), (int)rc.right);
+    const int clientH = std::max(S(480), (int)rc.bottom);
+    const int pad = S(20);
+    const int stripH = S(48);
+    const int headingH = S(44);
+    const int stripY = clientH - stripH - S(6);
+    const int detailY = pad + headingH + S(8);
+    const int detailH = std::max(S(200), stripY - detailY - S(8));
+
+    if (m_hTextCtrl)
+        SetWindowPos(m_hTextCtrl, NULL, pad, S(12),
+                     clientW - pad * 2, headingH,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+    if (m_hDetail)
+        SetWindowPos(m_hDetail, NULL, pad, detailY,
+                     clientW - pad * 2, detailH,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+
+    const int spinnerSz = S(48);
+    const int stopW = std::max(S(156),
+        Spinner_MeasureTextWidth(m_hDialog, m_stopLabel) + S(32));
+    const int stopH = S(34);
+    const int stopX = (clientW - stopW) / 2;
+    const int stopY = stripY + (stripH - stopH) / 2;
+    const int spinnerY = stripY + (stripH - spinnerSz) / 2;
+    const int spinnerGap = S(18);
+    const int leftSpinnerX = std::max(S(8), stopX - spinnerGap - spinnerSz);
+    const int rightSpinnerX = std::min(clientW - spinnerSz - S(8),
+                                        stopX + stopW + spinnerGap);
+
+    if (m_hStopBtn)
+        SetWindowPos(m_hStopBtn, NULL, stopX, stopY, stopW, stopH,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+    if (m_hSpinnerCtrl)
+        SetWindowPos(m_hSpinnerCtrl, NULL, leftSpinnerX, spinnerY,
+                     spinnerSz, spinnerSz,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+    if (m_hSpinnerRightCtrl)
+        SetWindowPos(m_hSpinnerRightCtrl, NULL, rightSpinnerX, spinnerY,
+                     spinnerSz, spinnerSz,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+void SpinnerDialog::LayoutCompletedDetail()
+{
+    if (!m_hDialog || !IsWindow(m_hDialog)) return;
+    RECT rc = {};
+    GetClientRect(m_hDialog, &rc);
+    const int pad = S(20);
+    const int gap = S(12);
+    const int buttonH = std::max(S(34),
+        Spinner_MeasureFontHeight(m_hDialog, 12, L"Segoe UI") + S(16));
+    const int copyW = std::max(S(120),
+        Spinner_MeasureTextWidth(m_hDialog, m_copyText) + S(32));
+    const int clearW = std::max(S(120),
+        Spinner_MeasureTextWidth(m_hDialog, m_clearText) + S(32));
+    const int dismissW = std::max(S(120),
+        Spinner_MeasureTextWidth(m_hDialog, m_dismissText) + S(32));
+    const int headingH = Spinner_MeasureFontHeight(m_hDialog, 12, L"Segoe UI") + S(8);
+    const int clientW = std::max(S(700), (int)rc.right);
+    const int clientH = std::max(S(500), (int)rc.bottom);
+    const int detailY = pad + headingH + gap;
+    const int buttonY = clientH - pad - buttonH;
+
+    if (m_hTextCtrl)
+        SetWindowPos(m_hTextCtrl, NULL, pad, pad, clientW - pad * 2, headingH,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+    if (m_hDetail)
+        SetWindowPos(m_hDetail, NULL, pad, detailY, clientW - pad * 2,
+                     std::max(S(200), buttonY - gap - detailY),
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+
+    const int buttonX = (clientW - copyW - gap * 2 - clearW - dismissW) / 2;
+    if (m_hCopyBtn)
+        SetWindowPos(m_hCopyBtn, NULL, buttonX, buttonY, copyW, buttonH,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+    if (m_hClearBtn)
+        SetWindowPos(m_hClearBtn, NULL, buttonX + copyW + gap, buttonY,
+                     clearW, buttonH, SWP_NOZORDER | SWP_NOACTIVATE);
+    if (m_hDismissBtn)
+        SetWindowPos(m_hDismissBtn, NULL,
+                     buttonX + copyW + gap * 2 + clearW, buttonY,
+                     dismissW, buttonH, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 void SpinnerDialog::Complete(const std::wstring& detail, bool keepOpen) {
@@ -729,6 +838,7 @@ void SpinnerDialog::Complete(const std::wstring& detail, bool keepOpen) {
     if (HWND hIcon = GetWindow(m_hDialog, GW_CHILD))
         ShowWindow(hIcon, SW_HIDE);
     if (m_hSpinnerCtrl) ShowWindow(m_hSpinnerCtrl, SW_HIDE);
+    if (m_hSpinnerRightCtrl) ShowWindow(m_hSpinnerRightCtrl, SW_HIDE);
     if (m_hStopBtn) ShowWindow(m_hStopBtn, SW_HIDE);
 
     if (m_hTextCtrl) {
@@ -736,14 +846,14 @@ void SpinnerDialog::Complete(const std::wstring& detail, bool keepOpen) {
         ShowWindow(m_hTextCtrl, SW_SHOW);
     }
     if (m_hDetail) {
-        Spinner_RenderDetailText(m_hDetail, m_detail);
+        Spinner_RenderDetailText(m_hDetail, m_detail, false);
         ShowWindow(m_hDetail, SW_SHOW);
     }
     if (m_hCopyBtn) ShowWindow(m_hCopyBtn, SW_SHOW);
     if (m_hClearBtn) ShowWindow(m_hClearBtn, SW_SHOW);
     if (m_hDismissBtn) ShowWindow(m_hDismissBtn, SW_SHOW);
 
-    const DWORD style = WS_POPUP | WS_BORDER;
+    const DWORD style = WS_OVERLAPPEDWINDOW;
     SetWindowLongPtrW(m_hDialog, GWL_STYLE, style);
     MONITORINFO mi = {};
     mi.cbSize = sizeof(mi);
@@ -890,7 +1000,7 @@ void SpinnerDialog::CopyAllDetail() {
 void SpinnerDialog::UpdateDetail(const std::wstring& detail) {
     if (!m_completed || !m_hDetail || !IsWindow(m_hDetail)) return;
     m_detail = detail;
-    Spinner_RenderDetailText(m_hDetail, m_detail);
+    Spinner_RenderDetailText(m_hDetail, m_detail, false);
 }
 
 void SpinnerDialog::ShowLiveDetail(const std::wstring& detail) {
@@ -898,7 +1008,8 @@ void SpinnerDialog::ShowLiveDetail(const std::wstring& detail) {
         CreateDialogWindow();
         if (!m_hDialog) return;
     }
-    SetWindowLongPtrW(m_hDialog, GWL_STYLE, WS_POPUP | WS_CAPTION);
+    const DWORD liveStyle = WS_OVERLAPPEDWINDOW;
+    SetWindowLongPtrW(m_hDialog, GWL_STYLE, liveStyle);
     SetWindowPos(m_hDialog, NULL, 0, 0, 0, 0,
                  SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
                  SWP_NOACTIVATE | SWP_FRAMECHANGED);
@@ -909,32 +1020,35 @@ void SpinnerDialog::ShowLiveDetail(const std::wstring& detail) {
     if (m_hTextCtrl) {
         SetWindowTextW(m_hTextCtrl, m_liveText.c_str());
         ShowWindow(m_hTextCtrl, SW_SHOW);
-        SetWindowPos(m_hTextCtrl, NULL, 20, 12, 880, 28,
-                     SWP_NOZORDER | SWP_NOACTIVATE);
     }
     if (m_hDetail) {
-        Spinner_RenderDetailText(m_hDetail, m_detail);
+        Spinner_RenderDetailText(m_hDetail, m_detail, true);
         ShowWindow(m_hDetail, SW_SHOW);
-        SetWindowPos(m_hDetail, NULL, 20, 48, 880, 400,
-                     SWP_NOZORDER | SWP_NOACTIVATE);
     }
     if (m_hCopyBtn) ShowWindow(m_hCopyBtn, SW_HIDE);
     if (m_hClearBtn) ShowWindow(m_hClearBtn, SW_HIDE);
     if (m_hDismissBtn) ShowWindow(m_hDismissBtn, SW_HIDE);
     if (m_hSpinnerCtrl) {
         ShowWindow(m_hSpinnerCtrl, SW_SHOW);
-        SetWindowPos(m_hSpinnerCtrl, NULL, 338, 418, 44, 44,
-                     SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    if (m_hSpinnerRightCtrl) {
+        ShowWindow(m_hSpinnerRightCtrl, SW_SHOW);
     }
     if (m_hStopBtn) {
         ShowWindow(m_hStopBtn, SW_SHOW);
-        SetWindowPos(m_hStopBtn, NULL, 300, 530, 120, 34,
-                     SWP_NOZORDER | SWP_NOACTIVATE);
     }
-    RECT wr = { 0, 0, 920, 620 };
-    AdjustWindowRectEx(&wr, WS_POPUP | WS_CAPTION, FALSE, WS_EX_DLGMODALFRAME);
+    LayoutLiveDetail();
+    MONITORINFO mi = {};
+    mi.cbSize = sizeof(mi);
+    HMONITOR hm = MonitorFromWindow(m_hParent ? m_hParent : m_hDialog,
+                                    MONITOR_DEFAULTTONEAREST);
+    GetMonitorInfoW(hm, &mi);
+    RECT wr = { 0, 0, S(968), S(652) };
+    AdjustWindowRectEx(&wr, liveStyle, FALSE, WS_EX_DLGMODALFRAME);
     int winW = wr.right - wr.left;
     int winH = wr.bottom - wr.top;
+    winW = std::min(winW, (int)(mi.rcWork.right - mi.rcWork.left));
+    winH = std::min(winH, (int)(mi.rcWork.bottom - mi.rcWork.top));
     int x = 0, y = 0;
     if (m_hParent && IsWindow(m_hParent)) {
         RECT pr = {};
@@ -955,7 +1069,13 @@ void SpinnerDialog::ShowLiveDetail(const std::wstring& detail) {
 void SpinnerDialog::UpdateLiveDetail(const std::wstring& detail) {
     if (m_completed || !m_hDetail || !IsWindow(m_hDetail)) return;
     m_detail = detail;
-    Spinner_RenderDetailText(m_hDetail, m_detail);
+    Spinner_RenderDetailText(m_hDetail, m_detail, true);
+    int textLength = GetWindowTextLengthW(m_hDetail);
+    CHARRANGE endRange = { textLength, textLength };
+    SendMessageW(m_hDetail, EM_EXSETSEL, 0, (LPARAM)&endRange);
+    SendMessageW(m_hDetail, EM_SCROLLCARET, 0, 0);
+    SendMessageW(m_hDetail, WM_VSCROLL, SB_BOTTOM, 0);
+    SendMessageW(m_hDetail, EM_LINESCROLL, 0, 0x7FFFFFFF);
 }
 
 bool SpinnerDialog::IsVisible() const {
@@ -998,6 +1118,22 @@ LRESULT CALLBACK SpinnerDialog::DialogProc(HWND hwnd, UINT uMsg, WPARAM wParam, 
     SpinnerDialog* pThis = (it != g_spinnerInstances.end()) ? it->second : nullptr;
     
     switch (uMsg) {
+        case WM_SIZE:
+            if (pThis) {
+                if (pThis->m_completed)
+                    pThis->LayoutCompletedDetail();
+                else if (pThis->m_liveDetail)
+                    pThis->LayoutLiveDetail();
+            }
+            break;
+        case WM_GETMINMAXINFO: {
+            MINMAXINFO* mm = (MINMAXINFO*)lParam;
+            if (mm) {
+                mm->ptMinTrackSize.x = S(700);
+                mm->ptMinTrackSize.y = S(500);
+            }
+            return 0;
+        }
         case WM_MEASUREITEM: {
             MEASUREITEMSTRUCT* mis = (MEASUREITEMSTRUCT*)lParam;
             if (!mis || mis->CtlType != ODT_MENU) break;
@@ -1045,6 +1181,10 @@ LRESULT CALLBACK SpinnerDialog::DialogProc(HWND hwnd, UINT uMsg, WPARAM wParam, 
                 if (pThis->m_hSpinnerCtrl && IsWindow(pThis->m_hSpinnerCtrl)) {
                     SetWindowTextW(pThis->m_hSpinnerCtrl, frames[pThis->m_spinnerFrame]);
                 }
+                if (pThis->m_hSpinnerRightCtrl && IsWindow(pThis->m_hSpinnerRightCtrl)) {
+                    SetWindowTextW(pThis->m_hSpinnerRightCtrl,
+                                   frames[(pThis->m_spinnerFrame + 2) % 4]);
+                }
             }
             return 0;
             
@@ -1056,7 +1196,8 @@ LRESULT CALLBACK SpinnerDialog::DialogProc(HWND hwnd, UINT uMsg, WPARAM wParam, 
             SetBkColor(hdcStatic, RGB(255, 255, 255));
             
             // Make spinner blue
-            if (pThis && hStatic == pThis->m_hSpinnerCtrl) {
+            if (pThis && (hStatic == pThis->m_hSpinnerCtrl ||
+                          hStatic == pThis->m_hSpinnerRightCtrl)) {
                 SetTextColor(hdcStatic, RGB(0, 120, 215));
             } else {
                 SetTextColor(hdcStatic, RGB(0, 0, 0));

@@ -85,6 +85,7 @@ private:
     HWND m_hParent;
     HWND m_hDialog;
     HWND m_hSpinnerCtrl;
+    HWND m_hSpinnerRightCtrl = NULL;
     HWND m_hTextCtrl;
     HWND m_hStopBtn = NULL;
     HFONT m_hStopFont = NULL;
@@ -120,6 +121,8 @@ private:
     // Helper to create and center dialog
     void CreateDialogWindow();
     void LayoutForText(const std::wstring& text);
+    void LayoutLiveDetail();
+    void LayoutCompletedDetail();
     
     // Not copyable
     SpinnerDialog(const SpinnerDialog&) = delete;

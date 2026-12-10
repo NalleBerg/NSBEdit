@@ -3,7 +3,7 @@
 
 # NSBEdit
 
-A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.10.11 — Agent operation log, multi-file approvals and cumulative timing**
+A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.10.12 — Spinner title, compact live strip and autoscroll**
 
 
 ## Download
@@ -14,6 +14,8 @@ Just grab **[NSBEdit.exe](NSBEdit.exe)** — no installer, no extra files, no de
 
 - **Complete Agent operation log** — the log records prompts, model selection, captured reasoning, every tool call/result and action, approvals and rejected diffs, memory writes and completion. Rejected edits include the complete generated patch; Thinking is shown in a distinct warm table and rejected diffs use the bordered code-table style. Copy / Copy all copy the full operation-log text, and Clear requires confirmation in all 14 locales.
 - **Cumulative multi-file Agent approvals** — approved edits continue through the remaining affected files, while rejected or no-change edits stop retrying that path and move to the next file. Each approval hides the live spinner while the modal is open, restarts cumulative timer time after approval, and stops the spinner after the final edit.
+- **Completed live-spinner layout** — the live spinner uses a standard draggable, resizable title bar with minimize/maximize/close controls and stays within the monitor work area. The default is 10% smaller, with equal blue spinners left and right of the Stop button, a visible localized waiting title and percentage, and live operation detail that autoscrolls to the newest activity.
+- **Cleaner Thinking output** — repeated hardcoded plain-answer, indentation and Agent apply-edit guard instructions are filtered from the operation log, while genuine model reasoning remains visible in the Thinking table.
 
 - **Agent approval, copy and grouped Undo** — status/font and SVG/resvg font-size requests can produce complete approval diffs; Copy preserves the full original diff; approval and Undo restore the previously focused window; coordinated Agent edits share one undo transaction and remain in memory until explicitly saved.
 

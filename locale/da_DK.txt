@@ -713,7 +713,7 @@ MSG_COMPARE_TOO_LARGE     = Filer er for store til sammenligning (maks. 3 000 li
 MENU_REGEX_GUIDE  = &Regex-guide
 AI_TIME_USED = Tid brugt:
 AI_LAST_QUERY_USED = Sidste forespørgsel brugte:
-AI_WAIT_TITLE = Vent venligst
+AI_WAIT_TITLE = Ollama arbejder, vent venligst.
 SCF_RELOAD_FILE   = Genindlæs fil
 SCD_RELOAD_FILE   = Genindlæs den aktuelle fil fra disk eller FTP og kassér lokale ændringer
 

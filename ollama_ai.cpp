@@ -3507,11 +3507,65 @@ static void Ai_EndBusyState(HWND hwnd)
     }
 }
 
+static std::wstring Ai_StripThinkingPreamble(std::wstring thinking)
+{
+    while (!thinking.empty()) {
+        while (!thinking.empty() &&
+               (thinking.front() == L' ' || thinking.front() == L'\r' ||
+                thinking.front() == L'\n'))
+            thinking.erase(thinking.begin());
+
+        bool removed = false;
+        static const wchar_t* prefixes[] = {
+            L"We need answer plainly.",
+            L"We need understand situation.",
+            L"We need to answer plainly.",
+            L"We need to understand the situation.",
+            L"Need answer plainly.",
+            L"Need understand situation.",
+            L"Answer plainly.",
+            L"Preserve indentation.",
+            L"We need apply edit.",
+            L"We need emit apply_edit.",
+            L"We need emit exactly one apply_edit.",
+            L"Do not emit apply_edit.",
+            L"Do not emit apply_edit for",
+            L"Need use apply_edit",
+            L"Emit exactly one complete apply_edit",
+            L"Use apply_edit tool",
+            L"The developer requested an edit."
+        };
+        for (const wchar_t* prefix : prefixes) {
+            if (thinking.rfind(prefix, 0) == 0) {
+                thinking.erase(0, wcslen(prefix));
+                removed = true;
+                break;
+            }
+        }
+        if (!removed) break;
+    }
+    while (!thinking.empty() &&
+           (thinking.front() == L' ' || thinking.front() == L'\r' ||
+            thinking.front() == L'\n'))
+        thinking.erase(thinking.begin());
+    return thinking;
+}
+
 static void Ai_OperationLogAppend(HWND hwnd, const std::wstring& text)
 {
     AiWindowState* st = (AiWindowState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     if (!st || text.empty()) return;
     std::wstring line = text;
+    if (line.rfind(L"Thinking:", 0) == 0) {
+        std::wstring payload = line.substr(9);
+        while (!payload.empty() &&
+               (payload.front() == L' ' || payload.front() == L'\r' ||
+                payload.front() == L'\n'))
+            payload.erase(payload.begin());
+        payload = Ai_StripThinkingPreamble(payload);
+        if (payload.empty()) return;
+        line = L"Thinking:\r\n" + payload;
+    }
     if (line.rfind(L"100% - Complete", 0) == 0 &&
         st->operationLog.find(L"100% - Complete") != std::wstring::npos)
         return;

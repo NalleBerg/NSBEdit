@@ -225,7 +225,7 @@ REGEX_GUIDE_TEXT        = T|Regex‑referensguide\nS|En liten lärandeguide för
 
 # ── Completion (var engelsk reserv) ──────────────────────────────────────────
 MENU_REGEX_GUIDE = &Regex-guide
-AI_WAIT_TITLE = Vänta
+AI_WAIT_TITLE = Ollama arbetar, vänta.
 AI_MENU_HELP = Hjälp
 AI_MENU_LOCAL_HEADER = Lokal:
 MENU_CONVERT = Kon&vertera

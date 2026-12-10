@@ -1,5 +1,13 @@
 # Changelog
 
+## v2026.12.10.12 (Spinner title, compact live strip and autoscroll) - 10.12.2026 12:46
+- **Live spinner window is complete for this round.** It uses a standard resizable title bar with minimize, maximize and close controls, supports native dragging, and stays within the monitor work area.
+- **Spinner size and layout are compact and DPI-aware.** The live default is 10% smaller than the previous default, with equal blue spinners on both sides of the centered Stop button and a minimal horizontal strip.
+- **Live progress text is readable.** The Ollama status title and percentage no longer clip or overlap; the live pane uses localized waiting text in all 14 locales.
+- **Live operation detail autoscrolls.** Every live update moves the RichEdit caret and vertical position to the newest action, thinking or tool-result text.
+- **Hardcoded Thinking instructions are hidden.** Repeated answer/plain, indentation and Agent `apply_edit` guard echoes are removed while genuine model reasoning remains in the Thinking table.
+- **Operation log behavior remains cumulative.** No log action or thinking block overwrites previous entries.
+
 ## v2026.12.10.11 (Agent operation log, multi-file approval and cumulative timing) - 10.12.2026 11:04
 - **Operation log is complete and cumulative.** Prompt, model, reasoning, tool calls/results, actions, approvals, rejected diffs, memory writes and completion remain in the persisted operation log without one action overwriting the previous action.
 - **Thinking is now visibly identifiable.** Reasoning from supported cloud/local models is rendered in a warm, bordered Thinking table rather than mixed into normal answer text.
