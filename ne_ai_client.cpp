@@ -133,22 +133,41 @@ static size_t Ai_OllamaWriteCallback(char* ptr, size_t size, size_t nmemb, void*
         if (line.empty()) continue;
 
         std::string replyUtf8;
-        if (Ai_FindJsonStringField(line, "response", replyUtf8)) {
+        if (Ai_FindJsonStringField(line, "response", replyUtf8) &&
+            !replyUtf8.empty()) {
             std::wstring wideChunk = Ai_Utf8ToWide(replyUtf8);
             state->outReply += wideChunk;
             if (state->onChunk && !wideChunk.empty()) {
                 state->onChunk(state->context, wideChunk);
             }
         }
-        else {
-            // Reasoning ("thinking") models — e.g. Ollama cloud models such as
-            // qwen3-coder, gpt-oss, deepseek — stream their chain-of-thought in a
-            // separate "thinking" field.  Keep it OUT of the visible answer (do
-            // not stream it); it is only used as a fallback at the end if the
-            // model produced no "response" at all.
-            std::string thinkingUtf8;
-            if (Ai_FindJsonStringField(line, "thinking", thinkingUtf8)) {
-                state->thinkingOnly += Ai_Utf8ToWide(thinkingUtf8);
+        // Ollama may return response and thinking in the same JSON object.
+        // Parse them independently so reasoning is never lost.
+        std::string thinkingUtf8;
+        if (Ai_FindJsonStringField(line, "thinking", thinkingUtf8) &&
+            !thinkingUtf8.empty()) {
+            state->thinkingOnly += Ai_Utf8ToWide(thinkingUtf8);
+            if (state->onChunk) {
+                state->onChunk(state->context,
+                    std::wstring(L"\x001eNSBTHINK\x001f") +
+                    Ai_Utf8ToWide(thinkingUtf8));
+            }
+        }
+        for (const char* field : {"reasoning", "reasoning_content", "analysis"}) {
+            std::string alternateThinking;
+            if (Ai_FindJsonStringField(line, field, alternateThinking) &&
+                !alternateThinking.empty()) {
+                state->thinkingOnly += Ai_Utf8ToWide(alternateThinking);
+                if (state->onChunk && !alternateThinking.empty()) {
+                    state->onChunk(state->context,
+                        std::wstring(L"\x001eNSBTHINK\x001f") +
+                        Ai_Utf8ToWide(alternateThinking));
+                }
+                if (state->onChunk) {
+                    state->onChunk(state->context,
+                        std::wstring(L"\x001eNSBTHINK\x001f") +
+                        Ai_Utf8ToWide(alternateThinking));
+                }
             }
         }
 
@@ -1137,10 +1156,22 @@ static bool Ai_CloudAskStream(const std::wstring& model, const std::wstring& pro
                                     std::wstring wideChunk = Ai_Utf8ToWide(replyUtf8);
                                     outReply += wideChunk;
                                     if (onChunk && !wideChunk.empty()) onChunk(context, wideChunk);
-                                } else {
-                                    std::string thinkingUtf8;
-                                    if (Ai_FindJsonStringField(line, "thinking", thinkingUtf8) && !thinkingUtf8.empty()) {
-                                        thinkingOnly += Ai_Utf8ToWide(thinkingUtf8);  // hidden
+                                }
+                                std::string thinkingUtf8;
+                                if (Ai_FindJsonStringField(line, "thinking", thinkingUtf8) && !thinkingUtf8.empty()) {
+                                    thinkingOnly += Ai_Utf8ToWide(thinkingUtf8);
+                                    if (onChunk) onChunk(context,
+                                        std::wstring(L"\x001eNSBTHINK\x001f") +
+                                        Ai_Utf8ToWide(thinkingUtf8));
+                                }
+                                for (const char* field : {"reasoning", "reasoning_content", "analysis"}) {
+                                    std::string alternateThinking;
+                                    if (Ai_FindJsonStringField(line, field, alternateThinking) &&
+                                        !alternateThinking.empty()) {
+                                        thinkingOnly += Ai_Utf8ToWide(alternateThinking);
+                                        if (onChunk) onChunk(context,
+                                            std::wstring(L"\x001eNSBTHINK\x001f") +
+                                            Ai_Utf8ToWide(alternateThinking));
                                     }
                                 }
 
@@ -1152,6 +1183,30 @@ static bool Ai_CloudAskStream(const std::wstring& model, const std::wstring& pro
                                 }
                             }
                             if (!outError.empty()) break;
+                        }
+                        if (!pending.empty()) {
+                            std::string line = Ai_TrimJsonLine(pending);
+                            if (!line.empty()) {
+                                std::string replyUtf8;
+                                if (Ai_FindJsonStringField(line, "response", replyUtf8) &&
+                                    !replyUtf8.empty()) {
+                                    outReply += Ai_Utf8ToWide(replyUtf8);
+                                }
+                                std::string thinkingUtf8;
+                                if (Ai_FindJsonStringField(line, "thinking", thinkingUtf8) &&
+                                    !thinkingUtf8.empty()) {
+                                    thinkingOnly += Ai_Utf8ToWide(thinkingUtf8);
+                                }
+                                for (const char* field : {"reasoning", "reasoning_content", "analysis"}) {
+                                    std::string alternateThinking;
+                                    if (Ai_FindJsonStringField(line, field, alternateThinking) &&
+                                        !alternateThinking.empty()) {
+                                        thinkingOnly += Ai_Utf8ToWide(alternateThinking);
+                                    }
+                                }
+                                bool d = false;
+                                if (Ai_FindJsonBoolField(line, "done", d) && d) done = true;
+                            }
                         }
                         // Fallback: a model that answered ONLY via "thinking".
                         if (outReply.empty() && !thinkingOnly.empty()) {
@@ -1271,6 +1326,18 @@ bool NeAiClient_AskOllamaStream(const std::wstring& model, const std::wstring& p
                     std::string thinkingUtf8;
                     if (Ai_FindJsonStringField(line, "thinking", thinkingUtf8)) {
                         state.thinkingOnly += Ai_Utf8ToWide(thinkingUtf8);  // hidden
+                        if (state.onChunk && !thinkingUtf8.empty()) {
+                            state.onChunk(state.context,
+                                std::wstring(L"\x001eNSBTHINK\x001f") +
+                                Ai_Utf8ToWide(thinkingUtf8));
+                        }
+                    }
+                    for (const char* field : {"reasoning", "reasoning_content", "analysis"}) {
+                        std::string alternateThinking;
+                        if (Ai_FindJsonStringField(line, field, alternateThinking) &&
+                            !alternateThinking.empty()) {
+                            state.thinkingOnly += Ai_Utf8ToWide(alternateThinking);
+                        }
                     }
 
                     bool done = false;

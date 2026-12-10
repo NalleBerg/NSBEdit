@@ -88,6 +88,7 @@
 #define WM_AI_MODELCHECK_DONE     (WM_APP + 73)
 #define WM_AI_SEND_APPEND         (WM_APP + 74)
 #define WM_AI_PROGRESS            (WM_APP + 75)
+#define WM_AI_THINKING_APPEND     (WM_APP + 77)
 #define WM_AI_CLOUDMODELS_READY   (WM_APP + 76)  // lParam = new std::vector<std::wstring>*
 #define WM_AI_MANAGE_APPEND       (WM_APP + 77)  // lParam = new std::wstring* (log line)
 #define WM_AI_MANAGE_DONE         (WM_APP + 78)  // lParam = new AiManageDoneInfo* (final line + ok)
@@ -509,7 +510,9 @@ struct AiWindowState {
     bool liveTypingFinalRendered = false;
     bool thinkingTimerRunning = false;
     ULONGLONG thinkingStartMs = 0;
+    ULONGLONG thinkingAccumulatedMs = 0;
     std::wstring lastThinkingElapsedText;
+    std::wstring liveThinkingText;
     bool chunkedActive = false;   // batch map-reduce running: spinner shows real batch %
     bool visionActive = false;    // vision describe running: spinner shows real status text
     bool sendCanceled = false;    // Stop pressed: ignore the worker's completion post
@@ -525,6 +528,8 @@ struct AiWindowState {
     std::wstring agentLoopOriginalPrompt;
     std::wstring agentLoopPrompt;
     std::vector<std::string> agentLoopImages;
+    std::vector<std::wstring> agentRejectedPaths;
+    std::vector<std::wstring> agentApprovedPaths;
     std::wstring lastPrompt;      // raw prompt of the in-flight send, restored on Stop
     std::vector<std::string> pendingImages; // base64 PNG images pasted into the current input
     std::vector<std::string> lastImages;    // images of the in-flight send, restored on Stop
@@ -2250,6 +2255,8 @@ static void Ai_AppendMarkupLine(HWND hLog, const std::wstring& line, const CHARF
     }
 }
 
+} // namespace
+
 static std::string Ai_RtfEscapeCellText(const std::wstring& text)
 {
     std::string out;
@@ -2278,7 +2285,7 @@ static std::string Ai_RtfEscapeCellText(const std::wstring& text)
     return out;
 }
 
-static std::string Ai_BuildCodeTableRtf(const std::wstring& codeText, int availablePx, HWND hLog,
+std::string Ai_BuildCodeTableRtf(const std::wstring& codeText, int availablePx, HWND hLog,
                                         const std::wstring& language)
 {
     RECT rc = {};
@@ -2382,6 +2389,70 @@ static std::string Ai_BuildCodeTableRtf(const std::wstring& codeText, int availa
     rtf += "\\cell\\row\\pard\\par}";
     return rtf;
 }
+
+std::string Ai_BuildThinkingTableRtf(const std::wstring& thinkingText, int availablePx, HWND hLog)
+{
+    RECT rc = {};
+    GetClientRect(hLog, &rc);
+    int dpi = hLog ? GetDpiForWindow(hLog) : 96;
+    int clientPx = std::max(1, availablePx > 0 ? availablePx : (int)rc.right - S(24));
+
+    std::vector<std::wstring> lines;
+    size_t pos = 0;
+    while (pos <= thinkingText.size()) {
+        size_t nl = thinkingText.find(L'\n', pos);
+        std::wstring line = nl == std::wstring::npos
+            ? thinkingText.substr(pos)
+            : thinkingText.substr(pos, nl - pos);
+        if (!line.empty() && line.back() == L'\r') line.pop_back();
+        lines.push_back(line);
+        if (nl == std::wstring::npos) break;
+        pos = nl + 1;
+    }
+    if (lines.empty()) lines.push_back(L"");
+
+    HFONT hMono = CreateFontW(-MulDiv(12, dpi, 72), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+        FIXED_PITCH | FF_MODERN, L"Segoe UI");
+    HDC hdc = GetDC(hLog);
+    HFONT old = hdc && hMono ? (HFONT)SelectObject(hdc, hMono) : NULL;
+    SIZE maxSize = {};
+    for (const std::wstring& l : lines) {
+        SIZE sz = {};
+        GetTextExtentPoint32W(hdc, l.c_str(), (int)l.size(), &sz);
+        if (sz.cx > maxSize.cx) maxSize.cx = sz.cx;
+        if (sz.cy > maxSize.cy) maxSize.cy = sz.cy;
+    }
+    if (old) SelectObject(hdc, old);
+    if (hdc) ReleaseDC(hLog, hdc);
+    if (hMono) DeleteObject(hMono);
+
+    int contentPx = std::max(clientPx, (int)maxSize.cx + (int)S(40));
+    int cellTwips = MulDiv(contentPx, 1440, dpi);
+    if (cellTwips < 1440) cellTwips = 1440;
+
+    std::string rtf;
+    rtf += "{\\rtf1\\ansi\\deff0\\uc1{\\fonttbl{\\f0 Segoe UI;}}";
+    rtf += "{\\colortbl;\\red96\\green120\\blue160;\\red248\\green245\\blue238;"
+           "\\red70\\green55\\blue35;}";
+    rtf += "\\viewkind4\\pard\\sa0\\sb0\\sl0\\slmult1";
+    rtf += "\\trowd\\trgaph0\\trleft0\\trpaddl100\\trpaddr120\\trpaddt90\\trpaddb90";
+    rtf += "\\clbrdrt\\brdrs\\brdrw18\\brdrcf1";
+    rtf += "\\clbrdrl\\brdrs\\brdrw18\\brdrcf1";
+    rtf += "\\clbrdrb\\brdrs\\brdrw18\\brdrcf1";
+    rtf += "\\clbrdrr\\brdrs\\brdrw18\\brdrcf1";
+    rtf += "\\clcbpat2\\cellx" + std::to_string(cellTwips);
+    rtf += "\\pard\\intbl\\li100\\fi0\\f0\\fs18\\highlight2 ";
+    rtf += "\\cf1\\b Thinking:\\b0\\cf3\\line ";
+    for (const std::wstring& line : lines) {
+        rtf += Ai_RtfEscapeCellText(line);
+        rtf += "\\line ";
+    }
+    rtf += "\\cell\\row\\pard\\par}";
+    return rtf;
+}
+
+namespace {
 
 // Returns the caret position at the very end of the control in the same
 // character-index space used by EM_EXSETSEL/EM_EXGETSEL. GetWindowTextLengthW
@@ -3149,7 +3220,10 @@ static std::wstring Ai_FormatThinkingStatusText(const AiWindowState* st)
     }
 
     if (st->thinkingTimerRunning && st->thinkingStartMs != 0) {
-        return std::wstring(Ne_Ls(L"AI_TIME_USED")) + L" " + Ai_FormatElapsedTimeText(GetTickCount64() - st->thinkingStartMs);
+        ULONGLONG elapsed = st->thinkingAccumulatedMs +
+            (GetTickCount64() - st->thinkingStartMs);
+        return std::wstring(Ne_Ls(L"AI_TIME_USED")) + L" " +
+            Ai_FormatElapsedTimeText(elapsed);
     }
 
     if (!st->lastThinkingElapsedText.empty()) {
@@ -3176,7 +3250,9 @@ static void Ai_UpdateSpinnerProgress(HWND hwnd)
     AiWindowState* st = (AiWindowState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     if (!st || st->chunkedActive || st->visionActive || !st->spinner) return;
     if (!st->spinner->IsVisible() || st->thinkingStartMs == 0) return;
-    unsigned long long e = (GetTickCount64() - st->thinkingStartMs) / 1000ULL;   // seconds
+    ULONGLONG elapsedMs = st->thinkingAccumulatedMs +
+        (GetTickCount64() - st->thinkingStartMs);
+    unsigned long long e = elapsedMs / 1000ULL;   // seconds
     // Asymptotic curve approaching ~95%: pct = 95*e/(e+25).
     int pct = (int)((95ULL * e) / (e + 25ULL));
     if (pct < 1)  pct = 1;
@@ -3190,7 +3266,9 @@ static void Ai_StopThinkingTimer(HWND hwnd)
     AiWindowState* st = (AiWindowState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     if (!st || !st->thinkingTimerRunning) return;
     if (st->thinkingStartMs != 0) {
-        st->lastThinkingElapsedText = Ai_FormatElapsedTimeText(GetTickCount64() - st->thinkingStartMs);
+        st->thinkingAccumulatedMs += GetTickCount64() - st->thinkingStartMs;
+        st->lastThinkingElapsedText =
+            Ai_FormatElapsedTimeText(st->thinkingAccumulatedMs);
     }
     KillTimer(hwnd, kAiThinkingTimerId);
     st->thinkingTimerRunning = false;
@@ -3201,6 +3279,7 @@ static void Ai_StartThinkingTimer(HWND hwnd)
 {
     AiWindowState* st = (AiWindowState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     if (!st) return;
+    if (st->thinkingTimerRunning) return;
     st->thinkingStartMs = GetTickCount64();
     st->thinkingTimerRunning = true;
     SetTimer(hwnd, kAiThinkingTimerId, 1000, NULL);
@@ -3344,6 +3423,19 @@ static void Ai_StreamChunkCallback(void* context, const std::wstring& chunk)
     auto* chunkInfo = (AiStreamChunk*)context;
     if (!chunkInfo || chunk.empty()) return;
 
+    const std::wstring kThinkingMarker = L"\x001eNSBTHINK\x001f";
+    if (chunk.rfind(kThinkingMarker, 0) == 0) {
+        std::wstring thought = chunk.substr(kThinkingMarker.size());
+        if (IsWindow(chunkInfo->hwnd)) {
+            auto* queued = new AiStreamChunk(*chunkInfo);
+            queued->chunk = thought;
+            if (!PostMessageW(chunkInfo->hwnd, WM_AI_THINKING_APPEND, 0, (LPARAM)queued)) {
+                delete queued;
+            }
+        }
+        return;
+    }
+
     chunkInfo->streamed = true;
     if (IsWindow(chunkInfo->hwnd)) {
         auto* queued = new AiStreamChunk(*chunkInfo);
@@ -3370,6 +3462,19 @@ static void Ai_BeginBusyState(HWND hwnd)
         st->spinner->SetCompletionButtons(
             Ne_Ls(L"BTN_COPY"),
             Ne_Ls(L"BTN_DISMISS"));
+        st->spinner->SetClearButton(
+            Ne_Ls(L"BTN_CLEAR"),
+            [hwnd, st]() {
+                if (!Ne_ShowConfirmDialog(
+                        hwnd,
+                        Ne_Ls(L"AI_OPERATION_LOG_CLEAR_CONFIRM_TITLE"),
+                        Ne_Ls(L"AI_OPERATION_LOG_CLEAR_CONFIRM_MSG")))
+                    return;
+                st->operationLog.clear();
+                NeProfiles_SetStrSetting("ai.operation_log", "");
+                if (st->spinner)
+                    st->spinner->UpdateDetail(st->operationLog);
+            });
         st->spinner->SetContextMenuText(
             Ne_Ls(L"AI_LOG_COPY_SELECTION"),
             Ne_Ls(L"AI_LOG_COPY_ALL"));
@@ -3407,6 +3512,9 @@ static void Ai_OperationLogAppend(HWND hwnd, const std::wstring& text)
     AiWindowState* st = (AiWindowState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     if (!st || text.empty()) return;
     std::wstring line = text;
+    if (line.rfind(L"100% - Complete", 0) == 0 &&
+        st->operationLog.find(L"100% - Complete") != std::wstring::npos)
+        return;
     if (line.rfind(L"Response:", 0) == 0) {
         std::wstring payload = line.substr(9);
         while (!payload.empty() &&
@@ -3518,6 +3626,18 @@ static void Ai_ShowOperationLog(HWND hwnd)
     dialog->SetCompletionButtons(
         Ne_Ls(L"BTN_COPY"),
         Ne_Ls(L"BTN_DISMISS"));
+    dialog->SetClearButton(
+        Ne_Ls(L"BTN_CLEAR"),
+        [hwnd, st, dialog]() {
+            if (!Ne_ShowConfirmDialog(
+                    hwnd,
+                    Ne_Ls(L"AI_OPERATION_LOG_CLEAR_CONFIRM_TITLE"),
+                    Ne_Ls(L"AI_OPERATION_LOG_CLEAR_CONFIRM_MSG")))
+                return;
+            st->operationLog.clear();
+            NeProfiles_SetStrSetting("ai.operation_log", "");
+            dialog->UpdateDetail(st->operationLog);
+        });
     dialog->SetContextMenuText(
         Ne_Ls(L"AI_LOG_COPY_SELECTION"),
         Ne_Ls(L"AI_LOG_COPY_ALL"));
@@ -4575,6 +4695,7 @@ static void Ai_StartSendWorker(HWND hwnd, std::wstring prompt, std::wstring visi
                                std::wstring visionModel = {}, std::vector<std::wstring> visionCandidates = {},
                                bool installVision = false)
 {
+    Ai_StartThinkingTimer(hwnd);
     AiSendWorkItem work;
     work.hwnd = hwnd;
     work.prompt = std::move(prompt);
@@ -5390,7 +5511,6 @@ static bool Ai_TryDeterministicSvgViewportArrows(HWND hwnd, AiWindowState* st)
 static bool Ai_TryDeterministicResvgFontSize(HWND hwnd, AiWindowState* st)
 {
     if (!st) return false;
-    Ai_StartOperationLog(hwnd, st->agentLoopOriginalPrompt);
     Ai_OperationLogAppend(hwnd, L"Mode: Agent");
     Ai_OperationLogAppend(hwnd, L"Model: " +
         (st->cloudMode
@@ -6292,6 +6412,51 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
         toolDetail += L" — query: " + query;
     Ai_OperationLogAppend(hwnd, toolDetail);
 
+    if (call->tool == kAiToolApplyEdit) {
+        std::wstring editPath;
+        Ai_JsonFindStringField(call->argsJson, L"path", editPath);
+        for (const std::wstring& completedPath : st->agentApprovedPaths) {
+            if (!editPath.empty() && editPath == completedPath) {
+                st->agentLoopActive = false;
+                st->agentLoopStarted = false;
+                Ai_StopThinkingTimer(hwnd);
+                Ai_OperationLogAppend(hwnd, std::wstring(L"Answer: ") +
+                    Ne_Ls(L"AI_EDIT_APPLIED_FINAL"));
+                Ai_OperationLogAppend(hwnd, L"100% - Complete");
+                Ai_EndBusyState(hwnd);
+                Ai_SetThinkingStatusText(hwnd);
+                return;
+            }
+        }
+    }
+
+    if (call->tool == kAiToolReadFile) {
+        std::wstring path;
+        Ai_JsonFindStringField(call->argsJson, L"path", path);
+        long long start = 1, end = 0;
+        Ai_JsonFindIntField(call->argsJson, L"start", start);
+        Ai_JsonFindIntField(call->argsJson, L"end", end);
+        std::wstring action = L"Action: Reading " + (path.empty() ? L"?" : path);
+        if (start > 0 && end >= start)
+            action += L" — lines " + std::to_wstring(start) + L"-" + std::to_wstring(end);
+        Ai_OperationLogAppend(hwnd, action);
+    } else if (call->tool == kAiToolSearch) {
+        std::wstring query;
+        Ai_JsonFindStringField(call->argsJson, L"query", query);
+        Ai_OperationLogAppend(hwnd, L"Action: Searching " +
+            (query.empty() ? L"project" : L"for \"" + query + L"\""));
+    } else if (call->tool == kAiToolListDir) {
+        std::wstring path;
+        Ai_JsonFindStringField(call->argsJson, L"path", path);
+        Ai_OperationLogAppend(hwnd, L"Action: Listing " +
+            (path.empty() ? L"." : path));
+    } else if (call->tool == kAiToolApplyEdit) {
+        std::wstring path;
+        Ai_JsonFindStringField(call->argsJson, L"path", path);
+        Ai_OperationLogAppend(hwnd, L"Action: Proposing edit for " +
+            (path.empty() ? L"?" : path));
+    }
+
     std::wstring result;
     if (call->tool == kAiToolListDir)
         result = Ai_AgentListDir(call->argsJson);
@@ -6332,32 +6497,77 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
     if (call->tool == kAiToolApplyEdit &&
         (result.find(L"rejected") != std::wstring::npos ||
          result.find(L"no changes") != std::wstring::npos)) {
-        st->agentLoopActive = false;
-        st->agentLoopStarted = false;
-        Ai_StopThinkingTimer(hwnd);
-        Ai_EndBusyState(hwnd);
-        Ai_SetThinkingStatusText(hwnd);
-        st->agentTranscript.push_back({
-            AiAgentTranscriptKind::AssistantToolCall, call->argsJson
-        });
+        std::wstring rejectedPath;
+        Ai_JsonFindStringField(call->argsJson, L"path", rejectedPath);
+        if (!rejectedPath.empty()) {
+            bool alreadyRejected = false;
+            for (const std::wstring& path : st->agentRejectedPaths) {
+                if (path == rejectedPath) {
+                    alreadyRejected = true;
+                    break;
+                }
+            }
+            if (!alreadyRejected)
+                st->agentRejectedPaths.push_back(rejectedPath);
+        }
+
         st->agentTranscript.push_back({
             AiAgentTranscriptKind::ToolResult, result
         });
+
+        ++st->agentLoopIteration;
+        if (st->agentLoopIteration > 12 ||
+            GetTickCount64() - st->agentLoopStartedMs > 5 * 60 * 1000) {
+            st->agentLoopActive = false;
+            st->agentLoopStarted = false;
+            Ai_StopThinkingTimer(hwnd);
+            Ai_EndBusyState(hwnd);
+            Ai_SetThinkingStatusText(hwnd);
+            st->liveReply = Ne_Ls(L"AI_EDIT_REJECTED_FINAL");
+            st->liveRawReply = st->liveReply;
+            st->liveTypingQueue.clear();
+            st->liveTypingDone = true;
+            Ai_CommitLiveReply(hwnd);
+            return;
+        }
+
+        std::wstring resend = st->agentLoopPrompt +
+            L"\n\n[REJECTION CONTINUATION]\n" +
+            L"The developer rejected this apply_edit";
+        if (!rejectedPath.empty())
+            resend += L" for " + rejectedPath;
+        resend +=
+            L". Do not emit apply_edit for that rejected file again.\n"
+            L"Continue the same multi-file request. Emit exactly one apply_edit "
+            L"for the next affected file that has not been rejected or completed. "
+            L"If no affected file remains, return a short final summary.\n";
+
+        st->agentLoopPrompt = resend;
         std::wstring activity = Ai_AgentActivitySummary(*call, result);
-        st->agentActivityMarkdown =
-            std::wstring(L"> **") + Ne_Ls(L"AI_AGENT_ACTIVITY") + L"**" +
-            L"\r\n> \u2022 " + activity;
-        st->liveReply = result.find(L"no changes") != std::wstring::npos
-            ? Ne_Ls(L"AI_EDIT_NOCHANGE_FINAL")
-            : Ne_Ls(L"AI_EDIT_REJECTED_FINAL");
-        st->liveRawReply = st->liveReply;
+        if (st->agentActivityMarkdown.empty())
+            st->agentActivityMarkdown =
+                std::wstring(L"> **") + Ne_Ls(L"AI_AGENT_ACTIVITY") + L"**";
+        st->agentActivityMarkdown += L"\r\n> \u2022 " + activity;
+        Ai_AppendAgentActivity(hwnd, activity);
+        st->liveReply.clear();
+        st->liveRawReply.clear();
         st->liveTypingQueue.clear();
-        st->liveTypingDone = true;
-        st->liveTypingFinalRendered = false;
+        st->liveTypingDone = false;
         Ai_StopLiveTypingTimer(hwnd);
-        Ai_CommitLiveReply(hwnd);
-        st->liveTypingFinalRendered = true;
-        Ai_SetThinkingStatusText(hwnd);
+        Ai_StartSendWorker(
+            hwnd,
+            resend,
+            st->agentLoopOriginalPrompt,
+            st->agentLoopModel,
+            st->agentLoopFallback,
+            0,
+            {},
+            {},
+            st->agentLoopImages,
+            false,
+            {},
+            {},
+            false);
         return;
     }
 
@@ -8548,20 +8758,40 @@ static std::wstring Ai_AgentApplyEdit(HWND hwnd, AiWindowState* st,
     std::wstring approvalMessage =
         std::wstring(Ne_Ls(L"AI_EDIT_APPROVE_MSG")) + L"\r\n\r\n" + diff;
     Ai_OperationLogAppend(hwnd, L"Approval: proposed edit for " + relPath);
+    Ai_StopThinkingTimer(hwnd);
+    Ai_SetThinkingStatusText(hwnd);
+    if (st && st->spinner && st->spinner->IsVisible())
+        st->spinner->Hide();
     bool approved = NsbAi_ShowEditApprovalDialog(
         hwnd,
         Ne_Ls(L"AI_EDIT_APPROVE_TITLE"),
         approvalMessage,
         diff);
+    if (st && st->spinner) {
+        st->spinner->ShowLiveDetail(st->operationLog);
+        st->spinner->SetText(Ne_Ls(L"AI_OPERATION_IN_PROGRESS"));
+    }
     if (!approved) {
         Ai_OperationLogAppend(hwnd, L"Rejected: edit approval declined");
         Ai_OperationLogAppend(hwnd, L"Rejected diff:\r\n" + diff);
         return L"[apply_edit] rejected by user";
     }
     Ai_OperationLogAppend(hwnd, L"Approval: approved " + relPath);
+    if (st) {
+        bool alreadyApproved = false;
+        for (const std::wstring& approvedPath : st->agentApprovedPaths) {
+            if (approvedPath == relPath) {
+                alreadyApproved = true;
+                break;
+            }
+        }
+        if (!alreadyApproved)
+            st->agentApprovedPaths.push_back(relPath);
+    }
     if (!NsbAi_ApplyInMemoryEdit(fullPath, content))
         return L"[tool_error] could not apply edit to in-memory tab";
     Ai_OperationLogAppend(hwnd, L"Memory write: updated " + relPath);
+    Ai_StartThinkingTimer(hwnd);
 
     std::wstring model = st ? (st->cloudMode
         ? (st->cloudModel.empty() ? Ai_DefaultCloudModelName() : st->cloudModel)
@@ -9235,13 +9465,13 @@ static void Ai_DoSend(HWND hwnd)
 
     st->lastPrompt = prompt;
     st->lastImages = std::move(inputImages);
+    st->liveThinkingText.clear();
     st->pendingImages.clear();
     Ai_StartOperationLog(hwnd, prompt);
     Ai_OperationLogAppend(hwnd, L"Model: " +
         (st->cloudMode
             ? (st->cloudModel.empty() ? Ai_DefaultCloudModelName() : st->cloudModel)
             : (st->model.empty() ? Ai_DefaultModelName() : st->model)));
-    Ai_OperationLogAppend(hwnd, L"Thinking: waiting for model output");
     st->sendCanceled = false;
     NeAiClient_ResetCancel();
 
@@ -9249,6 +9479,8 @@ static void Ai_DoSend(HWND hwnd)
     Ai_SavePrefs(st);
 
     Ai_StopThinkingTimer(hwnd);
+    st->thinkingAccumulatedMs = 0;
+    st->lastThinkingElapsedText.clear();
     Ai_StartThinkingTimer(hwnd);
 
     // Re-render the accumulated conversation so previous answers stay visible;
@@ -9439,6 +9671,8 @@ static void Ai_DoSend(HWND hwnd)
         st->agentLoopPrompt = preamble + promptForModel;
         st->agentTranscript.clear();
         st->agentActivityMarkdown.clear();
+        st->agentRejectedPaths.clear();
+        st->agentApprovedPaths.clear();
         st->agentTranscript.push_back({
             AiAgentTranscriptKind::User, prompt
         });
@@ -10119,10 +10353,6 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                     SetWindowTextW(st->hLog, L"");
                 }
                 Ai_ClearRenderedAnswer(hwnd);
-                st->operationLog.clear();
-                NeProfiles_SetStrSetting("ai.operation_log", "");
-                if (st->hOperationLogBtn)
-                    EnableWindow(st->hOperationLogBtn, FALSE);
                 st->answerRawMarkdown.clear();
                 st->answerCopyText.clear();
             }
@@ -10275,10 +10505,20 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         }
         return 0;
     }
+    case WM_AI_THINKING_APPEND: {
+        auto* chunk = (AiStreamChunk*)lParam;
+        if (st && chunk && !chunk->chunk.empty()) {
+            st->liveThinkingText += chunk->chunk;
+        }
+        if (chunk) delete chunk;
+        return 0;
+    }
     case WM_AI_SEND_COMPLETE: {
         auto* result = (AiSendResult*)lParam;
-        if (st && result && !result->thinking.empty()) {
-            std::wstring thinking = result->thinking;
+        if (st && result) {
+            std::wstring thinking = !st->liveThinkingText.empty()
+                ? st->liveThinkingText
+                : result->thinking;
             while (!thinking.empty() &&
                    (thinking.front() == L' ' || thinking.front() == L'\r' ||
                     thinking.front() == L'\n'))
@@ -10289,6 +10529,7 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                 thinking.pop_back();
             if (!thinking.empty())
                 Ai_OperationLogAppend(hwnd, L"Thinking:\r\n" + thinking);
+            st->liveThinkingText.clear();
         }
         if (st && st->sendCanceled) {
             // The user pressed Stop (or Esc): discard whatever the worker

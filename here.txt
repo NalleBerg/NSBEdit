@@ -1,50 +1,46 @@
 NSBEdit resume handoff
-Written: 2026-12-09
+Written: 2026-12-10
 Repository: NalleBerg/NSBEdit
 Branch: main
 
 TODAY'S STOP POINT
-- Intermediate commit/push after localized Dismiss -> Close action.
-- Operation log text rendering and localization changes are complete in source.
-- The first code-folding experiment was reverted because it removed Thinking text,
-  lost log coloring, and could terminate the app when the detail viewport was clicked.
-- Continue with a safer code-folding design tomorrow.
-- Keep all spinner text in the operation-log output; folding must never hide,
-  remove, or replace source log lines.
-- The live and completed log rendering must preserve the original formatting and
-  multiline text without custom RichEdit state changes that affect the whole control.
-
-ROLLBACK DECISION
-- Keep the intermediate commit and short history.
-- The failed folding implementation was removed from spinner/spinner_dialog.cpp
-  and spinner/spinner_dialog.h before this handoff.
-- Tomorrow, compare against this commit instead of repairing the failed folding
-  implementation in place.
+- Release 2026.12.10.11 is prepared and ready for final build, commit and push.
+- The operation log is now runtime-tested and complete in source:
+  prompts, model, thinking, tool calls, tool results, actions, approvals, rejected
+  diffs, memory writes and completion are retained in the persisted log.
+- Multi-file Agent approval/rejection flow is complete in source for this milestone.
+- Rejected edits no longer stop the remaining Agent loop; the rejected path is
+  excluded and the next affected file is presented.
+- Approved edits restart cumulative timer time, close the approval modal before
+  worker continuation, and stop the completed process after the final edit.
+- All folding code remains removed; Thinking text is visibly rendered in a
+  dedicated warm thinking table and never hidden or removed.
+- Copy/Clear/Dismiss controls are complete; operation-log clearing requires a
+  localized confirmation and next queries reset the operation log only at send start.
+- All operation-log confirmation keys are translated in all 14 locales.
 
 COMPLETED
-- Completed operation log Dismiss/Close button localized in all locale files.
-- Norwegian Bokmal uses "Lukk" instead of "Avskjedige".
-- English uses "Close" instead of "Dismiss".
-- 9B.4 round/viewport controls implemented and runtime-tested.
-- 9B.5 keyboard navigation implemented.
-- 9B.6 status font/strip sizing implemented and runtime-tested.
-- 9B.7 grouped edit transaction implementation added.
-- Operation log status button and localized text added.
-- Dynamic owner-draw button width uses Ai_MeasureButtonWidth.
-- Operation log is saved/restored through NeProfiles string settings.
-- Live spinner/detail viewport added.
+- Operation log captures Thinking and Tool activity as separate cumulative lines.
+- Live and completed operation-log rendering share one renderer.
+- Rejected diffs render in the same bordered code-table style as Suggest mode.
+- Thinking text renders in a distinct warm Thinking table.
+- Reasoning fields are captured from thinking/reasoning/reasoning_content/analysis JSON fields.
+- Copy selection/all and clear confirmation behavior are localized.
+- Approval dialogs stop and resume the cumulative processing timer correctly.
+- Approved in-memory edits continue the Agent loop only while affected files remain.
+- Rejected/no-change edit results stop retrying the rejected path and allow the next file.
+- Multi-action operation-log entries remain appended; no action overwrites the previous action.
 
 UNRESOLVED
-- Add safe collapse/expand control for Thinking and code blocks.
-- Verify that every printed spinner line remains in the completed output.
-- Restore and preserve original operation-log coloring after any folding UI is added.
-- Prevent detail-viewport clicks from terminating the app.
-- multi-file Agent edits need stronger exact-text matching and verification;
-- log formatting and answer-pane separation need final runtime polish;
-- Dismiss/copy behavior needs final runtime verification;
-- 9C notification, 9D icon and 9B.8 remain pending.
+- Runtime-test the final multi-file approval/rejection sequence in the installed app.
+- Runtime-test final accepted edit completion and confirmation that no extra worker turn runs.
+- 9C notification/taskbar glow/sound follow-up remains pending if not already completed.
+- 9D Img-Viewer icon work remains separate.
+- 9B.8 i18n/edge-case sweep continues separately from 9C completion.
 
 BUILD INFORMATION
 - Build command: makeit.bat
-- Latest build completed successfully after the folding work.
-- Folding source was reverted after runtime testing because it failed.
+- Release version: 2026.12.10.11
+- Published: 10.12.2026 11:04
+- Final parameterless build and release package succeeded at 11:07 on 10.12.2026.
+- Package: NSBEdit_v2026.12.10.11_20261210-11-07-48.zip

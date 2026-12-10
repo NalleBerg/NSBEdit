@@ -1,6 +1,18 @@
 <h2 style="text-align: center; background-color: #e8f4f8; padding: 15px; border-radius: 5px; margin-bottom: 20px;"><span style="color: #0066cc;">&#x1F4DD; NSBEdit &mdash; Standalone RTF Notepad and Programming Editor</span></h2>
 <h3 style="text-align: center;">&nbsp;</h3>
-<p style="text-align: center; font-size: 14px; color: #666; margin-bottom: 30px;"><strong>Latest Update:</strong> 9 December 2026 &mdash; 09.12.2026 (10:44)<br />Lightweight portable RTF notepad and programming editor for Windows. Drop the exe anywhere and run.</p>
+<p style="text-align: center; font-size: 14px; color: #666; margin-bottom: 30px;"><strong>Latest Update:</strong> 10 December 2026 &mdash; 10.12.2026 (11:04)<br />Lightweight portable RTF notepad and programming editor for Windows. Drop the exe anywhere and run.</p>
+
+<h3 style="text-align: center;"><span style="color: #ff0000;">NSBEdit Version 2026.12.10.11 (Agent operation log, multi-file approval and cumulative timing)</span></h3>
+<p><strong>Agent operation log and approval milestone (10.12.2026 11:04):</strong></p>
+<ul>
+<li><strong>The operation log is cumulative and complete.</strong> Prompt, model, reasoning, tool calls/results, actions, approvals, rejected diffs, memory writes and completion remain in one persisted log; no action replaces the previous action.</li>
+<li><strong>Thinking has a distinct visual treatment.</strong> Supported model reasoning is rendered in a warm bordered Thinking table and remains copyable with the rest of the operation log.</li>
+<li><strong>Rejected diffs match the code-table visual.</strong> Patches use the same bordered syntax-highlighted table style as Suggest-mode code blocks.</li>
+<li><strong>Copy, Clear and Dismiss are complete.</strong> Clear asks for confirmation and is translated in all 14 locales; next queries start a fresh operation log.</li>
+<li><strong>Multi-file approval/rejection flow is corrected.</strong> Approved edits continue while remaining affected files exist, rejected/no-change edits stop retrying that path and move to the next affected file, and the final edit ends the process.</li>
+<li><strong>Timer and spinner behavior is cumulative and reliable.</strong> Approval pauses stop the timer; continued Agent work restarts and accumulates elapsed time; the approval dialog disappears before live work resumes, and the spinner stops after the final edit.</li>
+<li><strong>Folding deferred.</strong> Thinking and code remain fully expanded in this release; no folding control is active.</li>
+</ul>
 
 <h3 style="text-align: center;"><span style="color: #ff0000;">NSBEdit Version 2026.12.09.10 (Complete operation log, rejected diffs and localized copy menu)</span></h3>
 <p><strong>Complete operation log and copy milestone (09.12.2026 10:44):</strong></p>

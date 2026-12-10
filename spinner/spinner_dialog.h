@@ -62,6 +62,8 @@ public:
                        const std::wstring& logTitle);
     void SetCompletionButtons(const std::wstring& copyText,
                               const std::wstring& dismissText);
+    void SetClearButton(const std::wstring& clearText,
+                        std::function<void()> onClear);
     void SetContextMenuText(const std::wstring& copySelectionText,
                             const std::wstring& copyAllText);
     void GetContextMenuText(std::wstring& copySelectionText,
@@ -88,6 +90,7 @@ private:
     HFONT m_hStopFont = NULL;
     HWND m_hDetail = NULL;
     HWND m_hCopyBtn = NULL;
+    HWND m_hClearBtn = NULL;
     HWND m_hDismissBtn = NULL;
     HFONT m_hDetailFont = NULL;
     HFONT m_hCompletionFont = NULL;
@@ -98,10 +101,12 @@ private:
     std::wstring m_liveText = L"Operation in progress";
     std::wstring m_logTitle = L"Operation Log";
     std::wstring m_copyText = L"Copy";
+    std::wstring m_clearText = L"Clear";
     std::wstring m_dismissText = L"Dismiss";
     std::wstring m_copySelectionText = L"Copy selection";
     std::wstring m_copyAllText = L"Copy all";
     std::function<void()> m_onStop;
+    std::function<void()> m_onClear;
     int m_spinnerFrame;
     bool m_visible;
     bool m_liveDetail = false;

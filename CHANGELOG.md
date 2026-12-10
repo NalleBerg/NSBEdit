@@ -1,5 +1,14 @@
 # Changelog
 
+## v2026.12.10.11 (Agent operation log, multi-file approval and cumulative timing) - 10.12.2026 11:04
+- **Operation log is complete and cumulative.** Prompt, model, reasoning, tool calls/results, actions, approvals, rejected diffs, memory writes and completion remain in the persisted operation log without one action overwriting the previous action.
+- **Thinking is now visibly identifiable.** Reasoning from supported cloud/local models is rendered in a warm, bordered Thinking table rather than mixed into normal answer text.
+- **Rejected diffs use the code-table visual.** Rejected patches use the same bordered syntax-highlighted table treatment as Suggest-mode code blocks.
+- **Clear action is explicit and localized.** The completed operation log now includes Copy, Clear and Dismiss; Clear asks for confirmation and is translated in all 14 locales.
+- **Multi-file Agent approval flow is complete.** Approved edits continue to the remaining affected files, rejected/no-change edits continue without re-submitting the rejected path, and the loop finishes after the final affected file.
+- **Approval and cumulative timer behavior is corrected.** The approval dialog owns the foreground, the live spinner resumes only for continued work, each processing phase accumulates elapsed time, and the final accepted edit stops the timer and spinner.
+- **No folding in this milestone.** Folding is intentionally deferred; Thinking, code diffs and all action lines remain visible and copyable.
+
 ## v2026.12.09.10 (Milestone — complete operation log, rejected diffs and localized copy menu) - 09.12.2026 10:44
 - **Operation log is complete.** Prompt, model, model reasoning, tool calls/results, approval decisions, rejected diffs, memory writes and completion stages are appended to the persisted `ai.operation_log`.
 - **Rejected edits preserve their diff.** Rejecting an edit now records the complete generated diff, tool result and completion line instead of stopping at a short rejection summary.

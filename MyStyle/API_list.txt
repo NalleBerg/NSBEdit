@@ -772,6 +772,10 @@
                                                 and return separate outThinking output
                                                 to the operation log without exposing
                                                 chain-of-thought in the answer pane.
+                                                Streaming also forwards reasoning chunks
+                                                through a private NSBTHINK marker so live
+                                                Agent turns can accumulate Thinking without
+                                                mixing it into response chunks.
                                                 The /api/generate request sets
                                                 options.num_ctx so a project
                                                 context prompt is not silently truncated
@@ -1312,6 +1316,10 @@
                                                 EM_GETTEXTEX data instead of a stale detail snapshot. Copy
                                                 selection / Copy all are localized and owner-drawn with dynamic
                                                 DPI-measured menu sizing in all 14 locales.
+                                                2026.12.10.11 adds a localized Clear button and confirmation,
+                                                cumulative approved-tool timer segments, live action accumulation,
+                                                rejected-path exclusion, approved-path completion guards, and
+                                                one final no-tool completion turn after the last accepted edit.
                                                 Step 7: ne_profiles.cpp creates agent_edits and
                                                 agent_edit_files, with ai_agent_dev=1 hidden tracing
                                                 validated through NeAgentEdits_BeginTransaction,
