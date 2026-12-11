@@ -109,6 +109,25 @@ FILES:
         matching, answer-pane separation, spinner stability, Copy and Dismiss
         behavior, and complete tool/result logging.
 
+  Agent build tools (Step 10):
+    - run_build resolves NeProjects_GetActiveId(), NeProjects_GetInfo(), the
+      project root and build_command. An empty build_command falls back only
+      when root/makeit.bat exists.
+    - Ai_AgentStartBuild() first shows the localized AI_BUILD_APPROVE_TITLE/
+      AI_BUILD_APPROVE_MSG confirmation containing the exact command and root.
+      Rejection leaves the Agent loop stopped.
+    - Approved builds run outside the UI thread through CreateProcessW with a
+      captured stdout/stderr pipe and post WM_AI_BUILD_APPEND / WM_AI_BUILD_DONE
+      back to the AI window. Output is appended to the operation log.
+    - Agent builds set NSBEDIT_AGENT_BUILD=1 so makeit.bat skips its normal
+      running-NSBEdit instance shutdown path.
+    - get_errors reads root/makeit.log, bounded to 1 MB, and returns the first
+      100 lines containing error, failed, fatal or undefined reference.
+    - WM_AI_BUILD_DONE sends the build result and parsed errors back into the
+      Agent transcript, then starts the next model turn. Build-log visual
+      formatting is a follow-up; compiler output must be distinguishable from
+      Thinking and code with a clear bordered block.
+
   Text wrapping:
     - Both RichEdit panes are created without horizontal scrolling.
     - EM_SETTARGETDEVICE(NULL, 0) is applied so each pane wraps to its current

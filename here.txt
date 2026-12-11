@@ -1,39 +1,38 @@
 NSBEdit resume handoff
-Written: 2026-12-10
+Written: 2026-12-11
 Repository: NalleBerg/NSBEdit
 Branch: main
 
 TODAY'S STOP POINT
-- Release 2026.12.10.12 is prepared and ready for final build, commit and push.
-- The spinner is complete for this round.
-- Live spinner is screen-bounded and DPI-aware.
-- Live spinner uses a standard title bar with minimize, maximize and close.
-- Live and completed shells are resizable and draggable.
-- Live viewport clamps to monitor work area and uses a compact default.
-- The live strip uses equal blue spinners on both sides of a centered Stop button.
-- Live detail autoscroll follows explicit caret-to-end and bottom-scroll calls.
-- AI_WAIT_TITLE is localized across all 14 bundled locales.
-- Hardcoded Thinking preamble and Agent edit guard echoes are filtered.
-- The operation log remains cumulative and genuine Thinking stays visible.
+- Rolled back to pushed commit de52940 before starting Phase 3.
+- Step 10 run_build/get_errors is implemented and built successfully.
+- The Agent now shows a build approval for the active project's build_command.
+- Build output streams asynchronously into the AI operation log.
+- makeit.bat avoids closing NSBEdit while an Agent build is running.
+- Runtime test confirmed that an approved edit built the app successfully and the
+  app remained functional afterward.
+- The Agent did not update README.md during that test; release documentation is
+  being handled explicitly in this pass.
 
 COMPLETED
-- Spinner title-bar, resize, drag and monitor work-area sizing.
-- Equal blue spinner animation and compact horizontal Stop strip.
-- Live status title and percentage remain visible.
-- Live operation detail follows newest activity.
-- Localized live title: Ollama is working, please wait.
-- Thinking preamble filtering for plain-answer, indentation and apply_edit guard instructions.
-- Operation log and spinner source fixes are ready for final release packaging.
+- Step 10 run_build/get_errors implementation.
+- Active-project build command/root lookup.
+- Ask-gated build approval.
+- Async build process with exit-code reporting.
+- makeit.log parsing through get_errors.
+- Release version 2026.12.11.10 prepared.
 
 UNRESOLVED
 - Runtime follow-up for `9C` notifications/taskbar glow/sound remains separate.
 - `9D` Img-Viewer icon work remains separate.
 - `9B.8` i18n/edge-case sweep remains separate.
 - Folding remains deferred for a later release.
+- Agent build log needs compiler output to stand out in the operation log with
+  the same clear, bordered visual treatment used for Thinking and code, and
+  build status/detail must be more verbose and easier to distinguish.
 
 BUILD INFORMATION
 - Build command: makeit.bat
-- Release version: 2026.12.10.12
-- Published: 10.12.2026 12:46
-- Final parameterless build and release package succeeded at 12:49 on 10.12.2026.
-- Package: NSBEdit_v2026.12.10.12_20261210-12-49-58.zip
+- Release version: 2026.12.11.10
+- Published: 11.12.2026 10:36
+- This pass includes Phase 3 Step 10 run_build/get_errors groundwork.

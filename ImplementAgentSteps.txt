@@ -274,7 +274,7 @@
  PHASE 3 — COMPILE -> FIX LOOP
 -------------------------------------------------------------------------------
 
-[ ] STEP 10 — run_build + get_errors (ask-gated)
+[x] STEP 10 — run_build + get_errors (ask-gated) DONE 2026-12-11 2026.12.11.10
     - run_build tool: async run of makeit.bat, stream output into the pane, then
       parse makeit.log; get_errors returns parsed errors. First run asks for
       approval (per approval infra in Step 11 — if Step 11 not done yet, a simple

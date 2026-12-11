@@ -1,6 +1,16 @@
 <h2 style="text-align: center; background-color: #e8f4f8; padding: 15px; border-radius: 5px; margin-bottom: 20px;"><span style="color: #0066cc;">&#x1F4DD; NSBEdit &mdash; Standalone RTF Notepad and Programming Editor</span></h2>
 <h3 style="text-align: center;">&nbsp;</h3>
-<p style="text-align: center; font-size: 14px; color: #666; margin-bottom: 30px;"><strong>Latest Update:</strong> 10 December 2026 &mdash; 10.12.2026 (12:46)<br />Lightweight portable RTF notepad and programming editor for Windows. Drop the exe anywhere and run.</p>
+<p style="text-align: center; font-size: 14px; color: #666; margin-bottom: 30px;"><strong>Latest Update:</strong> 11 December 2026 &mdash; 11.12.2026 (10:36)<br />Lightweight portable RTF notepad and programming editor for Windows. Drop the exe anywhere and run.</p>
+
+<h3 style="text-align: center;"><span style="color: #ff0000;">NSBEdit Version 2026.12.11.10 (Step 10 Agent build and get_errors foundation)</span></h3>
+<p><strong>Agent build foundation (11.12.2026 10:36):</strong></p>
+<ul>
+<li><strong>Approved <code>run_build</code> execution.</strong> The Agent resolves the active project's build command and root, asks for approval, and runs the build asynchronously.</li>
+<li><strong>Build output stays visible in the operation log.</strong> Console output is streamed to the AI window and the build exit code is reported when it completes.</li>
+<li><strong>Agent builds preserve the running app.</strong> The normal manual-build instance shutdown path is bypassed while an Agent build runs.</li>
+<li><strong><code>get_errors</code> parses build failures.</strong> It reads <code>makeit.log</code> and returns error, failed, fatal and undefined-reference lines to the Agent.</li>
+<li><strong>Compiler detail formatting is next.</strong> Build/compiler lines need a clearer bordered visual treatment in the operation log, separate from Thinking and code blocks.</li>
+</ul>
 
 <h3 style="text-align: center;"><span style="color: #ff0000;">NSBEdit Version 2026.12.10.12 (Spinner title, compact live strip and autoscroll)</span></h3>
 <p><strong>Spinner completion milestone (10.12.2026 12:46):</strong></p>

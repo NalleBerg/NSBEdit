@@ -1,5 +1,12 @@
 # Changelog
 
+## v2026.12.11.10 (Step 10 Agent build and get_errors foundation) - 11.12.2026 10:36
+- **Agent `run_build` is implemented.** The active project's `build_command` is resolved with its project root, and the Agent asks for approval before executing it.
+- **Build execution is asynchronous.** Build output is streamed into the AI operation log and the window remains usable while `makeit.bat` runs.
+- **Agent build mode does not close NSBEdit.** The normal manual-build instance shutdown path is bypassed for approved Agent builds.
+- **`get_errors` reads build failures.** It parses `makeit.log` for error, failed, fatal and undefined-reference lines and returns the relevant text to the Agent.
+- **Runtime build follow-up remains.** Compiler/build detail needs a clearer bordered visual treatment in the operation log, with Thinking and code kept visually distinct.
+
 ## v2026.12.10.12 (Spinner title, compact live strip and autoscroll) - 10.12.2026 12:46
 - **Live spinner window is complete for this round.** It uses a standard resizable title bar with minimize, maximize and close controls, supports native dragging, and stays within the monitor work area.
 - **Spinner size and layout are compact and DPI-aware.** The live default is 10% smaller than the previous default, with equal blue spinners on both sides of the centered Stop button and a minimal horizontal strip.

@@ -3,7 +3,7 @@
 
 # NSBEdit
 
-A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.10.12 — Spinner title, compact live strip and autoscroll**
+A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.11.10 — Step 10 Agent build and get_errors foundation**
 
 
 ## Download
@@ -11,6 +11,8 @@ A lightweight, standalone RTF notepad and programming editor for Windows. **v202
 Just grab **[NSBEdit.exe](NSBEdit.exe)** — no installer, no extra files, no dependencies. Drop it anywhere and run it.
 
 ## Features
+
+- **Step 10 Agent build foundation** — the Agent can resolve the active project's build command and root, ask for approval, run the build asynchronously, stream output into the operation log and parse `makeit.log` for build errors with `get_errors`. Agent-triggered builds do not close the running NSBEdit instance.
 
 - **Complete Agent operation log** — the log records prompts, model selection, captured reasoning, every tool call/result and action, approvals and rejected diffs, memory writes and completion. Rejected edits include the complete generated patch; Thinking is shown in a distinct warm table and rejected diffs use the bordered code-table style. Copy / Copy all copy the full operation-log text, and Clear requires confirmation in all 14 locales.
 - **Cumulative multi-file Agent approvals** — approved edits continue through the remaining affected files, while rejected or no-change edits stop retrying that path and move to the next file. Each approval hides the live spinner while the modal is open, restarts cumulative timer time after approval, and stops the spinner after the final edit.

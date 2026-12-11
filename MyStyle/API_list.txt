@@ -971,6 +971,11 @@
                                                 and answer panes, preference sync, prompt
                                                 send/receive logic, and layout for the
                                                 standalone AI window. If Cloud is selected
+                                                Step 10 Agent build tools: run_build resolves the
+                                                active project's build_command/root, asks for
+                                                approval, runs asynchronously and streams output;
+                                                get_errors parses makeit.log. Agent builds set
+                                                NSBEDIT_AGENT_BUILD=1 to avoid closing this app.
                                                 while the user is signed out, Send opens the
                                                 Ollama sign-up page and returns instead of
                                                 falling through to the local transport.

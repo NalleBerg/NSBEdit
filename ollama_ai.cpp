@@ -96,6 +96,8 @@
 #define WM_AI_AGENT_RUN_TOOL      (WM_APP + 80)  // Agent loop: execute a parsed tool on the UI thread
 #define WM_AI_AGENT_TOOL_RESULT   (WM_APP + 81)  // Agent loop: tool result to be appended to the transcript
 #define WM_AI_AGENT_LOOP_DONE     (WM_APP + 82)  // Agent loop: final answer or cancelled/error completion
+#define WM_AI_BUILD_APPEND        (WM_APP + 84)
+#define WM_AI_BUILD_DONE          (WM_APP + 85)
 
 // Step 1 groundwork: these names are protocol constants only.  They are not
 // registered or executed until the read-only Agent parser and loop are added.
@@ -104,6 +106,8 @@ static constexpr wchar_t kAiToolListDir[] = L"list_dir";
 static constexpr wchar_t kAiToolReadFile[] = L"read_file";
 static constexpr wchar_t kAiToolSearch[] = L"search";
 static constexpr wchar_t kAiToolApplyEdit[] = L"apply_edit";
+static constexpr wchar_t kAiToolRunBuild[] = L"run_build";
+static constexpr wchar_t kAiToolGetErrors[] = L"get_errors";
 
 static constexpr UINT_PTR kAiLiveTypingTimerId = 0xA11E;
 static constexpr UINT_PTR kAiLiveTypingStartDelayTimerId = 0xA11F;
@@ -453,6 +457,13 @@ struct AiAgentToolCall {
     std::wstring argsJson;
 };
 
+struct AiBuildResult {
+    bool ok = false;
+    DWORD exitCode = 0;
+    std::wstring root;
+    std::wstring command;
+};
+
 static std::wstring Ai_AgentListDir(const std::wstring& argsJson);
 static std::wstring Ai_AgentReadFile(const std::wstring& argsJson);
 static std::wstring Ai_AgentSearch(const std::wstring& argsJson);
@@ -518,6 +529,7 @@ struct AiWindowState {
     bool sendCanceled = false;    // Stop pressed: ignore the worker's completion post
     bool agentLoopActive = false;
     bool agentLoopStarted = false;
+    bool agentBuildRunning = false;
     bool agentAppliedEdit = false;
     int64_t agentEditTransactionId = 0;
     unsigned int agentLoopGeneration = 0;
@@ -716,7 +728,9 @@ static std::optional<AiAgentToolCall> Ai_ParseToolCall(const std::wstring& reply
         if (tool != kAiToolListDir &&
             tool != kAiToolReadFile &&
             tool != kAiToolSearch &&
-            tool != kAiToolApplyEdit)
+            tool != kAiToolApplyEdit &&
+            tool != kAiToolRunBuild &&
+            tool != kAiToolGetErrors)
             return std::nullopt;
 
         AiAgentToolCall call;
@@ -1000,6 +1014,7 @@ static void Ai_DoSend(HWND hwnd);
 static void Ai_StopSend(HWND hwnd);
 static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
                                 const std::wstring& reply);
+static void Ai_AgentStartBuild(HWND hwnd, AiWindowState* st);
 static void Ai_StartSendWorker(HWND hwnd, std::wstring prompt,
                                std::wstring visionQuery, std::wstring model,
                                std::wstring fallback, int answerStart,
@@ -6341,6 +6356,187 @@ static bool Ai_TryDeterministicFirstLineEdit(HWND hwnd, AiWindowState* st)
     return false;
 }
 
+static std::wstring Ai_AgentGetBuildInfo(std::wstring& root,
+                                         std::wstring& command)
+{
+    root.clear();
+    command.clear();
+    int64_t projectId = NeProjects_GetActiveId();
+    if (!projectId) return L"[tool_error] no active project";
+
+    NeProjectInfo info;
+    if (!NeProjects_GetInfo(projectId, info))
+        return L"[tool_error] active project not found";
+    root = info.rootPath;
+    command = info.buildCommand;
+    if (command.empty()) {
+        std::wstring makeit = root;
+        if (!makeit.empty() && makeit.back() != L'\\' && makeit.back() != L'/')
+            makeit += L'\\';
+        makeit += L"makeit.bat";
+        if (GetFileAttributesW(makeit.c_str()) != INVALID_FILE_ATTRIBUTES)
+            command = L"makeit.bat";
+    }
+    if (root.empty() || command.empty())
+        return L"[tool_error] active project has no build command";
+    return L"";
+}
+
+static std::wstring Ai_AgentGetErrors(const std::wstring& argsJson)
+{
+    (void)argsJson;
+    std::wstring root, command;
+    std::wstring setupError = Ai_AgentGetBuildInfo(root, command);
+    if (!setupError.empty()) return setupError;
+
+    std::wstring logPath = root;
+    if (!logPath.empty() && logPath.back() != L'\\' && logPath.back() != L'/')
+        logPath += L'\\';
+    logPath += L"makeit.log";
+
+    std::wstring log;
+    if (!NeProjects_ReadTextFile(logPath, log, 1024 * 1024))
+        return L"[tool_error] makeit.log not found";
+
+    std::wstring lower = log;
+    for (wchar_t& ch : lower) ch = (wchar_t)towlower(ch);
+
+    std::vector<std::wstring> lines;
+    size_t pos = 0;
+    while (pos < log.size()) {
+        size_t end = log.find_first_of(L"\r\n", pos);
+        std::wstring line = log.substr(pos, end == std::wstring::npos
+                                         ? std::wstring::npos
+                                         : end - pos);
+        std::wstring lineLower = line;
+        for (wchar_t& ch : lineLower) ch = (wchar_t)towlower(ch);
+        if (lineLower.find(L"error") != std::wstring::npos ||
+            lineLower.find(L"failed") != std::wstring::npos ||
+            lineLower.find(L"fatal") != std::wstring::npos ||
+            lineLower.find(L"undefined reference") != std::wstring::npos) {
+            lines.push_back(line);
+        }
+        if (end == std::wstring::npos) break;
+        pos = end + 1;
+        if (pos < log.size() && log[pos] == L'\n') ++pos;
+    }
+
+    if (lines.empty())
+        return L"[get_errors] no errors found";
+
+    std::wstring result = L"[get_errors]\r\n";
+    for (size_t i = 0; i < lines.size() && i < 100; ++i)
+        result += lines[i] + L"\r\n";
+    return result;
+}
+
+static void Ai_AgentStartBuild(HWND hwnd, AiWindowState* st)
+{
+    std::wstring root, command;
+    std::wstring setupError = Ai_AgentGetBuildInfo(root, command);
+    if (!setupError.empty()) {
+        Ai_OperationLogAppend(hwnd, setupError);
+        st->agentTranscript.push_back({
+            AiAgentTranscriptKind::ToolResult, setupError
+        });
+        st->agentBuildRunning = false;
+        return;
+    }
+
+    std::wstring promptTitle = Ne_Ls(L"AI_BUILD_APPROVE_TITLE");
+    std::wstring promptMessage = Ne_Ls(L"AI_BUILD_APPROVE_MSG");
+    promptMessage += L"\r\n\r\n" + command + L"\r\n" + root;
+    if (!Ne_ShowConfirmDialog(hwnd, promptTitle.c_str(), promptMessage.c_str())) {
+        st->agentBuildRunning = false;
+        st->agentLoopActive = false;
+        st->agentLoopStarted = false;
+        Ai_OperationLogAppend(hwnd, L"Build rejected by user");
+        st->liveReply = L"Build rejected.";
+        st->liveRawReply = st->liveReply;
+        st->liveTypingQueue.clear();
+        st->liveTypingDone = true;
+        Ai_CommitLiveReply(hwnd);
+        return;
+    }
+
+    st->agentBuildRunning = true;
+    Ai_OperationLogAppend(hwnd, L"Build: " + command);
+    Ai_OperationLogAppend(hwnd, L"Build root: " + root);
+
+    std::thread([hwnd, root, command]() {
+        SECURITY_ATTRIBUTES sa = {};
+        sa.nLength = sizeof(sa);
+        sa.bInheritHandle = TRUE;
+        HANDLE hRead = NULL, hWrite = NULL;
+        if (!CreatePipe(&hRead, &hWrite, &sa, 65536)) {
+            auto* result = new AiBuildResult();
+            result->root = root;
+            result->command = command;
+            PostMessageW(hwnd, WM_AI_BUILD_DONE, 0, (LPARAM)result);
+            return;
+        }
+
+        STARTUPINFOW si = {};
+        si.cb = sizeof(si);
+        si.dwFlags = STARTF_USESTDHANDLES;
+        si.hStdInput = NULL;
+        si.hStdOutput = hWrite;
+        si.hStdError = hWrite;
+        PROCESS_INFORMATION pi = {};
+
+        std::wstring cmdLine = L"cmd.exe /d /s /c \"";
+        cmdLine += command;
+        cmdLine += L"\"";
+        std::vector<wchar_t> mutableCmd(cmdLine.begin(), cmdLine.end());
+        mutableCmd.push_back(L'\0');
+
+        SetEnvironmentVariableW(L"NSBEDIT_AGENT_BUILD", L"1");
+        BOOL started = CreateProcessW(NULL, mutableCmd.data(), NULL, NULL, TRUE,
+                                      CREATE_NO_WINDOW, NULL,
+                                      root.c_str(), &si, &pi);
+        CloseHandle(hWrite);
+
+        auto* result = new AiBuildResult();
+        result->root = root;
+        result->command = command;
+        if (!started) {
+            SetEnvironmentVariableW(L"NSBEDIT_AGENT_BUILD", NULL);
+            CloseHandle(hRead);
+            PostMessageW(hwnd, WM_AI_BUILD_DONE, 0, (LPARAM)result);
+            return;
+        }
+
+        for (;;) {
+            char buffer[4096];
+            DWORD got = 0;
+            if (!ReadFile(hRead, buffer, sizeof(buffer), &got, NULL) || got == 0)
+                break;
+            int wideLength = MultiByteToWideChar(CP_UTF8, 0, buffer, got, NULL, 0);
+            if (wideLength <= 0)
+                wideLength = MultiByteToWideChar(CP_ACP, 0, buffer, got, NULL, 0);
+            std::wstring text(wideLength > 0 ? (size_t)wideLength : 0, L'\0');
+            if (wideLength > 0) {
+                if (MultiByteToWideChar(CP_UTF8, 0, buffer, got, text.data(), wideLength) <= 0)
+                    MultiByteToWideChar(CP_ACP, 0, buffer, got, text.data(), wideLength);
+                if (!text.empty())
+                    PostMessageW(hwnd, WM_AI_BUILD_APPEND, 0,
+                                 (LPARAM)new std::wstring(std::move(text)));
+            }
+        }
+
+        WaitForSingleObject(pi.hProcess, INFINITE);
+        DWORD exitCode = 0;
+        GetExitCodeProcess(pi.hProcess, &exitCode);
+        result->exitCode = exitCode;
+        result->ok = exitCode == 0;
+        SetEnvironmentVariableW(L"NSBEDIT_AGENT_BUILD", NULL);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        CloseHandle(hRead);
+        PostMessageW(hwnd, WM_AI_BUILD_DONE, 0, (LPARAM)result);
+    }).detach();
+}
+
 static bool Ai_PromptRequestsEdit(const std::wstring& prompt)
 {
     std::wstring lower = prompt;
@@ -6520,6 +6716,14 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
         result = Ai_AgentSearch(call->argsJson);
     else if (call->tool == kAiToolApplyEdit)
         result = Ai_AgentApplyEdit(hwnd, st, call->argsJson);
+    else if (call->tool == kAiToolGetErrors)
+        result = Ai_AgentGetErrors(call->argsJson);
+    else if (call->tool == kAiToolRunBuild) {
+        Ai_AgentStartBuild(hwnd, st);
+        if (st->agentBuildRunning)
+            return;
+        result = L"[run_build] rejected or unavailable";
+    }
     else
         result = L"[tool_error] tool not permitted";
 
@@ -6528,6 +6732,15 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
         st->agentAppliedEdit = true;
 
     Ai_OperationLogAppend(hwnd, L"Tool result: " + result);
+
+    if (call->tool == kAiToolApplyEdit &&
+        result.find(L"approved and applied") != std::wstring::npos) {
+        Ai_AgentStartBuild(hwnd, st);
+        if (st->agentBuildRunning)
+            return;
+        if (!st->agentLoopActive)
+            return;
+    }
 
     if (call->tool == kAiToolListDir ||
         call->tool == kAiToolReadFile ||
@@ -9706,6 +9919,10 @@ static void Ai_DoSend(HWND hwnd)
             L"apply_edit never saves to disk. It opens the file in memory, shows a diff "
             L"and requires explicit user approval. Never include raw control characters "
             L"in content; JSON-escape all newlines and quotes.\n"
+            L"Build tools: emit ```tool with {\"tool\":\"run_build\"} to build the active "
+            L"project. The user approves the first build. Emit {\"tool\":\"get_errors\"} "
+            L"to read parsed build errors after a failed build. Never emit raw shell "
+            L"commands outside run_build.\n"
             L"Emit no tool block when you have a final answer, EXCEPT that when "
             L"the developer requested an edit, you must emit apply_edit before a "
             L"final answer. Never stop after read_file/list_dir/search if the "
@@ -10535,6 +10752,65 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             }
             delete list;
         }
+        return 0;
+    }
+    case WM_AI_BUILD_APPEND: {
+        auto* text = (std::wstring*)lParam;
+        if (text && !text->empty()) {
+            Ai_OperationLogAppend(hwnd, *text);
+            delete text;
+        }
+        return 0;
+    }
+    case WM_AI_BUILD_DONE: {
+        auto* result = (AiBuildResult*)lParam;
+        if (st) {
+            st->agentBuildRunning = false;
+            std::wstring buildResult = result && result->ok
+                ? L"[run_build] success"
+                : L"[run_build] failed";
+            if (result) {
+                buildResult += L"\r\nexit_code=" +
+                    std::to_wstring((unsigned long)result->exitCode);
+                if (!result->root.empty())
+                    buildResult += L"\r\nroot=" + result->root;
+                if (!result->command.empty())
+                    buildResult += L"\r\ncommand=" + result->command;
+            }
+            std::wstring errors = Ai_AgentGetErrors(L"");
+            if (errors.find(L"[get_errors] no errors") == std::wstring::npos)
+                buildResult += L"\r\n" + errors;
+            Ai_OperationLogAppend(hwnd, buildResult);
+            st->agentTranscript.push_back({
+                AiAgentTranscriptKind::ToolResult, buildResult
+            });
+
+            std::wstring resend = st->agentLoopPrompt +
+                L"\n\n[AGENT TRANSCRIPT]\n";
+            for (const AiAgentTranscriptTurn& turn : st->agentTranscript) {
+                resend += turn.kind == AiAgentTranscriptKind::User
+                            ? L"USER: "
+                            : turn.kind == AiAgentTranscriptKind::AssistantToolCall
+                                ? L"ASSISTANT TOOL CALL: "
+                                : L"TOOL RESULT:\n";
+                resend += turn.text + L"\n";
+            }
+            resend +=
+                L"\nContinue the agent loop. If the build failed, use get_errors "
+                L"and propose only allowed apply_edit fixes. Do not claim success "
+                L"unless the build completed successfully.\n";
+
+            st->agentLoopPrompt = resend;
+            Ai_StartSendWorker(
+                hwnd,
+                resend,
+                st->agentLoopOriginalPrompt,
+                st->agentLoopModel,
+                st->agentLoopFallback,
+                0, {}, {}, st->agentLoopImages,
+                false, {}, {}, false);
+        }
+        if (result) delete result;
         return 0;
     }
     case WM_AI_SEND_APPEND: {
