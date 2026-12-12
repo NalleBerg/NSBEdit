@@ -4,16 +4,24 @@ Repository: NalleBerg/NSBEdit
 Branch: main
 
 TODAY'S STOP POINT
-- Release 2026.12.12.09 is prepared.
-- Agent multi-file edit/create looping has passed runtime testing.
-- Approved edits continue to the next affected file.
-- Missing files are proposed as create operations in a distinct create dialog.
-- Created text/Markdown tabs use the normal plain-text/dark editor appearance.
-- Create/Edit approval and Undo keep foreground focus in the AI window.
-- Taskbar red flashing is suppressed while NSBEdit or its AI window has focus.
+- Release 2026.12.12.11 is prepared.
+- Agent build/fix loop can now compile automatically after explicit approval.
+- Approved edits are saved to disk before rebuild; executable path and local
+  timestamp are reported after success.
+- Runtime test confirmed the Img-Viewer build succeeded after removing the
+  compile-probe edit.
+- The compile-probe must be reintroduced in the next session before repeating
+  the build-fix test.
+- Thinking text still extends too far right/outside the spinner viewport.
+- The approval-button tooltip runtime behavior remains unresolved; no further
+  tooltip changes should be made until MyStyle's tooltip gotchas are inspected
+  from the dedicated API first.
 
 COMPLETED
 - Step 10 run_build/get_errors implementation.
+- Step 11 build/fix loop implementation with six failed-iteration limit.
+- Approved edit transaction saving before rebuild.
+- Executable recreation and local timestamp reporting.
 - Agent multi-file edit/create loop.
 - Missing-file create approval and plain-text/dark created-tab styling.
 - Approval/Undo AI-window focus preservation.
@@ -36,6 +44,5 @@ UNRESOLVED
 
 BUILD INFORMATION
 - Build command: makeit.bat
-- Release version: 2026.12.11.10
-- Published: 11.12.2026 10:36
-- This pass includes Phase 3 Step 10 run_build/get_errors groundwork.
+- Release version: 2026.12.12.11
+- Published: 12.12.2026 11:16

@@ -281,7 +281,7 @@
       inline yes/no is fine for now).
     - Build + run. Agent can compile on request. Commit.
 
-[ ] STEP 11 — Auto fix loop
+[~] STEP 11 — Auto fix loop
     - After an approved edit, offer "build & fix": compile -> if makeit.log has
       errors, feed them back -> agent proposes follow-up edits (each new file
       still diff-approved) -> rebuild. Cap at 6 iterations (configurable).

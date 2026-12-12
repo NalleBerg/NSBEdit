@@ -128,6 +128,20 @@ FILES:
       formatting is a follow-up; compiler output must be distinguishable from
       Thinking and code with a clear bordered block.
 
+  Step 11 build/fix loop:
+    - Ai_AgentApplyEdit() presents the edit approval with an explicit
+      AI_FIX_CONTINUE_BTN choice. One-time approval does not start automatic
+      rebuilds; repeat-build approval saves the approved transaction to disk,
+      starts makeit.bat, and continues through approved follow-up edits.
+    - Ai_AgentStartBuild() is silent after entering the loop, with no repeated
+      build confirmation. WM_AI_BUILD_DONE increments agentFixLoopIteration,
+      feeds get_errors back to the model, and stops at 6 failed iterations.
+    - Successful WM_AI_BUILD_DONE closes the live spinner/busy state, marks the
+      transaction buildOk, and reports executable path plus local timestamp.
+    - Runtime follow-ups: clamp Thinking RTF to the spinner detail viewport;
+      approval-button hover tooltips must use the dedicated MyStyle
+      tooltip API and gotchas rather than an independently topmost native tip.
+
   Agent edit/create and focus:
     - Ai_AgentResolveEditPath now permits missing project-contained paths so
     apply_edit with full content can propose a new file. NeProjects_IsPathInRoot

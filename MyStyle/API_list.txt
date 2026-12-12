@@ -1259,6 +1259,13 @@
                                                 successful actions restore or retain AI-window focus.
                                                 Missing-file apply_edit proposals use a Create dialog,
                                                 create diff and the normal plain-text/dark new-tab path.
+                                                Step 11: approval offers one-time approval or
+                                                AI_FIX_CONTINUE_BTN repeat-build choice. The repeat choice
+                                                saves the transaction to disk, rebuilds automatically, feeds
+                                                failures back to the Agent, and stops after six iterations.
+                                                Thinking text and approval hover tooltips remain explicit
+                                                runtime follow-ups: clamp Thinking to the viewport and use
+                                                the dedicated MyStyle tooltip gotcha pattern for controls.
                                                 old_text/new_text replacement. Ai_AgentApplyEdit resolves
                                                 only project-contained paths, reads the live tab/disk
                                                 state, shows NsbAi_ShowEditApprovalDialog with a diff,

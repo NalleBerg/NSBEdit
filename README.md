@@ -3,7 +3,7 @@
 
 # NSBEdit
 
-A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.12.09 — Agent multi-file edit/create loop complete**
+A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.12.11 — Step 11 build/fix loop runtime**
 
 
 ## Download
@@ -11,6 +11,8 @@ A lightweight, standalone RTF notepad and programming editor for Windows. **v202
 Just grab **[NSBEdit.exe](NSBEdit.exe)** — no installer, no extra files, no dependencies. Drop it anywhere and run it.
 
 ## Features
+
+- **Step 11 build/fix loop** — after an approved edit, the developer can choose a normal one-time approval or approve automatic rebuild-and-fix repeats. Approved edits are saved to disk for rebuilding, failures feed build errors back to the Agent, and the loop stops after six failed iterations. Successful builds report the executable path and local timestamp.
 
 - **Complete multi-file Agent edit/create loop** — approved Agent edits continue through the remaining affected files, and missing files can be proposed for creation with full content in a distinct create-approval dialog. Created text and Markdown tabs use the app's normal plain-text/dark editor settings. Approval and Undo keep focus in the AI window.
 - **Taskbar attention without focused glow** — completion sound remains available when the AI window has focus, while red taskbar flashing is suppressed if either NSBEdit window is foreground.

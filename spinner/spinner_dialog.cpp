@@ -622,7 +622,12 @@ static void Spinner_RenderDetailText(HWND hDetail, const std::wstring& detail,
                 CHARRANGE endRange = { GetWindowTextLengthW(hDetail),
                                        GetWindowTextLengthW(hDetail) };
                 SendMessageW(hDetail, EM_EXSETSEL, 0, (LPARAM)&endRange);
-                std::string rtf = Ai_BuildThinkingTableRtf(thinkingText, 0, hDetail);
+                RECT detailRect = {};
+                GetClientRect(hDetail, &detailRect);
+                int tableWidth = std::max(S(280),
+                    (int)detailRect.right - S(20));
+                std::string rtf = Ai_BuildThinkingTableRtf(
+                    thinkingText, tableWidth, hDetail);
                 Ai_StreamRtfIntoSelection(hDetail, rtf);
                 SendMessageW(hDetail, EM_REPLACESEL, FALSE, (LPARAM)L"\r\n");
             }

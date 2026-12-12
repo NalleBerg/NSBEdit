@@ -1,5 +1,11 @@
 # Changelog
 
+## v2026.12.12.11 (Step 11 build/fix loop runtime) - 12.12.2026 11:16
+- **Build/fix loop infrastructure is complete.** Approved edits are saved to disk before rebuilding, failed builds feed errors back into the Agent, and the loop stops after 6 failed iterations.
+- **Successful builds report the executable.** The build result includes the executable path and recreated executable timestamp in local time.
+- **Approval choices are separated.** The edit approval offers one-time approval or an explicit repeat-build choice with localized labels and tooltips.
+- **Open runtime follow-ups remain.** Thinking text must be clamped to the spinner viewport, and approval-button tooltip behavior needs a fresh review using the MyStyle tooltip gotcha guide.
+
 ## v2026.12.12.09 (Agent multi-file edit/create loop complete) - 12.12.2026 09:37
 - **Multi-file Agent looping works.** Approved edits continue to the next affected file and can create missing in-memory files in the same Agent request.
 - **Missing files use a create approval.** Missing project files are proposed with full content in a distinct `Create new file?` dialog, localized Create/Cancel controls and a create diff.

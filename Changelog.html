@@ -1,6 +1,16 @@
 <h2 style="text-align: center; background-color: #e8f4f8; padding: 15px; border-radius: 5px; margin-bottom: 20px;"><span style="color: #0066cc;">&#x1F4DD; NSBEdit &mdash; Standalone RTF Notepad and Programming Editor</span></h2>
 <h3 style="text-align: center;">&nbsp;</h3>
-<p style="text-align: center; font-size: 14px; color: #666; margin-bottom: 30px;"><strong>Latest Update:</strong> 12 December 2026 &mdash; 12.12.2026 (09:37)<br />Lightweight portable RTF notepad and programming editor for Windows. Drop the exe anywhere and run.</p>
+<p style="text-align: center; font-size: 14px; color: #666; margin-bottom: 30px;"><strong>Latest Update:</strong> 12 December 2026 &mdash; 12.12.2026 (11:16)<br />Lightweight portable RTF notepad and programming editor for Windows. Drop the exe anywhere and run.</p>
+
+<h3 style="text-align: center;"><span style="color: #ff0000;">NSBEdit Version 2026.12.12.11 (Step 11 build/fix loop runtime)</span></h3>
+<p><strong>Build/fix loop runtime milestone (12.12.2026 11:16):</strong></p>
+<ul>
+<li><strong>Approved edits reach disk before rebuilding.</strong> The Agent transaction is saved before <code>makeit.bat</code> runs, so the compiler sees the approved in-memory change.</li>
+<li><strong>Repeat-build choice is explicit.</strong> Edit approval offers one-time approval or automatic compile/fix repeats with localized labels and tooltips.</li>
+<li><strong>Six-failed-iteration limit.</strong> Automatic rebuild/fix stops at six failures and reports a model/change-of-approach summary.</li>
+<li><strong>Successful executable is confirmed.</strong> Build success includes executable path and recreated executable timestamp in local time.</li>
+<li><strong>Runtime follow-ups remain.</strong> Thinking text needs stricter viewport clamping, and approval-button hover behavior needs a fresh MyStyle tooltip-gotcha review.</li>
+</ul>
 
 <h3 style="text-align: center;"><span style="color: #ff0000;">NSBEdit Version 2026.12.12.09 (Agent multi-file edit/create loop complete)</span></h3>
 <p><strong>Agent looping and file creation milestone (12.12.2026 09:37):</strong></p>

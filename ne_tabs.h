@@ -64,7 +64,7 @@ NeTabDoc* NeTabs_GetDocByIndex(HWND hwndParent, int index);
 NeTabDoc* NeTabs_GetDocByEdit(HWND hwndParent, HWND hEdit);
 HWND NeTabs_GetActiveEdit(HWND hwndParent);
 
-bool NeTabs_AddUntitled(HWND hwndParent);
+bool NeTabs_AddUntitled(HWND hwndParent, bool preserveFocus = false);
 bool NeTabs_CloseTab(HWND hwndParent, int index, bool preserveFocus = false);
 
 void NeTabs_SetUntitledLabel(HWND hwndParent, const wchar_t* untitledLabel);

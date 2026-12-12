@@ -43,7 +43,8 @@ bool NsbAi_ShowEditApprovalDialog(HWND parent,
                                   const std::wstring& title,
                                   const std::wstring& message,
                                   const std::wstring& diff,
-                                  bool creatingFile = false);
+                                  bool creatingFile = false,
+                                  bool* continueFixLoop = nullptr);
 
 // Agent edit bridge (Phase 2, Step 8).  These functions operate only on the
 // in-memory editor tab and never write agent-proposed content to disk.
@@ -55,6 +56,7 @@ bool NsbAi_ApplyInMemoryEdit(const std::wstring& fullPath,
 bool NsbAi_RestoreInMemoryFile(const std::wstring& fullPath,
                                const std::vector<uint8_t>& beforeBlob,
                                bool wasNew);
+bool NsbAi_SaveAgentTransactionToDisk(int64_t editId);
 bool NsbAi_ShowUndoConfirmationDialog(HWND parent,
                                       const std::wstring& title,
                                       const std::wstring& message);

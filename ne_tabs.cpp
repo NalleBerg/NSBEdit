@@ -703,7 +703,7 @@ HWND NeTabs_GetActiveEdit(HWND hwndParent)
     return d ? d->hEdit : NULL;
 }
 
-bool NeTabs_AddUntitled(HWND hwndParent)
+bool NeTabs_AddUntitled(HWND hwndParent, bool preserveFocus)
 {
     if (g_tabs.hwndParent != hwndParent) return false;
 
@@ -719,6 +719,13 @@ bool NeTabs_AddUntitled(HWND hwndParent)
     TabCtrl_InsertItem(g_tabs.hTab, idx, &ti);
 
     NeTabs_RepositionBtnNew();
+    if (preserveFocus) {
+        g_tabs.activeIndex = idx;
+        TabCtrl_SetCurSel(g_tabs.hTab, idx);
+        NeTabs_ShowOnlyActive();
+        NeTabs_RepositionBtnNew();
+        return true;
+    }
     return NeTabs_SetActive(hwndParent, idx);
 }
 
@@ -736,7 +743,7 @@ bool NeTabs_CloseTab(HWND hwndParent, int index, bool preserveFocus)
     TabCtrl_DeleteItem(g_tabs.hTab, index);
 
     if (g_tabs.docs.empty()) {
-        return NeTabs_AddUntitled(hwndParent);
+        return NeTabs_AddUntitled(hwndParent, preserveFocus);
     }
 
     if (g_tabs.activeIndex >= (int)g_tabs.docs.size())

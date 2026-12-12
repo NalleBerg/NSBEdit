@@ -408,7 +408,7 @@ void ShowMultilingualTooltip(const std::vector<TooltipEntry>& entries, int x, in
         // tooltip to receive mouse events so we can track mouse enter/leave on
         // the tooltip window itself (prevents flashing when moving from icon
         // into the tooltip).
-        LONG_PTR exStyles = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+        LONG_PTR exStyles = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
         if (isSimpleTooltip) exStyles |= WS_EX_TRANSPARENT;
         g_tooltipWindow = CreateWindowExW((DWORD)exStyles,
             TOOLTIP_CLASS_NAME, L"",

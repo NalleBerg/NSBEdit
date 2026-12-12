@@ -115,6 +115,7 @@ static constexpr UINT_PTR kAiThinkingTimerId = 0xA120;
 static constexpr UINT kAiLiveTypingStartDelayMs = 3000;
 static constexpr UINT kAiLiveTypingTickMs = 15;
 static constexpr size_t kAiLiveTypingSlice = 4;
+static constexpr int kAiFixLoopMaxIterations = 6;
 
 namespace {
 
@@ -462,6 +463,8 @@ struct AiBuildResult {
     DWORD exitCode = 0;
     std::wstring root;
     std::wstring command;
+    std::wstring exePath;
+    std::wstring exeTimestamp;
 };
 
 static std::wstring Ai_AgentListDir(const std::wstring& argsJson);
@@ -530,6 +533,8 @@ struct AiWindowState {
     bool agentLoopActive = false;
     bool agentLoopStarted = false;
     bool agentBuildRunning = false;
+    bool agentFixLoopActive = false;
+    int agentFixLoopIteration = 0;
     bool agentAppliedEdit = false;
     int64_t agentEditTransactionId = 0;
     unsigned int agentLoopGeneration = 0;
@@ -1014,7 +1019,7 @@ static void Ai_DoSend(HWND hwnd);
 static void Ai_StopSend(HWND hwnd);
 static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
                                 const std::wstring& reply);
-static void Ai_AgentStartBuild(HWND hwnd, AiWindowState* st);
+static void Ai_AgentStartBuild(HWND hwnd, AiWindowState* st, bool askApproval = true);
 static void Ai_StartSendWorker(HWND hwnd, std::wstring prompt,
                                std::wstring visionQuery, std::wstring model,
                                std::wstring fallback, int answerStart,
@@ -5228,6 +5233,8 @@ static bool Ai_TryDeterministicExactReplace(HWND hwnd, AiWindowState* st)
         result.find(L"approved") != std::wstring::npos) {
         st->agentLoopActive = false;
         st->agentLoopStarted = false;
+        st->agentFixLoopActive = false;
+        st->agentFixLoopIteration = 0;
         st->liveReply = Ne_Ls(result.find(L"rejected") != std::wstring::npos
             ? L"AI_EDIT_REJECTED_FINAL"
             : result.find(L"no changes") != std::wstring::npos
@@ -6438,7 +6445,7 @@ static std::wstring Ai_AgentGetErrors(const std::wstring& argsJson)
     return result;
 }
 
-static void Ai_AgentStartBuild(HWND hwnd, AiWindowState* st)
+static void Ai_AgentStartBuild(HWND hwnd, AiWindowState* st, bool askApproval)
 {
     std::wstring root, command;
     std::wstring setupError = Ai_AgentGetBuildInfo(root, command);
@@ -6451,20 +6458,22 @@ static void Ai_AgentStartBuild(HWND hwnd, AiWindowState* st)
         return;
     }
 
-    std::wstring promptTitle = Ne_Ls(L"AI_BUILD_APPROVE_TITLE");
-    std::wstring promptMessage = Ne_Ls(L"AI_BUILD_APPROVE_MSG");
-    promptMessage += L"\r\n\r\n" + command + L"\r\n" + root;
-    if (!Ne_ShowConfirmDialog(hwnd, promptTitle.c_str(), promptMessage.c_str())) {
-        st->agentBuildRunning = false;
-        st->agentLoopActive = false;
-        st->agentLoopStarted = false;
-        Ai_OperationLogAppend(hwnd, L"Build rejected by user");
-        st->liveReply = L"Build rejected.";
-        st->liveRawReply = st->liveReply;
-        st->liveTypingQueue.clear();
-        st->liveTypingDone = true;
-        Ai_CommitLiveReply(hwnd);
-        return;
+    if (askApproval) {
+        std::wstring promptTitle = Ne_Ls(L"AI_BUILD_APPROVE_TITLE");
+        std::wstring promptMessage = Ne_Ls(L"AI_BUILD_APPROVE_MSG");
+        promptMessage += L"\r\n\r\n" + command + L"\r\n" + root;
+        if (!Ne_ShowConfirmDialog(hwnd, promptTitle.c_str(), promptMessage.c_str())) {
+            st->agentBuildRunning = false;
+            st->agentLoopActive = false;
+            st->agentLoopStarted = false;
+            Ai_OperationLogAppend(hwnd, L"Build rejected by user");
+            st->liveReply = L"Build rejected.";
+            st->liveRawReply = st->liveReply;
+            st->liveTypingQueue.clear();
+            st->liveTypingDone = true;
+            Ai_CommitLiveReply(hwnd);
+            return;
+        }
     }
 
     st->agentBuildRunning = true;
@@ -6537,6 +6546,32 @@ static void Ai_AgentStartBuild(HWND hwnd, AiWindowState* st)
         GetExitCodeProcess(pi.hProcess, &exitCode);
         result->exitCode = exitCode;
         result->ok = exitCode == 0;
+        if (result->ok) {
+            std::wstring candidates[] = {
+                root + L"\\Img-Viewer.exe",
+                root + L"\\NSBEdit.exe"
+            };
+            for (const std::wstring& candidate : candidates) {
+                WIN32_FIND_DATAW fd = {};
+                HANDLE h = FindFirstFileW(candidate.c_str(), &fd);
+                if (h != INVALID_HANDLE_VALUE) {
+                    FindClose(h);
+                    result->exePath = candidate;
+                    FILETIME localFileTime = {};
+                    SYSTEMTIME stime = {};
+                    if (FileTimeToLocalFileTime(&fd.ftLastWriteTime, &localFileTime))
+                        FileTimeToSystemTime(&localFileTime, &stime);
+                    else
+                        FileTimeToSystemTime(&fd.ftLastWriteTime, &stime);
+                    wchar_t stamp[64] = {};
+                    swprintf_s(stamp, L"%04d-%02d-%02d %02d:%02d:%02d",
+                               stime.wYear, stime.wMonth, stime.wDay,
+                               stime.wHour, stime.wMinute, stime.wSecond);
+                    result->exeTimestamp = stamp;
+                    break;
+                }
+            }
+        }
         SetEnvironmentVariableW(L"NSBEDIT_AGENT_BUILD", NULL);
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
@@ -6579,7 +6614,7 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
 
     std::optional<AiAgentToolCall> call = Ai_ParseToolCall(reply);
     if (!call) {
-        if (st->agentAppliedEdit) {
+        if (st->agentAppliedEdit && !st->agentFixLoopActive) {
             st->agentLoopActive = false;
             st->agentLoopStarted = false;
             Ai_StopThinkingTimer(hwnd);
@@ -6740,6 +6775,13 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
         st->agentAppliedEdit = true;
 
     Ai_OperationLogAppend(hwnd, L"Tool result: " + result);
+
+    if (call->tool == kAiToolApplyEdit &&
+        result.find(L"approved and applied") != std::wstring::npos &&
+        st->agentFixLoopActive &&
+        st->agentBuildRunning) {
+        return;
+    }
 
     if (call->tool == kAiToolListDir ||
         call->tool == kAiToolReadFile ||
@@ -9064,12 +9106,14 @@ static std::wstring Ai_AgentApplyEdit(HWND hwnd, AiWindowState* st,
     Ai_SetThinkingStatusText(hwnd);
     if (st && st->spinner && st->spinner->IsVisible())
         st->spinner->Hide();
+    bool continueFixLoop = false;
     bool approved = NsbAi_ShowEditApprovalDialog(
         hwnd,
         approvalTitle,
         approvalMessage,
         diff,
-        creatingFile);
+        creatingFile,
+        &continueFixLoop);
     if (st && st->spinner) {
         st->spinner->ShowLiveDetail(st->operationLog);
         st->spinner->SetText(Ne_Ls(L"AI_OPERATION_IN_PROGRESS"));
@@ -9122,6 +9166,25 @@ static std::wstring Ai_AgentApplyEdit(HWND hwnd, AiWindowState* st,
         !NeAgentEdits_RecordAfter(editId, fullPath, afterBlob, 1))
         return L"[tool_error] could not record edit transaction";
     Ai_RefreshUndoHistory(hwnd);
+
+    if (st && continueFixLoop) {
+        st->agentFixLoopActive = true;
+        st->agentFixLoopIteration = 0;
+        Ai_OperationLogAppend(hwnd, L"Fix loop: entered (6 iterations maximum)");
+        if (!NsbAi_SaveAgentTransactionToDisk(st->agentEditTransactionId)) {
+            st->agentFixLoopActive = false;
+            Ai_OperationLogAppend(hwnd, L"Fix loop: could not save approved edits for build");
+            return L"[tool_error] could not save approved edits for build";
+        }
+        Ai_AgentStartBuild(hwnd, st, false);
+    } else if (st && st->agentFixLoopActive) {
+        if (!NsbAi_SaveAgentTransactionToDisk(st->agentEditTransactionId)) {
+            st->agentFixLoopActive = false;
+            Ai_OperationLogAppend(hwnd, L"Fix loop: could not save follow-up edit for build");
+            return L"[tool_error] could not save follow-up edit for build";
+        }
+        Ai_AgentStartBuild(hwnd, st, false);
+    }
     return L"[apply_edit] approved and applied in memory (not saved to disk)";
 }
 
@@ -9965,7 +10028,9 @@ static void Ai_DoSend(HWND hwnd)
             L"to propose creation. The approval dialog will clearly show a new-file "
             L"diff; never return a tool_error merely because the file is missing.\n"
             L"Build tools: emit ```tool with {\"tool\":\"run_build\"} to build the active "
-            L"project. The user approves the first build. Emit {\"tool\":\"get_errors\"} "
+            L"project. The approval dialog offers one-time approval or automatic "
+            L"compile-until-success; do not add extra loop instructions to the user's "
+            L"query text. Emit {\"tool\":\"get_errors\"} "
             L"to read parsed build errors after a failed build. Never emit raw shell "
             L"commands outside run_build.\n"
             L"Emit no tool block when you have a final answer, EXCEPT that when "
@@ -9984,6 +10049,8 @@ static void Ai_DoSend(HWND hwnd)
         st->agentLoopOriginalPrompt = prompt;
         st->agentLoopModel = selectedModel;
         st->agentLoopFallback = fallbackModel;
+        st->agentFixLoopActive = false;
+        st->agentFixLoopIteration = 0;
         st->agentLoopPrompt = preamble + promptForModel;
         st->agentTranscript.clear();
         st->agentActivityMarkdown.clear();
@@ -10109,6 +10176,8 @@ static void Ai_StopSend(HWND hwnd)
     st->agentLoopActive = false;
     st->agentLoopStarted = false;
     st->agentLoopIteration = 0;
+    st->agentFixLoopActive = false;
+    st->agentFixLoopIteration = 0;
     NeAiClient_RequestCancel();
 
     Ai_StopThinkingTimer(hwnd);
@@ -10825,6 +10894,10 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                     buildResult += L"\r\nroot=" + result->root;
                 if (!result->command.empty())
                     buildResult += L"\r\ncommand=" + result->command;
+                if (!result->exePath.empty())
+                    buildResult += L"\r\nexecutable=" + result->exePath;
+                if (!result->exeTimestamp.empty())
+                    buildResult += L"\r\ntimestamp=" + result->exeTimestamp;
             }
             std::wstring errors = Ai_AgentGetErrors(L"");
             if (errors.find(L"[get_errors] no errors") == std::wstring::npos)
@@ -10833,6 +10906,47 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             st->agentTranscript.push_back({
                 AiAgentTranscriptKind::ToolResult, buildResult
             });
+
+            if (st->agentFixLoopActive) {
+                if (result && result->ok) {
+                    if (st->agentEditTransactionId > 0)
+                        NeAgentEdits_SetBuildOk(st->agentEditTransactionId, true);
+                    st->agentFixLoopActive = false;
+                    st->agentFixLoopIteration = 0;
+                    Ai_OperationLogAppend(hwnd, L"Fix loop: build succeeded");
+                    Ai_StopThinkingTimer(hwnd);
+                    Ai_StopLiveTypingTimer(hwnd);
+                    Ai_EndBusyState(hwnd);
+                    Ai_SetThinkingStatusText(hwnd);
+                    st->liveReply = L"Build succeeded.";
+                    st->liveRawReply = st->liveReply;
+                    st->liveTypingQueue.clear();
+                    st->liveTypingDone = true;
+                    Ai_CommitLiveReply(hwnd);
+                    return 0;
+                }
+
+                ++st->agentFixLoopIteration;
+                Ai_OperationLogAppend(hwnd,
+                    L"Fix loop: failed iteration " +
+                    std::to_wstring(st->agentFixLoopIteration) +
+                    L"/" + std::to_wstring(kAiFixLoopMaxIterations));
+                if (st->agentFixLoopIteration >= kAiFixLoopMaxIterations) {
+                    st->agentFixLoopActive = false;
+                    st->agentFixLoopIteration = 0;
+                    std::wstring summary =
+                        L"Fix loop stopped after " +
+                        std::to_wstring(kAiFixLoopMaxIterations) +
+                        L" failed build attempts. Choose a better model or propose a different approach.";
+                    Ai_OperationLogAppend(hwnd, summary);
+                    st->liveReply = summary;
+                    st->liveRawReply = st->liveReply;
+                    st->liveTypingQueue.clear();
+                    st->liveTypingDone = true;
+                    Ai_CommitLiveReply(hwnd);
+                    return 0;
+                }
+            }
 
             std::wstring resend = st->agentLoopPrompt +
                 L"\n\n[AGENT TRANSCRIPT]\n";
@@ -10846,8 +10960,10 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             }
             resend +=
                 L"\nContinue the agent loop. If the build failed, use get_errors "
-                L"and propose only allowed apply_edit fixes. Do not claim success "
-                L"unless the build completed successfully.\n";
+                L"and propose only allowed apply_edit fixes. This is an active fix "
+                L"loop with a 6 failed-build limit. After an approved follow-up edit, "
+                L"the edit is saved to disk and rebuilt automatically. Do not claim "
+                L"success unless the build completed successfully.\n";
 
             st->agentLoopPrompt = resend;
             Ai_StartSendWorker(
