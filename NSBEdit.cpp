@@ -3384,7 +3384,8 @@ static LRESULT CALLBACK Ne_DialogWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPA
 
 static int Ne_ShowChoiceDialog(HWND parent, const wchar_t* title, const std::wstring& message,
                                NeDialogButtonSpec* buttons, int buttonCount, int closeResult,
-                               HICON hMsgIcon = NULL, int autoCloseMs = 0)
+                               HICON hMsgIcon = NULL, int autoCloseMs = 0,
+                               bool noActivate = false)
 {
     if (buttonCount <= 0 || buttonCount > 3) return closeResult;
 
@@ -3456,10 +3457,18 @@ static int Ne_ShowChoiceDialog(HWND parent, const wchar_t* title, const std::wst
         x, y, winW, winH, parent, NULL, hi, &dd);
     if (!dlg) return closeResult;
 
-    if (parent && IsWindow(parent)) EnableWindow(parent, FALSE);
-    ShowWindow(dlg, SW_SHOW);
+    if (!noActivate && parent && IsWindow(parent))
+        EnableWindow(parent, FALSE);
+    if (noActivate) {
+        SetWindowPos(dlg, NULL, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                     SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    } else {
+        ShowWindow(dlg, SW_SHOW);
+    }
     Ne_ApplyDarkFrame(dlg);
-    SetForegroundWindow(dlg);
+    if (!noActivate)
+        SetForegroundWindow(dlg);
 
     MSG m;
     while (IsWindow(dlg) && GetMessageW(&m, NULL, 0, 0)) {
@@ -3468,7 +3477,7 @@ static int Ne_ShowChoiceDialog(HWND parent, const wchar_t* title, const std::wst
             DispatchMessageW(&m);
         }
     }
-    if (parent && IsWindow(parent)) {
+    if (!noActivate && parent && IsWindow(parent)) {
         EnableWindow(parent, TRUE);
         if (dd.restoreOnClose) {
             // Parent was in the foreground when this dialog was created, so
@@ -3488,31 +3497,28 @@ static int Ne_ShowChoiceDialog(HWND parent, const wchar_t* title, const std::wst
 
 // Public owner-draw Yes/No confirmation.  Returns true when the user chose Yes.
 // Exposed via NSBEdit.h so other modules share the same styled dialog.
-bool Ne_ShowConfirmDialog(HWND parent, const wchar_t* title, const wchar_t* message)
+bool Ne_ShowConfirmDialog(HWND parent, const wchar_t* title, const wchar_t* message,
+                          bool noActivate)
 {
     NeDialogButtonSpec btns[2] = {
         { IDNO,  Ls(L"BTN_NO"),  NeBtnTone::Blue, IDI_INFORMATION, 0 },
         { IDYES, Ls(L"BTN_YES"), NeBtnTone::Red,  IDI_WARNING,     0 },
     };
     return Ne_ShowChoiceDialog(parent, title, message ? message : L"",
-                               btns, 2, IDNO) == IDYES;
+                               btns, 2, IDNO, NULL, 0, noActivate) == IDYES;
 }
 
 bool NsbAi_ShowUndoConfirmationDialog(HWND parent,
                                       const std::wstring& title,
                                       const std::wstring& message)
 {
-    HWND previousForeground = GetForegroundWindow();
     NeDialogButtonSpec btns[2] = {
         { IDCANCEL, Ls(L"BTN_CANCEL"), NeBtnTone::Blue,  IDI_INFORMATION, 0 },
         { IDYES,    Ls(L"BTN_YES"),    NeBtnTone::Green, IDI_WARNING,     0 },
     };
     bool confirmed = Ne_ShowChoiceDialog(parent, title.c_str(), message,
-                                        btns, 2, IDCANCEL) == IDYES;
-    if (previousForeground && IsWindow(previousForeground))
-        SetForegroundWindow(previousForeground);
-    else if (parent && IsWindow(parent))
-        SetForegroundWindow(parent);
+                                        btns, 2, IDCANCEL,
+                                        NULL, 0, true) == IDYES;
     return confirmed;
 }
 
@@ -3520,6 +3526,7 @@ struct NsbAiEditApprovalState {
     HWND hDiff = NULL;
     HFONT hFont = NULL;
     bool approved = false;
+    bool creatingFile = false;
     std::wstring fullDiff;
 };
 
@@ -3598,7 +3605,10 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
         const int btnH = S(36);
         const std::wstring rejectText = L"\u274C " + std::wstring(Ls(L"AI_EDIT_REJECT_BTN"));
         const std::wstring copyText = L"\U0001F4CB " + std::wstring(Ls(L"BTN_COPY"));
-        const std::wstring approveText = L"\u2705 " + std::wstring(Ls(L"AI_EDIT_APPROVE_BTN"));
+        const std::wstring approveText =
+            L"\u2705 " + std::wstring(st->creatingFile
+                ? Ls(L"AI_CREATE_APPROVE_BTN")
+                : Ls(L"AI_EDIT_APPROVE_BTN"));
         const int rejectW = Ne_MeasureButtonWidth(rejectText.c_str());
         const int copyW = Ne_MeasureButtonWidth(copyText.c_str());
         const int approveW = Ne_MeasureButtonWidth(approveText.c_str());
@@ -3646,7 +3656,11 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
         int btnH = S(36);
         int rejectW = Ne_MeasureButtonWidth((L"\u274C " + std::wstring(Ls(L"AI_EDIT_REJECT_BTN"))).c_str());
         int copyW = Ne_MeasureButtonWidth((L"\U0001F4CB " + std::wstring(Ls(L"BTN_COPY"))).c_str());
-        int approveW = Ne_MeasureButtonWidth((L"\u2705 " + std::wstring(Ls(L"AI_EDIT_APPROVE_BTN"))).c_str());
+        const std::wstring approveLabel =
+            L"\u2705 " + std::wstring(st && st->creatingFile
+                ? Ls(L"AI_CREATE_APPROVE_BTN")
+                : Ls(L"AI_EDIT_APPROVE_BTN"));
+        int approveW = Ne_MeasureButtonWidth(approveLabel.c_str());
         int gap = S(10);
         int totalW = rejectW + copyW + approveW + 2 * gap;
         int bx = std::max(S(16), (w - totalW) / 2);
@@ -3717,7 +3731,9 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
                 dis->CtlID == IDCANCEL
                     ? L"\u274C " + std::wstring(Ls(L"AI_EDIT_REJECT_BTN"))
                     : dis->CtlID == IDOK
-                        ? L"\u2705 " + std::wstring(Ls(L"AI_EDIT_APPROVE_BTN"))
+                        ? L"\u2705 " + std::wstring(st && st->creatingFile
+                            ? Ls(L"AI_CREATE_APPROVE_BTN")
+                            : Ls(L"AI_EDIT_APPROVE_BTN"))
                         : L"\U0001F4CB " + std::wstring(Ls(L"BTN_COPY"));
             SetBkMode(hdc, TRANSPARENT);
             SetTextColor(hdc, RGB(20,20,20));
@@ -3738,23 +3754,28 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
 void NsbAi_SetTaskbarAttention(HWND hwnd, bool active)
 {
     if (!hwnd || !IsWindow(hwnd)) return;
-
-    HRESULT initResult = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
-    ITaskbarList3* taskbar = NULL;
-    if (SUCCEEDED(CoCreateInstance(CLSID_TaskbarList, NULL, CLSCTX_INPROC_SERVER,
-                                   IID_PPV_ARGS(&taskbar)))) {
-        taskbar->SetOverlayIcon(
-            hwnd,
-            NULL,
-            active ? L"NSBEdit needs attention" : L"");
-        taskbar->Release();
-    }
-    if (initResult == S_OK)
-        CoUninitialize();
+    if (active && GetForegroundWindow() == hwnd)
+        active = false;
+    FLASHWINFO info = {};
+    info.cbSize = sizeof(info);
+    info.hwnd = hwnd;
+    info.dwFlags = active ? FLASHW_TRAY | FLASHW_TIMER : FLASHW_STOP;
+    info.uCount = active ? 0 : 0;
+    FlashWindowEx(&info);
 }
 
 void NsbAi_SetTaskbarAttentionForBoth(bool active)
 {
+    if (active) {
+        HWND foreground = GetForegroundWindow();
+        HWND mainHwnd = FindWindowW(L"NSBEditWnd", NULL);
+        HWND aiHwnd = FindWindowW(L"NSBEditAIWindow", NULL);
+        if ((mainHwnd && foreground == mainHwnd) ||
+            (aiHwnd && foreground == aiHwnd)) {
+            active = false;
+        }
+    }
+
     HWND mainHwnd = FindWindowW(L"NSBEditWnd", NULL);
     if (mainHwnd && IsWindow(mainHwnd))
         NsbAi_SetTaskbarAttention(mainHwnd, active);
@@ -3767,7 +3788,8 @@ void NsbAi_SetTaskbarAttentionForBoth(bool active)
 bool NsbAi_ShowEditApprovalDialog(HWND parent,
                                   const std::wstring& title,
                                   const std::wstring& message,
-                                  const std::wstring& diff)
+                                  const std::wstring& diff,
+                                  bool creatingFile)
 {
     (void)message;
     HINSTANCE hi = GetModuleHandleW(NULL);
@@ -3792,16 +3814,13 @@ bool NsbAi_ShowEditApprovalDialog(HWND parent,
 
     NsbAiEditApprovalState st = {};
     st.fullDiff = diff;
-    HWND previousForeground = GetForegroundWindow();
-    EnableWindow(parent, FALSE);
+    st.creatingFile = creatingFile;
     HWND hwnd = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE,
         wc.lpszClassName, title.c_str(),
         WS_POPUP | WS_CAPTION | WS_SYSMENU,
         x, y, winW, winH, parent, NULL, hi, &st);
-    if (!hwnd) {
-        EnableWindow(parent, TRUE);
+    if (!hwnd)
         return false;
-    }
     if (st.hDiff) {
         SetWindowTextW(st.hDiff, L"");
         size_t pos = 0;
@@ -3866,9 +3885,10 @@ bool NsbAi_ShowEditApprovalDialog(HWND parent,
         SendMessageW(st.hDiff, EM_SETSEL, 0, 0);
         SendMessageW(st.hDiff, EM_SCROLLCARET, 0, 0);
     }
-    ShowWindow(hwnd, SW_SHOW);
+    SetWindowPos(hwnd, NULL, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                 SWP_NOACTIVATE | SWP_SHOWWINDOW);
     Ne_ApplyDarkFrame(hwnd);
-    SetForegroundWindow(hwnd);
     NsbAi_SetTaskbarAttentionForBoth(true);
     PlaySoundW(L"Notification.Default", NULL,
                SND_ALIAS | SND_ASYNC);
@@ -3879,14 +3899,6 @@ bool NsbAi_ShowEditApprovalDialog(HWND parent,
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
-    }
-    if (parent && IsWindow(parent)) {
-        EnableWindow(parent, TRUE);
-    }
-    if (previousForeground && IsWindow(previousForeground)) {
-        SetForegroundWindow(previousForeground);
-    } else if (parent && IsWindow(parent)) {
-        SetForegroundWindow(parent);
     }
     if (parent && IsWindow(parent)) {
         NsbAi_SetTaskbarAttentionForBoth(false);
@@ -3964,6 +3976,8 @@ bool NsbAi_GetInMemoryFileState(const std::wstring& fullPath,
     return true;
 }
 
+static void Ne_New(HWND hwnd);
+
 bool NsbAi_ApplyInMemoryEdit(const std::wstring& fullPath,
                              const std::wstring& content)
 {
@@ -3985,7 +3999,7 @@ bool NsbAi_ApplyInMemoryEdit(const std::wstring& fullPath,
             Ne_OpenFileMerged(main, fullPath);
             targetIndex = NeTabs_GetActiveIndex(main);
         } else {
-            if (!NeTabs_AddUntitled(main)) return false;
+            Ne_New(main);
             targetIndex = NeTabs_GetActiveIndex(main);
             NeTabDoc* doc = NeTabs_GetDocByIndex(main, targetIndex);
             if (doc) {
@@ -4042,7 +4056,7 @@ bool NsbAi_RestoreInMemoryFile(const std::wstring& fullPath,
 
     if (wasNew) {
         if (targetIndex >= 0)
-            NeTabs_CloseTab(main, targetIndex);
+            NeTabs_CloseTab(main, targetIndex, true);
         return true;
     }
 

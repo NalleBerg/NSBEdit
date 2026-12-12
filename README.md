@@ -3,7 +3,7 @@
 
 # NSBEdit
 
-A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.11.10 — Step 10 Agent build and get_errors foundation**
+A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.12.09 — Agent multi-file edit/create loop complete**
 
 
 ## Download
@@ -11,6 +11,10 @@ A lightweight, standalone RTF notepad and programming editor for Windows. **v202
 Just grab **[NSBEdit.exe](NSBEdit.exe)** — no installer, no extra files, no dependencies. Drop it anywhere and run it.
 
 ## Features
+
+- **Complete multi-file Agent edit/create loop** — approved Agent edits continue through the remaining affected files, and missing files can be proposed for creation with full content in a distinct create-approval dialog. Created text and Markdown tabs use the app's normal plain-text/dark editor settings. Approval and Undo keep focus in the AI window.
+- **Taskbar attention without focused glow** — completion sound remains available when the AI window has focus, while red taskbar flashing is suppressed if either NSBEdit window is foreground.
+- **Clear confirmations preserve AI focus** — clearing the conversation or operation log uses a no-activation confirmation and keeps or restores the AI window after Yes.
 
 - **Step 10 Agent build foundation** — the Agent can resolve the active project's build command and root, ask for approval, run the build asynchronously, stream output into the operation log and parse `makeit.log` for build errors with `get_errors`. Agent-triggered builds do not close the running NSBEdit instance.
 

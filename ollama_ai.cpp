@@ -3483,12 +3483,16 @@ static void Ai_BeginBusyState(HWND hwnd)
                 if (!Ne_ShowConfirmDialog(
                         hwnd,
                         Ne_Ls(L"AI_OPERATION_LOG_CLEAR_CONFIRM_TITLE"),
-                        Ne_Ls(L"AI_OPERATION_LOG_CLEAR_CONFIRM_MSG")))
+                        Ne_Ls(L"AI_OPERATION_LOG_CLEAR_CONFIRM_MSG"),
+                        true))
                     return;
                 st->operationLog.clear();
                 NeProfiles_SetStrSetting("ai.operation_log", "");
                 if (st->spinner)
                     st->spinner->UpdateDetail(st->operationLog);
+                SetForegroundWindow(hwnd);
+                if (HWND hInput = GetDlgItem(hwnd, IDC_AI_INPUT))
+                    SetFocus(hInput);
             });
         st->spinner->SetContextMenuText(
             Ne_Ls(L"AI_LOG_COPY_SELECTION"),
@@ -3701,11 +3705,15 @@ static void Ai_ShowOperationLog(HWND hwnd)
             if (!Ne_ShowConfirmDialog(
                     hwnd,
                     Ne_Ls(L"AI_OPERATION_LOG_CLEAR_CONFIRM_TITLE"),
-                    Ne_Ls(L"AI_OPERATION_LOG_CLEAR_CONFIRM_MSG")))
+                    Ne_Ls(L"AI_OPERATION_LOG_CLEAR_CONFIRM_MSG"),
+                    true))
                 return;
             st->operationLog.clear();
             NeProfiles_SetStrSetting("ai.operation_log", "");
             dialog->UpdateDetail(st->operationLog);
+            SetForegroundWindow(hwnd);
+            if (HWND hInput = GetDlgItem(hwnd, IDC_AI_INPUT))
+                SetFocus(hInput);
         });
     dialog->SetContextMenuText(
         Ne_Ls(L"AI_LOG_COPY_SELECTION"),
@@ -6733,15 +6741,6 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
 
     Ai_OperationLogAppend(hwnd, L"Tool result: " + result);
 
-    if (call->tool == kAiToolApplyEdit &&
-        result.find(L"approved and applied") != std::wstring::npos) {
-        Ai_AgentStartBuild(hwnd, st);
-        if (st->agentBuildRunning)
-            return;
-        if (!st->agentLoopActive)
-            return;
-    }
-
     if (call->tool == kAiToolListDir ||
         call->tool == kAiToolReadFile ||
         call->tool == kAiToolSearch) {
@@ -7578,6 +7577,11 @@ static bool Ai_UndoThroughSelected(HWND hwnd)
         Ai_AppendLog(hwnd, Ne_Ls(L"AI_UNDO_FAILED"));
         return false;
     }
+
+    AllowSetForegroundWindow(ASFW_ANY);
+    SetForegroundWindow(hwnd);
+    if (HWND hInput = GetDlgItem(hwnd, IDC_AI_INPUT))
+        SetFocus(hInput);
 
     for (int i = 0; i <= selected; ++i)
         NeAgentEdits_DeleteTransaction(recent[i].id);
@@ -8961,6 +8965,13 @@ static std::wstring Ai_AgentApplyEdit(HWND hwnd, AiWindowState* st,
     std::wstring fullPath, relPath;
     if (!Ai_AgentResolveEditPath(argsJson, fullPath, relPath))
         return L"[tool_error] edit path not permitted";
+    DWORD attrs = GetFileAttributesW(fullPath.c_str());
+    bool creatingFile = attrs == INVALID_FILE_ATTRIBUTES;
+    std::wstring createContent;
+    if (creatingFile) {
+        if (!Ai_JsonFindStringField(argsJson, L"content", createContent))
+            return L"[tool_error] missing file cannot be created without content";
+    }
     std::wstring before;
     bool wasOpen = false;
     if (!NsbAi_GetInMemoryFileState(fullPath, before, wasOpen)) {
@@ -8973,6 +8984,8 @@ static std::wstring Ai_AgentApplyEdit(HWND hwnd, AiWindowState* st,
     std::wstring content;
     if (Ai_JsonFindStringField(argsJson, L"content", content)) {
         // Full-file replacement.
+        if (creatingFile)
+            before.clear();
     } else {
         std::wstring oldText, newText;
         if (!Ai_JsonFindStringField(argsJson, L"old_text", oldText) ||
@@ -9022,18 +9035,41 @@ static std::wstring Ai_AgentApplyEdit(HWND hwnd, AiWindowState* st,
         return L"[apply_edit] no changes";
 
     std::wstring diff = Ai_BuildAgentEditDiff(relPath, before, content);
-    std::wstring approvalMessage =
-        std::wstring(Ne_Ls(L"AI_EDIT_APPROVE_MSG")) + L"\r\n\r\n" + diff;
-    Ai_OperationLogAppend(hwnd, L"Approval: proposed edit for " + relPath);
+    std::wstring approvalTitle;
+    std::wstring approvalMessage;
+    if (creatingFile) {
+        diff = L"+++ CREATE " + relPath + L"\r\n";
+        size_t i = 0;
+        while (i < content.size()) {
+            size_t end = content.find_first_of(L"\r\n", i);
+            std::wstring line = content.substr(
+                i, end == std::wstring::npos ? std::wstring::npos : end - i);
+            diff += L"+" + line + L"\r\n";
+            if (end == std::wstring::npos) break;
+            i = end + 1;
+            if (i < content.size() && content[end] == L'\r' &&
+                content[i] == L'\n')
+                ++i;
+        }
+        approvalTitle = Ne_Ls(L"AI_CREATE_APPROVE_TITLE");
+        approvalMessage = Ne_Ls(L"AI_CREATE_APPROVE_MSG");
+        Ai_OperationLogAppend(hwnd, L"Create: proposed new file " + relPath);
+    } else {
+        approvalTitle = Ne_Ls(L"AI_EDIT_APPROVE_TITLE");
+        approvalMessage = Ne_Ls(L"AI_EDIT_APPROVE_MSG");
+        Ai_OperationLogAppend(hwnd, L"Approval: proposed edit for " + relPath);
+    }
+    approvalMessage += L"\r\n\r\n" + diff;
     Ai_StopThinkingTimer(hwnd);
     Ai_SetThinkingStatusText(hwnd);
     if (st && st->spinner && st->spinner->IsVisible())
         st->spinner->Hide();
     bool approved = NsbAi_ShowEditApprovalDialog(
         hwnd,
-        Ne_Ls(L"AI_EDIT_APPROVE_TITLE"),
+        approvalTitle,
         approvalMessage,
-        diff);
+        diff,
+        creatingFile);
     if (st && st->spinner) {
         st->spinner->ShowLiveDetail(st->operationLog);
         st->spinner->SetText(Ne_Ls(L"AI_OPERATION_IN_PROGRESS"));
@@ -9057,6 +9093,12 @@ static std::wstring Ai_AgentApplyEdit(HWND hwnd, AiWindowState* st,
     }
     if (!NsbAi_ApplyInMemoryEdit(fullPath, content))
         return L"[tool_error] could not apply edit to in-memory tab";
+    if (creatingFile && hwnd && IsWindow(hwnd)) {
+        AllowSetForegroundWindow(ASFW_ANY);
+        SetForegroundWindow(hwnd);
+        if (HWND hInput = GetDlgItem(hwnd, IDC_AI_INPUT))
+            SetFocus(hInput);
+    }
     Ai_OperationLogAppend(hwnd, L"Memory write: updated " + relPath);
     Ai_StartThinkingTimer(hwnd);
 
@@ -9919,6 +9961,9 @@ static void Ai_DoSend(HWND hwnd)
             L"apply_edit never saves to disk. It opens the file in memory, shows a diff "
             L"and requires explicit user approval. Never include raw control characters "
             L"in content; JSON-escape all newlines and quotes.\n"
+            L"If a requested file does not exist, use apply_edit with full content "
+            L"to propose creation. The approval dialog will clearly show a new-file "
+            L"diff; never return a tool_error merely because the file is missing.\n"
             L"Build tools: emit ```tool with {\"tool\":\"run_build\"} to build the active "
             L"project. The user approves the first build. Emit {\"tool\":\"get_errors\"} "
             L"to read parsed build errors after a failed build. Never emit raw shell "
@@ -10612,7 +10657,8 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                     (st->hLog && IsWindow(st->hLog) && GetWindowTextLengthW(st->hLog) > 0);
                 if (hasContent &&
                     !Ne_ShowConfirmDialog(hwnd, Ne_Ls(L"AI_CLEAR_CONFIRM_TITLE"),
-                                          Ne_Ls(L"AI_CLEAR_CONFIRM_MSG"))) {
+                                          Ne_Ls(L"AI_CLEAR_CONFIRM_MSG"),
+                                          true)) {
                     return 0;
                 }
                 st->conversation.clear();
@@ -10626,6 +10672,9 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                 Ai_ClearRenderedAnswer(hwnd);
                 st->answerRawMarkdown.clear();
                 st->answerCopyText.clear();
+                SetForegroundWindow(hwnd);
+                if (HWND hInput = GetDlgItem(hwnd, IDC_AI_INPUT))
+                    SetFocus(hInput);
             }
             return 0;
         case IDM_AI_LOG_COPY:

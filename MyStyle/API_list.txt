@@ -1252,12 +1252,13 @@
                                                 from truncating in Yes/No, Save/Cancel and Undo dialogs.
                                                 Step 8: apply_edit accepts full content or exact
                                                 Taskbar attention: NsbAi_SetTaskbarAttention(HWND,bool)
-                                                uses ITaskbarList3::SetOverlayIcon on the AI window.
-                                                Successful answers and approval dialogs set the red
-                                                error/attention overlay; WM_SETFOCUS and approval close
-                                                clear it. Notification.Default is played at the same
-                                                attention points. The overlay never starts from tool
-                                                errors, rejected edits or no-change recognizers.
+                                                uses FLASHW_TRAY|FLASHW_TIMER and is suppressed by
+                                                NsbAi_SetTaskbarAttentionForBoth when either NSBEdit
+                                                window is foreground. Sound remains independent.
+                                                Approval, Undo and Clear dialogs use NOACTIVATE display;
+                                                successful actions restore or retain AI-window focus.
+                                                Missing-file apply_edit proposals use a Create dialog,
+                                                create diff and the normal plain-text/dark new-tab path.
                                                 old_text/new_text replacement. Ai_AgentApplyEdit resolves
                                                 only project-contained paths, reads the live tab/disk
                                                 state, shows NsbAi_ShowEditApprovalDialog with a diff,

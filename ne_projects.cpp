@@ -537,7 +537,35 @@ bool NeProjects_IsPathInRoot(const std::wstring& rootPath,
 {
     if (rootPath.empty() || fullPath.empty()) return false;
     std::wstring canonRoot = Prj_Canonical(rootPath);
-    std::wstring canonFull = Prj_Canonical(fullPath);
+    std::wstring canonFull;
+    DWORD attrs = GetFileAttributesW(fullPath.c_str());
+    if (attrs != INVALID_FILE_ATTRIBUTES) {
+        canonFull = Prj_Canonical(fullPath);
+    } else {
+        std::wstring parent = fullPath;
+        std::wstring missingTail;
+        for (;;) {
+            size_t slash = parent.find_last_of(L"\\/");
+            if (slash == std::wstring::npos) break;
+            std::wstring name = parent.substr(slash + 1);
+            parent.resize(slash);
+            if (!name.empty()) {
+                missingTail = name +
+                    (missingTail.empty() ? L"" : std::wstring(L"\\") + missingTail);
+            }
+            DWORD parentAttrs = GetFileAttributesW(parent.c_str());
+            if (parentAttrs != INVALID_FILE_ATTRIBUTES &&
+                (parentAttrs & FILE_ATTRIBUTE_DIRECTORY)) {
+                std::wstring canonParent = Prj_Canonical(parent);
+                if (canonParent.empty()) return false;
+                canonFull = canonParent;
+                if (!missingTail.empty())
+                    canonFull += L"\\" + missingTail;
+                for (wchar_t& c : canonFull) if (c == L'/') c = L'\\';
+                break;
+            }
+        }
+    }
     return Prj_IsWithinCanonical(canonRoot, canonFull);
 }
 

@@ -1,21 +1,24 @@
 NSBEdit resume handoff
-Written: 2026-12-11
+Written: 2026-12-12
 Repository: NalleBerg/NSBEdit
 Branch: main
 
 TODAY'S STOP POINT
-- Rolled back to pushed commit de52940 before starting Phase 3.
-- Step 10 run_build/get_errors is implemented and built successfully.
-- The Agent now shows a build approval for the active project's build_command.
-- Build output streams asynchronously into the AI operation log.
-- makeit.bat avoids closing NSBEdit while an Agent build is running.
-- Runtime test confirmed that an approved edit built the app successfully and the
-  app remained functional afterward.
-- The Agent did not update README.md during that test; release documentation is
-  being handled explicitly in this pass.
+- Release 2026.12.12.09 is prepared.
+- Agent multi-file edit/create looping has passed runtime testing.
+- Approved edits continue to the next affected file.
+- Missing files are proposed as create operations in a distinct create dialog.
+- Created text/Markdown tabs use the normal plain-text/dark editor appearance.
+- Create/Edit approval and Undo keep foreground focus in the AI window.
+- Taskbar red flashing is suppressed while NSBEdit or its AI window has focus.
 
 COMPLETED
 - Step 10 run_build/get_errors implementation.
+- Agent multi-file edit/create loop.
+- Missing-file create approval and plain-text/dark created-tab styling.
+- Approval/Undo AI-window focus preservation.
+- Foreground-aware taskbar glow.
+- Operation/conversation clear confirmation is NOACTIVATE and restores AI focus after Yes.
 - Active-project build command/root lookup.
 - Ask-gated build approval.
 - Async build process with exit-code reporting.

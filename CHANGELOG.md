@@ -1,5 +1,13 @@
 # Changelog
 
+## v2026.12.12.09 (Agent multi-file edit/create loop complete) - 12.12.2026 09:37
+- **Multi-file Agent looping works.** Approved edits continue to the next affected file and can create missing in-memory files in the same Agent request.
+- **Missing files use a create approval.** Missing project files are proposed with full content in a distinct `Create new file?` dialog, localized Create/Cancel controls and a create diff.
+- **Created files use the correct plain-text theme.** Agent-created `.md`, `.txt` and text/code tabs open with the dark plain-text/editor settings used by Ctrl+N.
+- **Approval and Undo preserve AI workflow focus.** Create/Edit approval and Undo no longer move the foreground away from the AI window after success.
+- **Taskbar glow respects app focus.** Red taskbar flashing occurs only when neither the AI window nor the main NSBEdit window has foreground focus; sound remains independent.
+- **Clear confirmations preserve AI focus.** Conversation and operation-log clear dialogs use no-activation display and restore the AI window after answering Yes.
+
 ## v2026.12.11.10 (Step 10 Agent build and get_errors foundation) - 11.12.2026 10:36
 - **Agent `run_build` is implemented.** The active project's `build_command` is resolved with its project root, and the Agent asks for approval before executing it.
 - **Build execution is asynchronous.** Build output is streamed into the AI operation log and the window remains usable while `makeit.bat` runs.

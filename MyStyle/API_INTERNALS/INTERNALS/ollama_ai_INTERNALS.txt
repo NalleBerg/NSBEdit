@@ -128,6 +128,25 @@ FILES:
       formatting is a follow-up; compiler output must be distinguishable from
       Thinking and code with a clear bordered block.
 
+  Agent edit/create and focus:
+    - Ai_AgentResolveEditPath now permits missing project-contained paths so
+    apply_edit with full content can propose a new file. NeProjects_IsPathInRoot
+    validates missing files against the nearest existing canonical parent.
+    - Missing files use AI_CREATE_APPROVE_TITLE/MESSAGE/BTN and a +++ CREATE
+    preview. Existing files use the edit approval title and normal diff.
+    - NsbAi_ApplyInMemoryEdit creates missing files through the normal Ne_New
+    plain-text tab path, preserving the app dark/plain-text settings.
+    - NsbAi_ShowEditApprovalDialog and NsbAi_ShowUndoConfirmationDialog use
+    NOACTIVATE display. Successful create/edit and Undo restore/retain focus
+    in the AI window, and closing a newly-created tab during Undo has a
+    preserveFocus option in NeTabs_CloseTab.
+    - NsbAi_SetTaskbarAttentionForBoth disables red flashing when either the
+    main NSBEdit window or AI window is foreground. Completion sound remains
+    independent of taskbar glow.
+    - Ne_ShowConfirmDialog has a noActivate option used by Conversation/Operation
+    Log Clear confirmations. When cleared with Yes, the caller restores AI-window
+    focus explicitly and keeps the editor from receiving it as a side effect.
+
   Text wrapping:
     - Both RichEdit panes are created without horizontal scrolling.
     - EM_SETTARGETDEVICE(NULL, 0) is applied so each pane wraps to its current

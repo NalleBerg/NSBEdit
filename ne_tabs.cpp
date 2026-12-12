@@ -722,7 +722,7 @@ bool NeTabs_AddUntitled(HWND hwndParent)
     return NeTabs_SetActive(hwndParent, idx);
 }
 
-bool NeTabs_CloseTab(HWND hwndParent, int index)
+bool NeTabs_CloseTab(HWND hwndParent, int index, bool preserveFocus)
 {
     if (g_tabs.hwndParent != hwndParent) return false;
     if (index < 0 || index >= (int)g_tabs.docs.size()) return false;
@@ -747,7 +747,8 @@ bool NeTabs_CloseTab(HWND hwndParent, int index)
     TabCtrl_SetCurSel(g_tabs.hTab, g_tabs.activeIndex);
     NeTabs_ShowOnlyActive();
     NeTabs_RepositionBtnNew();
-    SetFocus(g_tabs.docs[g_tabs.activeIndex].hEdit);
+    if (!preserveFocus)
+        SetFocus(g_tabs.docs[g_tabs.activeIndex].hEdit);
     return true;
 }
 
