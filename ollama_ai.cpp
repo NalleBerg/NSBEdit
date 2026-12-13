@@ -535,6 +535,7 @@ struct AiWindowState {
     bool agentBuildRunning = false;
     bool agentFixLoopActive = false;
     int agentFixLoopIteration = 0;
+    bool agentCompileOncePending = false;
     bool agentAppliedEdit = false;
     int64_t agentEditTransactionId = 0;
     unsigned int agentLoopGeneration = 0;
@@ -2311,7 +2312,7 @@ std::string Ai_BuildCodeTableRtf(const std::wstring& codeText, int availablePx, 
     RECT rc = {};
     GetClientRect(hLog, &rc);
     int dpi = hLog ? GetDpiForWindow(hLog) : 96;
-    int clientPx = std::max(1, availablePx > 0 ? availablePx : (int)rc.right - S(24));
+    int clientPx = std::max(1, (int)rc.right - S(24));
 
     std::vector<std::wstring> lines;
     std::wstring line;
@@ -2353,7 +2354,9 @@ std::string Ai_BuildCodeTableRtf(const std::wstring& codeText, int availablePx, 
     if (hdc) ReleaseDC(hLog, hdc);
     if (hMono) DeleteObject(hMono);
 
-    int contentPx = std::max(clientPx, (int)maxSize.cx + (int)S(40));
+    int viewportPx = std::max(1, (int)rc.right - (int)S(32));
+    int contentPx = std::min(viewportPx, clientPx);
+    contentPx = std::max(S(280), contentPx);
     int cellTwips = MulDiv(contentPx, 1440, dpi);
     if (cellTwips < 1440) cellTwips = 1440;
 
@@ -2415,7 +2418,7 @@ std::string Ai_BuildThinkingTableRtf(const std::wstring& thinkingText, int avail
     RECT rc = {};
     GetClientRect(hLog, &rc);
     int dpi = hLog ? GetDpiForWindow(hLog) : 96;
-    int clientPx = std::max(1, availablePx > 0 ? availablePx : (int)rc.right - S(24));
+    int tableWidthPx = std::max(1, (int)rc.right - S(6));
 
     std::vector<std::wstring> lines;
     size_t pos = 0;
@@ -2447,21 +2450,22 @@ std::string Ai_BuildThinkingTableRtf(const std::wstring& thinkingText, int avail
     if (hdc) ReleaseDC(hLog, hdc);
     if (hMono) DeleteObject(hMono);
 
-    int contentPx = std::max(clientPx, (int)maxSize.cx + (int)S(40));
-    int cellTwips = MulDiv(contentPx, 1440, dpi);
-    if (cellTwips < 1440) cellTwips = 1440;
+    int tableLeftTwips = 0;
+    int tableWidthTwips = MulDiv(tableWidthPx, 1440, dpi);
 
     std::string rtf;
     rtf += "{\\rtf1\\ansi\\deff0\\uc1{\\fonttbl{\\f0 Segoe UI;}}";
     rtf += "{\\colortbl;\\red96\\green120\\blue160;\\red248\\green245\\blue238;"
            "\\red70\\green55\\blue35;}";
     rtf += "\\viewkind4\\pard\\sa0\\sb0\\sl0\\slmult1";
-    rtf += "\\trowd\\trgaph0\\trleft0\\trpaddl100\\trpaddr120\\trpaddt90\\trpaddb90";
+    rtf += "\\trowd\\trgaph0\\trleft" + std::to_string(tableLeftTwips) +
+           "\\trpaddl100\\trpaddr120\\trpaddt90\\trpaddb90";
+    rtf += "\\trqc";
     rtf += "\\clbrdrt\\brdrs\\brdrw18\\brdrcf1";
     rtf += "\\clbrdrl\\brdrs\\brdrw18\\brdrcf1";
     rtf += "\\clbrdrb\\brdrs\\brdrw18\\brdrcf1";
     rtf += "\\clbrdrr\\brdrs\\brdrw18\\brdrcf1";
-    rtf += "\\clcbpat2\\cellx" + std::to_string(cellTwips);
+    rtf += "\\clcbpat2\\cellx" + std::to_string(tableLeftTwips + tableWidthTwips);
     rtf += "\\pard\\intbl\\li100\\fi0\\f0\\fs18\\highlight2 ";
     rtf += "\\cf1\\b Thinking:\\b0\\cf3\\line ";
     for (const std::wstring& line : lines) {
@@ -5235,6 +5239,7 @@ static bool Ai_TryDeterministicExactReplace(HWND hwnd, AiWindowState* st)
         st->agentLoopStarted = false;
         st->agentFixLoopActive = false;
         st->agentFixLoopIteration = 0;
+        st->agentCompileOncePending = false;
         st->liveReply = Ne_Ls(result.find(L"rejected") != std::wstring::npos
             ? L"AI_EDIT_REJECTED_FINAL"
             : result.find(L"no changes") != std::wstring::npos
@@ -6458,23 +6463,7 @@ static void Ai_AgentStartBuild(HWND hwnd, AiWindowState* st, bool askApproval)
         return;
     }
 
-    if (askApproval) {
-        std::wstring promptTitle = Ne_Ls(L"AI_BUILD_APPROVE_TITLE");
-        std::wstring promptMessage = Ne_Ls(L"AI_BUILD_APPROVE_MSG");
-        promptMessage += L"\r\n\r\n" + command + L"\r\n" + root;
-        if (!Ne_ShowConfirmDialog(hwnd, promptTitle.c_str(), promptMessage.c_str())) {
-            st->agentBuildRunning = false;
-            st->agentLoopActive = false;
-            st->agentLoopStarted = false;
-            Ai_OperationLogAppend(hwnd, L"Build rejected by user");
-            st->liveReply = L"Build rejected.";
-            st->liveRawReply = st->liveReply;
-            st->liveTypingQueue.clear();
-            st->liveTypingDone = true;
-            Ai_CommitLiveReply(hwnd);
-            return;
-        }
-    }
+    (void)askApproval;
 
     st->agentBuildRunning = true;
     Ai_OperationLogAppend(hwnd, L"Build: " + command);
@@ -6614,6 +6603,17 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
 
     std::optional<AiAgentToolCall> call = Ai_ParseToolCall(reply);
     if (!call) {
+        if (st->agentCompileOncePending) {
+            st->agentCompileOncePending = false;
+            if (st->agentEditTransactionId > 0 &&
+                NsbAi_SaveAgentTransactionToDisk(st->agentEditTransactionId)) {
+                Ai_AgentStartBuild(hwnd, st, false);
+                if (st->agentBuildRunning)
+                    return;
+            } else {
+                Ai_OperationLogAppend(hwnd, L"Compile: could not save approved edits");
+            }
+        }
         if (st->agentAppliedEdit && !st->agentFixLoopActive) {
             st->agentLoopActive = false;
             st->agentLoopStarted = false;
@@ -6762,6 +6762,7 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
     else if (call->tool == kAiToolGetErrors)
         result = Ai_AgentGetErrors(call->argsJson);
     else if (call->tool == kAiToolRunBuild) {
+        st->agentCompileOncePending = false;
         Ai_AgentStartBuild(hwnd, st);
         if (st->agentBuildRunning)
             return;
@@ -6805,6 +6806,12 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
     if (call->tool == kAiToolApplyEdit &&
         (result.find(L"rejected") != std::wstring::npos ||
          result.find(L"no changes") != std::wstring::npos)) {
+        if (result.find(L"no changes") != std::wstring::npos) {
+            Ai_OperationLogAppend(hwnd, Ne_Ls(L"AI_EDIT_NOCHANGE_FINAL"));
+            Ai_AgentStartBuild(hwnd, st, false);
+            if (st->agentBuildRunning)
+                return;
+        }
         std::wstring rejectedPath;
         Ai_JsonFindStringField(call->argsJson, L"path", rejectedPath);
         if (!rejectedPath.empty()) {
@@ -9106,14 +9113,27 @@ static std::wstring Ai_AgentApplyEdit(HWND hwnd, AiWindowState* st,
     Ai_SetThinkingStatusText(hwnd);
     if (st && st->spinner && st->spinner->IsVisible())
         st->spinner->Hide();
-    bool continueFixLoop = false;
+    std::wstring lowerPath = relPath;
+    for (wchar_t& c : lowerPath) c = (wchar_t)towlower(c);
+    bool compileCandidate =
+        lowerPath.rfind(L".cpp") == lowerPath.size() - 4 ||
+        lowerPath.rfind(L".cc") == lowerPath.size() - 3 ||
+        lowerPath.rfind(L".cxx") == lowerPath.size() - 4 ||
+        lowerPath.rfind(L".c") == lowerPath.size() - 2 ||
+        lowerPath.rfind(L".h") == lowerPath.size() - 2 ||
+        lowerPath.rfind(L".hpp") == lowerPath.size() - 4 ||
+        lowerPath.rfind(L".rc") == lowerPath.size() - 3 ||
+        lowerPath.rfind(L".inl") == lowerPath.size() - 4 ||
+        lowerPath.rfind(L".bat") == lowerPath.size() - 4 ||
+        lowerPath.rfind(L".ps1") == lowerPath.size() - 4 ||
+        lowerPath.rfind(L".txt") == lowerPath.size() - 4 && lowerPath.find(L"locale\\") != std::wstring::npos;
     bool approved = NsbAi_ShowEditApprovalDialog(
         hwnd,
         approvalTitle,
         approvalMessage,
         diff,
         creatingFile,
-        &continueFixLoop);
+        compileCandidate);
     if (st && st->spinner) {
         st->spinner->ShowLiveDetail(st->operationLog);
         st->spinner->SetText(Ne_Ls(L"AI_OPERATION_IN_PROGRESS"));
@@ -9123,6 +9143,13 @@ static std::wstring Ai_AgentApplyEdit(HWND hwnd, AiWindowState* st,
         Ai_OperationLogAppend(hwnd, L"Rejected diff:\r\n" + diff);
         return L"[apply_edit] rejected by user";
     }
+    if (NsbAi_EditApprovalRequestedContinue() && st) {
+        st->agentFixLoopActive = true;
+        st->agentFixLoopIteration = 0;
+        Ai_OperationLogAppend(hwnd, L"Fix loop: compile and repeat until success");
+    }
+    if (NsbAi_EditApprovalRequestedCompile() && st)
+        st->agentCompileOncePending = true;
     Ai_OperationLogAppend(hwnd, L"Approval: approved " + relPath);
     if (st) {
         bool alreadyApproved = false;
@@ -9167,17 +9194,7 @@ static std::wstring Ai_AgentApplyEdit(HWND hwnd, AiWindowState* st,
         return L"[tool_error] could not record edit transaction";
     Ai_RefreshUndoHistory(hwnd);
 
-    if (st && continueFixLoop) {
-        st->agentFixLoopActive = true;
-        st->agentFixLoopIteration = 0;
-        Ai_OperationLogAppend(hwnd, L"Fix loop: entered (6 iterations maximum)");
-        if (!NsbAi_SaveAgentTransactionToDisk(st->agentEditTransactionId)) {
-            st->agentFixLoopActive = false;
-            Ai_OperationLogAppend(hwnd, L"Fix loop: could not save approved edits for build");
-            return L"[tool_error] could not save approved edits for build";
-        }
-        Ai_AgentStartBuild(hwnd, st, false);
-    } else if (st && st->agentFixLoopActive) {
+    if (st && st->agentFixLoopActive) {
         if (!NsbAi_SaveAgentTransactionToDisk(st->agentEditTransactionId)) {
             st->agentFixLoopActive = false;
             Ai_OperationLogAppend(hwnd, L"Fix loop: could not save follow-up edit for build");

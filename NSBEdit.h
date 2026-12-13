@@ -37,6 +37,12 @@ bool Ne_ShowInputDialog(HWND parent, const wchar_t* title, const wchar_t* prompt
 // use the same look instead of a bare MessageBox.  Implemented in NSBEdit.cpp.
 bool Ne_ShowConfirmDialog(HWND parent, const wchar_t* title, const wchar_t* message,
                           bool noActivate = false);
+bool NsbAi_ShowBuildApprovalDialog(HWND parent,
+                                   const std::wstring& title,
+                                   const std::wstring& message,
+                                   const std::wstring& command,
+                                   const std::wstring& root,
+                                   std::wstring& resultCommand);
 void NsbAi_SetTaskbarAttention(HWND hwnd, bool active);
 void NsbAi_SetTaskbarAttentionForBoth(bool active);
 bool NsbAi_ShowEditApprovalDialog(HWND parent,
@@ -44,7 +50,9 @@ bool NsbAi_ShowEditApprovalDialog(HWND parent,
                                   const std::wstring& message,
                                   const std::wstring& diff,
                                   bool creatingFile = false,
-                                  bool* continueFixLoop = nullptr);
+                                  bool compileCandidate = true);
+bool NsbAi_EditApprovalRequestedContinue();
+bool NsbAi_EditApprovalRequestedCompile();
 
 // Agent edit bridge (Phase 2, Step 8).  These functions operate only on the
 // in-memory editor tab and never write agent-proposed content to disk.

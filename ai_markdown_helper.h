@@ -24,5 +24,4 @@ std::wstring Ai_Utf8ToWide(const std::string& s);
 void Ai_StreamRtfIntoSelection(HWND hEdit, const std::string& rtf);
 std::string Ai_BuildCodeTableRtf(const std::wstring& codeText, int availablePx, HWND hLog,
                                  const std::wstring& language);
-std::string Ai_BuildThinkingTableRtf(const std::wstring& thinkingText, int availablePx, HWND hLog);
 void Ai_AppendRichRun(HWND hLog, const std::wstring& text, const CHARFORMAT2W* format, const CHARFORMAT2W* resetFormat = nullptr, bool scrollCaret = true);

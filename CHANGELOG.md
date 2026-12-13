@@ -1,5 +1,12 @@
 # Changelog
 
+## v2026.12.13.12 (Agent approval and build controls) - 13.12.2026 12:09
+- **Compile-capable edits have separate compile actions.** C/C++, header, build-script and build-related approvals offer `Compile once` and `Compile and repeat build` without mixing them into editor-only file approvals.
+- **Editor-only edits stay three-button approvals.** Text and other non-compiled files use Reject, Copy and Approve and do not open build-confirmation dialogs.
+- **Compile labels are localized.** The green Compile button and blue Compile-and-repeat button are translated in all 14 embedded locales.
+- **Gray button fallback removed.** The fourth approval control is routed through the owner-drawn approval renderer, matching Reject, Copy and Approve instead of falling back to a native gray button.
+- **No-change answers do not open stale approvals.** A no-change Agent answer continues directly without an unnecessary edit or build-confirmation dialog.
+
 ## v2026.12.12.11 (Step 11 build/fix loop runtime) - 12.12.2026 11:16
 - **Build/fix loop infrastructure is complete.** Approved edits are saved to disk before rebuilding, failed builds feed errors back into the Agent, and the loop stops after 6 failed iterations.
 - **Successful builds report the executable.** The build result includes the executable path and recreated executable timestamp in local time.

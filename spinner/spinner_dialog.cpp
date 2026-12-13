@@ -619,17 +619,26 @@ static void Spinner_RenderDetailText(HWND hDetail, const std::wstring& detail,
                    (thinkingText.back() == L'\n' || thinkingText.back() == L'\r'))
                 thinkingText.pop_back();
             if (!thinkingText.empty()) {
-                CHARRANGE endRange = { GetWindowTextLengthW(hDetail),
-                                       GetWindowTextLengthW(hDetail) };
-                SendMessageW(hDetail, EM_EXSETSEL, 0, (LPARAM)&endRange);
-                RECT detailRect = {};
-                GetClientRect(hDetail, &detailRect);
-                int tableWidth = std::max(S(280),
-                    (int)detailRect.right - S(20));
-                std::string rtf = Ai_BuildThinkingTableRtf(
-                    thinkingText, tableWidth, hDetail);
-                Ai_StreamRtfIntoSelection(hDetail, rtf);
-                SendMessageW(hDetail, EM_REPLACESEL, FALSE, (LPARAM)L"\r\n");
+                CHARFORMAT2W header = {};
+                header.cbSize = sizeof(header);
+                header.dwMask = CFM_FACE | CFM_SIZE | CFM_COLOR | CFM_BOLD;
+                lstrcpyW(header.szFaceName, L"Segoe UI");
+                header.yHeight = 200;
+                header.crTextColor = RGB(20, 95, 170);
+                header.dwEffects = CFE_BOLD;
+                SendMessageW(hDetail, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&header);
+                SendMessageW(hDetail, EM_REPLACESEL, FALSE, (LPARAM)L"Thinking:\r\n");
+
+                CHARFORMAT2W body = {};
+                body.cbSize = sizeof(body);
+                body.dwMask = CFM_FACE | CFM_SIZE | CFM_COLOR;
+                lstrcpyW(body.szFaceName, L"Segoe UI");
+                body.yHeight = 180;
+                body.crTextColor = RGB(70, 55, 35);
+                body.dwEffects = 0;
+                SendMessageW(hDetail, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&body);
+                SendMessageW(hDetail, EM_REPLACESEL, FALSE,
+                             (LPARAM)(thinkingText + L"\r\n").c_str());
             }
             continue;
         }
@@ -827,6 +836,8 @@ void SpinnerDialog::LayoutCompletedDetail()
         SetWindowPos(m_hDismissBtn, NULL,
                      buttonX + copyW + gap * 2 + clearW, buttonY,
                      dismissW, buttonH, SWP_NOZORDER | SWP_NOACTIVATE);
+    if (m_hDetail)
+        Spinner_RenderDetailText(m_hDetail, m_detail, false);
 }
 
 void SpinnerDialog::Complete(const std::wstring& detail, bool keepOpen) {
@@ -851,7 +862,6 @@ void SpinnerDialog::Complete(const std::wstring& detail, bool keepOpen) {
         ShowWindow(m_hTextCtrl, SW_SHOW);
     }
     if (m_hDetail) {
-        Spinner_RenderDetailText(m_hDetail, m_detail, false);
         ShowWindow(m_hDetail, SW_SHOW);
     }
     if (m_hCopyBtn) ShowWindow(m_hCopyBtn, SW_SHOW);
@@ -1027,7 +1037,6 @@ void SpinnerDialog::ShowLiveDetail(const std::wstring& detail) {
         ShowWindow(m_hTextCtrl, SW_SHOW);
     }
     if (m_hDetail) {
-        Spinner_RenderDetailText(m_hDetail, m_detail, true);
         ShowWindow(m_hDetail, SW_SHOW);
     }
     if (m_hCopyBtn) ShowWindow(m_hCopyBtn, SW_HIDE);
@@ -1066,6 +1075,11 @@ void SpinnerDialog::ShowLiveDetail(const std::wstring& detail) {
     }
     SetWindowPos(m_hDialog, NULL, x, y, winW, winH,
                  SWP_NOACTIVATE | SWP_NOZORDER);
+    LayoutLiveDetail();
+    if (m_hDetail)
+        Spinner_RenderDetailText(m_hDetail, m_detail, true);
+    if (m_hDetail)
+        Spinner_RenderDetailText(m_hDetail, m_detail, true);
     ShowWindow(m_hDialog, SW_SHOWNA);
     UpdateWindow(m_hDialog);
     m_visible = true;
@@ -1125,10 +1139,15 @@ LRESULT CALLBACK SpinnerDialog::DialogProc(HWND hwnd, UINT uMsg, WPARAM wParam, 
     switch (uMsg) {
         case WM_SIZE:
             if (pThis) {
-                if (pThis->m_completed)
+                if (pThis->m_completed) {
                     pThis->LayoutCompletedDetail();
-                else if (pThis->m_liveDetail)
+                    Spinner_RenderDetailText(pThis->m_hDetail,
+                                            pThis->m_detail, false);
+                } else if (pThis->m_liveDetail) {
                     pThis->LayoutLiveDetail();
+                    Spinner_RenderDetailText(pThis->m_hDetail,
+                                            pThis->m_detail, true);
+                }
             }
             break;
         case WM_GETMINMAXINFO: {

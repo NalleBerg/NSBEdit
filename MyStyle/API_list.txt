@@ -1259,10 +1259,14 @@
                                                 successful actions restore or retain AI-window focus.
                                                 Missing-file apply_edit proposals use a Create dialog,
                                                 create diff and the normal plain-text/dark new-tab path.
-                                                Step 11: approval offers one-time approval or
-                                                AI_FIX_CONTINUE_BTN repeat-build choice. The repeat choice
-                                                saves the transaction to disk, rebuilds automatically, feeds
-                                                failures back to the Agent, and stops after six iterations.
+                                                Step 11: compile-capable files use a four-button approval:
+                                                Reject, Copy, AI_FIX_CONTINUE_BTN, and AI_BUILD_ONCE_BTN.
+                                                Text/editor-only files retain Reject, Copy and Approve
+                                                without compile controls. The fourth button uses the
+                                                owner-drawn blue dialog renderer, not a native gray fallback.
+                                                Compile once saves approved edits and builds once; repeat-build
+                                                saves the transaction, rebuilds automatically, feeds failures
+                                                back to the Agent, and stops after six iterations.
                                                 Thinking text and approval hover tooltips remain explicit
                                                 runtime follow-ups: clamp Thinking to the viewport and use
                                                 the dedicated MyStyle tooltip gotcha pattern for controls.

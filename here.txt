@@ -1,24 +1,25 @@
 NSBEdit resume handoff
-Written: 2026-12-12
+Written: 2026-12-13
 Repository: NalleBerg/NSBEdit
 Branch: main
 
 TODAY'S STOP POINT
-- Release 2026.12.12.11 is prepared.
-- Agent build/fix loop can now compile automatically after explicit approval.
-- Approved edits are saved to disk before rebuild; executable path and local
-  timestamp are reported after success.
-- Runtime test confirmed the Img-Viewer build succeeded after removing the
-  compile-probe edit.
-- The compile-probe must be reintroduced in the next session before repeating
-  the build-fix test.
-- Thinking text still extends too far right/outside the spinner viewport.
-- The approval-button tooltip runtime behavior remains unresolved; no further
-  tooltip changes should be made until MyStyle's tooltip gotchas are inspected
-  from the dedicated API first.
+- Release 2026.12.13.12 is prepared.
+- Compile-capable edit approvals now use a four-button layout:
+  Reject, Copy, Compile and repeat build, and Compile.
+- Text/editor-only edit approvals use the three-button layout:
+  Reject, Copy, Approve; they do not offer compile actions.
+- The green Compile button is localized in all 14 UI locales.
+- The fourth button's gray native fallback was fixed by routing it through
+  the owner-drawn WM_DRAWITEM renderer.
+- No-change answers return directly to the Agent flow and do not open a stale
+  build-confirmation dialog.
+- The compile-once choice is remembered until the remaining Agent edit calls
+  finish, then approved edits are saved and built once.
 
 COMPLETED
 - Step 10 run_build/get_errors implementation.
+- Thinking RTF tables are capped to the operation-log/spinner viewport width.
 - Step 11 build/fix loop implementation with six failed-iteration limit.
 - Approved edit transaction saving before rebuild.
 - Executable recreation and local timestamp reporting.
@@ -28,13 +29,16 @@ COMPLETED
 - Foreground-aware taskbar glow.
 - Operation/conversation clear confirmation is NOACTIVATE and restores AI focus after Yes.
 - Active-project build command/root lookup.
-- Ask-gated build approval.
+- Compile once and compile-repeat choices are separated by edit type.
 - Async build process with exit-code reporting.
 - makeit.log parsing through get_errors.
 - Release version 2026.12.11.10 prepared.
 
 UNRESOLVED
 - Runtime follow-up for `9C` notifications/taskbar glow/sound remains separate.
+- Approval-button tooltips use the shared tooltip system but need runtime
+  verification against MyStyle’s gotchas: owned-window behavior, no-activation,
+  stale tooltip handle recreation, mouse leave, and screen clamping.
 - `9D` Img-Viewer icon work remains separate.
 - `9B.8` i18n/edge-case sweep remains separate.
 - Folding remains deferred for a later release.
@@ -44,5 +48,5 @@ UNRESOLVED
 
 BUILD INFORMATION
 - Build command: makeit.bat
-- Release version: 2026.12.12.11
-- Published: 12.12.2026 11:16
+- Release version: 2026.12.13.12
+- Published: 13.12.2026 12:09

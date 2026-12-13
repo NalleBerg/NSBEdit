@@ -388,6 +388,7 @@ struct NeDialogData {
     NeDialogButtonSpec buttons[4];
     HICON hMsgIcon = NULL;
     HFONT hDlgFont = NULL;
+    HWND hTip = NULL;
     int autoCloseMs = 0;
     bool restoreOnClose = false;
 };
@@ -3305,6 +3306,13 @@ static LRESULT CALLBACK Ne_DialogWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPA
         }
 
         dd->hDlgFont = Ne_CreateDialogFont(false);
+        dd->hTip = CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+            TOOLTIPS_CLASS, NULL,
+            TTS_ALWAYSTIP | TTS_NOPREFIX,
+            CW_USEDEFAULT, CW_USEDEFAULT,
+            CW_USEDEFAULT, CW_USEDEFAULT,
+            hwnd, NULL, hi, NULL);
 
         RECT rc = {}; GetClientRect(hwnd, &rc);
         const int padH = S(20), padT = S(18), padB = S(15), btnH = S(34), btnGap = S(10);
@@ -3344,6 +3352,27 @@ static LRESULT CALLBACK Ne_DialogWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPA
                 // Subclass for hover tracking
                 WNDPROC prev = (WNDPROC)SetWindowLongPtrW(hBtn, GWLP_WNDPROC, (LONG_PTR)Ne_BtnHoverProc);
                 SetPropW(hBtn, L"NePrevProc", (HANDLE)prev);
+                if (dd->hTip) {
+                    const wchar_t* tip = NULL;
+                    if (dd->title == Ls(L"AI_BUILD_APPROVE_TITLE") ||
+                        dd->title == Ls(L"AI_EDIT_NOCHANGE_COMPILE")) {
+                        if (dd->buttons[i].id == IDCANCEL)
+                            tip = Ls(L"AI_BUILD_REJECT_TIP");
+                        else if (dd->buttons[i].id == IDOK)
+                            tip = Ls(L"AI_BUILD_APPROVE_TIP");
+                        else if (dd->buttons[i].id == 1002)
+                            tip = Ls(L"AI_FIX_CONTINUE_TIP");
+                    }
+                    if (tip && *tip) {
+                        TOOLINFOW ti = {};
+                        ti.cbSize = sizeof(ti);
+                        ti.uFlags = TTF_SUBCLASS | TTF_IDISHWND;
+                        ti.hwnd = hwnd;
+                        ti.uId = (UINT_PTR)hBtn;
+                        ti.lpszText = (LPWSTR)tip;
+                        SendMessageW(dd->hTip, TTM_ADDTOOL, 0, (LPARAM)&ti);
+                    }
+                }
             }
             bx += dd->buttons[i].width + btnGap;
         }
@@ -3352,6 +3381,7 @@ static LRESULT CALLBACK Ne_DialogWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPA
     }
     case WM_NCDESTROY:
         if (dd && dd->hDlgFont) { DeleteObject(dd->hDlgFont); dd->hDlgFont = NULL; }
+        if (dd && dd->hTip) { DestroyWindow(dd->hTip); dd->hTip = NULL; }
         break;
     case WM_TIMER:
         if (wParam == 1) { KillTimer(hwnd, 1); PostMessageW(hwnd, WM_CLOSE, 0, 0); }
@@ -3528,6 +3558,7 @@ struct NsbAiEditApprovalState {
     HFONT hFont = NULL;
     bool approved = false;
     bool continueFixLoop = false;
+    bool compileCandidate = true;
     bool creatingFile = false;
     std::wstring fullDiff;
 };
@@ -3578,6 +3609,9 @@ static bool NsbAi_CopyApprovalDiff(HWND hwnd, const std::wstring& diff)
     return false;
 }
 
+static bool g_nsbAiEditContinueRequested = false;
+static bool g_nsbAiEditCompileRequested = false;
+
 static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
                                                  WPARAM wParam, LPARAM lParam)
 {
@@ -3610,17 +3644,22 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
         const std::wstring rejectText = L"\u274C " + std::wstring(Ls(L"AI_EDIT_REJECT_BTN"));
         const std::wstring copyText = L"\U0001F4CB " + std::wstring(Ls(L"BTN_COPY"));
         const std::wstring approveText =
-            L"\u2705 " + std::wstring(st->creatingFile
-                ? Ls(L"AI_CREATE_APPROVE_BTN")
-                : Ls(L"AI_EDIT_APPROVE_BTN"));
+            st->compileCandidate
+                ? L"\u2705 " + std::wstring(Ls(L"AI_BUILD_ONCE_BTN"))
+                : L"\u2705 " + std::wstring(st->creatingFile
+                    ? Ls(L"AI_CREATE_APPROVE_BTN")
+                    : Ls(L"AI_EDIT_APPROVE_BTN"));
         const std::wstring continueText =
             L"\u21BB " + std::wstring(Ls(L"AI_FIX_CONTINUE_BTN"));
         const int rejectW = Ne_MeasureButtonWidth(rejectText.c_str());
         const int copyW = Ne_MeasureButtonWidth(copyText.c_str());
         const int approveW = Ne_MeasureButtonWidth(approveText.c_str());
-        const int continueW = Ne_MeasureButtonWidth(continueText.c_str());
+        const int continueW = st->compileCandidate
+            ? Ne_MeasureButtonWidth(continueText.c_str())
+            : 0;
         const int gap = S(10);
-        const int totalW = rejectW + copyW + continueW + approveW + 3 * gap;
+        const int totalW = rejectW + copyW + approveW + continueW +
+            (st->compileCandidate ? 3 * gap : 2 * gap);
         int bx = std::max(S(16), (S(792) - totalW) / 2);
         HWND hCopy = CreateWindowExW(0, L"BUTTON",
             copyText.c_str(),
@@ -3637,25 +3676,33 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
         HWND hApprove = CreateWindowExW(0, L"BUTTON",
             approveText.c_str(),
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
-            bx + rejectW + gap + copyW + gap + continueW + gap,
+            st->compileCandidate
+                ? bx + rejectW + gap + copyW + gap + continueW + gap
+                : bx + rejectW + gap + copyW + gap,
             S(466), approveW, btnH, hwnd, (HMENU)(UINT_PTR)IDOK,
             GetModuleHandleW(NULL), NULL);
-        HWND hContinue = CreateWindowExW(0, L"BUTTON",
-            continueText.c_str(),
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
-            bx + rejectW + gap + copyW + gap,
-            S(466), continueW, btnH, hwnd, (HMENU)(UINT_PTR)1002,
-            GetModuleHandleW(NULL), NULL);
+        HWND hContinue = NULL;
+        if (st->compileCandidate) {
+            hContinue = CreateWindowExW(0, L"BUTTON",
+                continueText.c_str(),
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+                bx + rejectW + gap + copyW + gap,
+                S(466), continueW, btnH, hwnd, (HMENU)(UINT_PTR)1002,
+                GetModuleHandleW(NULL), NULL);
+        }
         if (hReject && st->hFont)
             SendMessageW(hReject, WM_SETFONT, (WPARAM)st->hFont, TRUE);
         if (hApprove && st->hFont)
             SendMessageW(hApprove, WM_SETFONT, (WPARAM)st->hFont, TRUE);
         if (hContinue && st->hFont)
             SendMessageW(hContinue, WM_SETFONT, (WPARAM)st->hFont, TRUE);
-        if (hApprove)
-            Ne_SetTip(hApprove, Ls(L"AI_EDIT_APPROVE_TIP"));
-        if (hContinue)
-            Ne_SetTip(hContinue, Ls(L"AI_FIX_CONTINUE_TIP"));
+        if (hContinue) {
+            WNDPROC prev = (WNDPROC)SetWindowLongPtrW(hContinue, GWLP_WNDPROC,
+                                                      (LONG_PTR)Ne_BtnHoverProc);
+            SetPropW(hContinue, L"NePrevProc", (HANDLE)prev);
+        }
+        if (hReject)
+            Ne_SetTip(hReject, Ls(L"AI_EDIT_REJECT_TIP"));
         return 0;
     }
     case WM_SIZE: {
@@ -3678,14 +3725,19 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
         int rejectW = Ne_MeasureButtonWidth((L"\u274C " + std::wstring(Ls(L"AI_EDIT_REJECT_BTN"))).c_str());
         int copyW = Ne_MeasureButtonWidth((L"\U0001F4CB " + std::wstring(Ls(L"BTN_COPY"))).c_str());
         const std::wstring approveLabel =
-            L"\u2705 " + std::wstring(st && st->creatingFile
-                ? Ls(L"AI_CREATE_APPROVE_BTN")
-                : Ls(L"AI_EDIT_APPROVE_BTN"));
+            st && st->compileCandidate
+                ? L"\u2705 " + std::wstring(Ls(L"AI_BUILD_ONCE_BTN"))
+                : L"\u2705 " + std::wstring(st && st->creatingFile
+                    ? Ls(L"AI_CREATE_APPROVE_BTN")
+                    : Ls(L"AI_EDIT_APPROVE_BTN"));
         int approveW = Ne_MeasureButtonWidth(approveLabel.c_str());
-        int continueW = Ne_MeasureButtonWidth(
-            (L"\u21BB " + std::wstring(Ls(L"AI_FIX_CONTINUE_BTN"))).c_str());
+        int continueW = st && st->compileCandidate
+            ? Ne_MeasureButtonWidth(
+                (L"\u21BB " + std::wstring(Ls(L"AI_FIX_CONTINUE_BTN"))).c_str())
+            : 0;
         int gap = S(10);
-        int totalW = rejectW + copyW + continueW + approveW + 3 * gap;
+        int totalW = rejectW + copyW + continueW + approveW +
+            (continueW > 0 ? 3 * gap : 2 * gap);
         int bx = std::max(S(16), (w - totalW) / 2);
         int btnY = std::max(S(466), (int)rc.bottom - S(50));
         if (hReject)
@@ -3695,14 +3747,15 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
             SetWindowPos(hCopy, NULL,
                          bx + rejectW + gap, btnY,
                          copyW, btnH, SWP_NOZORDER | SWP_NOACTIVATE);
+        if (hApprove)
+            SetWindowPos(hApprove, NULL,
+                         bx + rejectW + gap + copyW + gap +
+                             (continueW > 0 ? continueW + gap : 0), btnY,
+                         approveW, btnH, SWP_NOZORDER | SWP_NOACTIVATE);
         if (hContinue)
             SetWindowPos(hContinue, NULL,
                          bx + rejectW + gap + copyW + gap, btnY,
                          continueW, btnH, SWP_NOZORDER | SWP_NOACTIVATE);
-        if (hApprove)
-            SetWindowPos(hApprove, NULL,
-                         bx + rejectW + gap + copyW + gap + continueW + gap, btnY,
-                         approveW, btnH, SWP_NOZORDER | SWP_NOACTIVATE);
         break;
     }
     case WM_COMMAND:
@@ -3711,7 +3764,11 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
             return 0;
         }
         if (LOWORD(wParam) == IDOK) {
-            if (st) st->approved = true;
+            if (st) {
+                st->approved = true;
+                g_nsbAiEditCompileRequested =
+                    st->compileCandidate;
+            }
             DestroyWindow(hwnd);
             return 0;
         }
@@ -3720,6 +3777,8 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
                 st->approved = true;
                 st->continueFixLoop = true;
             }
+            g_nsbAiEditContinueRequested = true;
+            g_nsbAiEditCompileRequested = false;
             DestroyWindow(hwnd);
             return 0;
         }
@@ -3731,6 +3790,7 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
         break;
     case WM_CLOSE:
         if (st) st->approved = false;
+        HideTooltip();
         DestroyWindow(hwnd);
         return 0;
     case WM_DESTROY:
@@ -3753,9 +3813,7 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
                 ? NeBtnTone::Red
                 : dis->CtlID == IDOK
                     ? NeBtnTone::Green
-                    : dis->CtlID == 1002
-                        ? NeBtnTone::Blue
-                        : NeBtnTone::Blue;
+                    : NeBtnTone::Blue;
             bool hover = GetPropW(dis->hwndItem, L"NeHover") != NULL;
             HBRUSH brush = CreateSolidBrush(disabled
                 ? RGB(210,210,210)
@@ -3769,9 +3827,11 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
                 dis->CtlID == IDCANCEL
                     ? L"\u274C " + std::wstring(Ls(L"AI_EDIT_REJECT_BTN"))
                     : dis->CtlID == IDOK
-                        ? L"\u2705 " + std::wstring(st && st->creatingFile
-                            ? Ls(L"AI_CREATE_APPROVE_BTN")
-                            : Ls(L"AI_EDIT_APPROVE_BTN"))
+                        ? L"\u2705 " + std::wstring(st && st->compileCandidate
+                            ? Ls(L"AI_BUILD_ONCE_BTN")
+                            : (st && st->creatingFile
+                                ? Ls(L"AI_CREATE_APPROVE_BTN")
+                                : Ls(L"AI_EDIT_APPROVE_BTN")))
                         : dis->CtlID == 1002
                             ? L"\u21BB " + std::wstring(Ls(L"AI_FIX_CONTINUE_BTN"))
                             : L"\U0001F4CB " + std::wstring(Ls(L"BTN_COPY"));
@@ -3825,13 +3885,38 @@ void NsbAi_SetTaskbarAttentionForBoth(bool active)
         NsbAi_SetTaskbarAttention(aiHwnd, active);
 }
 
+
+bool NsbAi_ShowBuildApprovalDialog(HWND parent,
+                                   const std::wstring& title,
+                                   const std::wstring& message,
+                                   const std::wstring& command,
+                                   const std::wstring& root,
+                                   std::wstring& resultCommand)
+{
+    std::wstring text = message;
+    NeDialogButtonSpec buttons[3] = {
+        { IDCANCEL, Ls(L"BTN_CANCEL"), NeBtnTone::Red, IDI_ERROR, 0 },
+        { IDOK, Ls(L"AI_BUILD_ONCE_BTN"), NeBtnTone::Green, IDI_INFORMATION, 0 },
+        { 1002, Ls(L"AI_FIX_CONTINUE_BTN"), NeBtnTone::Blue, IDI_INFORMATION, 0 }
+    };
+    int choice = Ne_ShowChoiceDialog(parent, title.c_str(), text,
+                                     buttons, 3, IDCANCEL);
+    if (choice == IDCANCEL) return false;
+    resultCommand = command;
+    if (choice == 1002)
+        resultCommand = L"__repeat__" + resultCommand;
+    return true;
+}
+
 bool NsbAi_ShowEditApprovalDialog(HWND parent,
                                   const std::wstring& title,
                                   const std::wstring& message,
                                   const std::wstring& diff,
                                   bool creatingFile,
-                                  bool* continueFixLoop)
+                                  bool compileCandidate)
 {
+    g_nsbAiEditContinueRequested = false;
+    g_nsbAiEditCompileRequested = false;
     (void)message;
     HINSTANCE hi = GetModuleHandleW(NULL);
     WNDCLASSW wc = {};
@@ -3856,6 +3941,7 @@ bool NsbAi_ShowEditApprovalDialog(HWND parent,
     NsbAiEditApprovalState st = {};
     st.fullDiff = diff;
     st.creatingFile = creatingFile;
+    st.compileCandidate = compileCandidate;
     HWND hwnd = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE,
         wc.lpszClassName, title.c_str(),
         WS_POPUP | WS_CAPTION | WS_SYSMENU,
@@ -3944,9 +4030,17 @@ bool NsbAi_ShowEditApprovalDialog(HWND parent,
     if (parent && IsWindow(parent)) {
         NsbAi_SetTaskbarAttentionForBoth(false);
     }
-    if (continueFixLoop)
-        *continueFixLoop = st.continueFixLoop;
     return st.approved;
+}
+
+bool NsbAi_EditApprovalRequestedContinue()
+{
+    return g_nsbAiEditContinueRequested;
+}
+
+bool NsbAi_EditApprovalRequestedCompile()
+{
+    return g_nsbAiEditCompileRequested;
 }
 
 static HWND NsbAi_FindMainWindow()
