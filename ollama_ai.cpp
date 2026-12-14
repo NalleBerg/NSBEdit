@@ -6604,7 +6604,6 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
     std::optional<AiAgentToolCall> call = Ai_ParseToolCall(reply);
     if (!call) {
         if (st->agentCompileOncePending) {
-            st->agentCompileOncePending = false;
             if (st->agentEditTransactionId > 0 &&
                 NsbAi_SaveAgentTransactionToDisk(st->agentEditTransactionId)) {
                 Ai_AgentStartBuild(hwnd, st, false);
@@ -6811,6 +6810,25 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
             Ai_AgentStartBuild(hwnd, st, false);
             if (st->agentBuildRunning)
                 return;
+        }
+        if (result.find(L"rejected") != std::wstring::npos &&
+            st->agentFixLoopActive) {
+            st->agentFixLoopActive = false;
+            st->agentFixLoopIteration = 0;
+            st->agentCompileOncePending = false;
+            st->agentLoopActive = false;
+            st->agentLoopStarted = false;
+            Ai_StopThinkingTimer(hwnd);
+            Ai_EndBusyState(hwnd);
+            Ai_SetThinkingStatusText(hwnd);
+            Ai_OperationLogAppend(hwnd,
+                L"Fix loop stopped: developer rejected the follow-up edit");
+            st->liveReply = Ne_Ls(L"AI_EDIT_REJECTED_FINAL");
+            st->liveRawReply = st->liveReply;
+            st->liveTypingQueue.clear();
+            st->liveTypingDone = true;
+            Ai_CommitLiveReply(hwnd);
+            return;
         }
         std::wstring rejectedPath;
         Ai_JsonFindStringField(call->argsJson, L"path", rejectedPath);
@@ -9126,7 +9144,8 @@ static std::wstring Ai_AgentApplyEdit(HWND hwnd, AiWindowState* st,
         lowerPath.rfind(L".inl") == lowerPath.size() - 4 ||
         lowerPath.rfind(L".bat") == lowerPath.size() - 4 ||
         lowerPath.rfind(L".ps1") == lowerPath.size() - 4 ||
-        lowerPath.rfind(L".txt") == lowerPath.size() - 4 && lowerPath.find(L"locale\\") != std::wstring::npos;
+        (lowerPath.rfind(L".txt") == lowerPath.size() - 4 &&
+         lowerPath.find(L"locale\\") != std::wstring::npos);
     bool approved = NsbAi_ShowEditApprovalDialog(
         hwnd,
         approvalTitle,
@@ -10195,6 +10214,7 @@ static void Ai_StopSend(HWND hwnd)
     st->agentLoopIteration = 0;
     st->agentFixLoopActive = false;
     st->agentFixLoopIteration = 0;
+    st->agentCompileOncePending = false;
     NeAiClient_RequestCancel();
 
     Ai_StopThinkingTimer(hwnd);
@@ -10924,6 +10944,16 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                 AiAgentTranscriptKind::ToolResult, buildResult
             });
 
+            if (st->agentCompileOncePending && result && !result->ok) {
+                st->agentCompileOncePending = false;
+                st->agentFixLoopActive = true;
+                st->agentFixLoopIteration = 0;
+                Ai_OperationLogAppend(hwnd,
+                    L"Fix loop: compile failed; awaiting approval for fixes");
+            } else if (st->agentCompileOncePending && result && result->ok) {
+                st->agentCompileOncePending = false;
+            }
+
             if (st->agentFixLoopActive) {
                 if (result && result->ok) {
                     if (st->agentEditTransactionId > 0)
@@ -11049,6 +11079,9 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             st->sendCanceled = false;
             st->agentLoopActive = false;
             st->agentLoopStarted = false;
+            st->agentFixLoopActive = false;
+            st->agentFixLoopIteration = 0;
+            st->agentCompileOncePending = false;
             delete result;
             return 0;
         }

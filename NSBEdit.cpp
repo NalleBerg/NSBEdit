@@ -388,7 +388,6 @@ struct NeDialogData {
     NeDialogButtonSpec buttons[4];
     HICON hMsgIcon = NULL;
     HFONT hDlgFont = NULL;
-    HWND hTip = NULL;
     int autoCloseMs = 0;
     bool restoreOnClose = false;
 };
@@ -3306,13 +3305,6 @@ static LRESULT CALLBACK Ne_DialogWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPA
         }
 
         dd->hDlgFont = Ne_CreateDialogFont(false);
-        dd->hTip = CreateWindowExW(
-            WS_EX_TOPMOST | WS_EX_NOACTIVATE,
-            TOOLTIPS_CLASS, NULL,
-            TTS_ALWAYSTIP | TTS_NOPREFIX,
-            CW_USEDEFAULT, CW_USEDEFAULT,
-            CW_USEDEFAULT, CW_USEDEFAULT,
-            hwnd, NULL, hi, NULL);
 
         RECT rc = {}; GetClientRect(hwnd, &rc);
         const int padH = S(20), padT = S(18), padB = S(15), btnH = S(34), btnGap = S(10);
@@ -3352,27 +3344,6 @@ static LRESULT CALLBACK Ne_DialogWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPA
                 // Subclass for hover tracking
                 WNDPROC prev = (WNDPROC)SetWindowLongPtrW(hBtn, GWLP_WNDPROC, (LONG_PTR)Ne_BtnHoverProc);
                 SetPropW(hBtn, L"NePrevProc", (HANDLE)prev);
-                if (dd->hTip) {
-                    const wchar_t* tip = NULL;
-                    if (dd->title == Ls(L"AI_BUILD_APPROVE_TITLE") ||
-                        dd->title == Ls(L"AI_EDIT_NOCHANGE_COMPILE")) {
-                        if (dd->buttons[i].id == IDCANCEL)
-                            tip = Ls(L"AI_BUILD_REJECT_TIP");
-                        else if (dd->buttons[i].id == IDOK)
-                            tip = Ls(L"AI_BUILD_APPROVE_TIP");
-                        else if (dd->buttons[i].id == 1002)
-                            tip = Ls(L"AI_FIX_CONTINUE_TIP");
-                    }
-                    if (tip && *tip) {
-                        TOOLINFOW ti = {};
-                        ti.cbSize = sizeof(ti);
-                        ti.uFlags = TTF_SUBCLASS | TTF_IDISHWND;
-                        ti.hwnd = hwnd;
-                        ti.uId = (UINT_PTR)hBtn;
-                        ti.lpszText = (LPWSTR)tip;
-                        SendMessageW(dd->hTip, TTM_ADDTOOL, 0, (LPARAM)&ti);
-                    }
-                }
             }
             bx += dd->buttons[i].width + btnGap;
         }
@@ -3381,7 +3352,6 @@ static LRESULT CALLBACK Ne_DialogWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPA
     }
     case WM_NCDESTROY:
         if (dd && dd->hDlgFont) { DeleteObject(dd->hDlgFont); dd->hDlgFont = NULL; }
-        if (dd && dd->hTip) { DestroyWindow(dd->hTip); dd->hTip = NULL; }
         break;
     case WM_TIMER:
         if (wParam == 1) { KillTimer(hwnd, 1); PostMessageW(hwnd, WM_CLOSE, 0, 0); }
@@ -3668,6 +3638,11 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
             GetModuleHandleW(NULL), NULL);
         if (hCopy && st->hFont)
             SendMessageW(hCopy, WM_SETFONT, (WPARAM)st->hFont, TRUE);
+        if (hCopy) {
+            WNDPROC prev = (WNDPROC)SetWindowLongPtrW(hCopy, GWLP_WNDPROC,
+                                                      (LONG_PTR)Ne_BtnHoverProc);
+            SetPropW(hCopy, L"NePrevProc", (HANDLE)prev);
+        }
         HWND hReject = CreateWindowExW(0, L"BUTTON",
             rejectText.c_str(),
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
@@ -3692,8 +3667,18 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
         }
         if (hReject && st->hFont)
             SendMessageW(hReject, WM_SETFONT, (WPARAM)st->hFont, TRUE);
+        if (hReject) {
+            WNDPROC prev = (WNDPROC)SetWindowLongPtrW(hReject, GWLP_WNDPROC,
+                                                      (LONG_PTR)Ne_BtnHoverProc);
+            SetPropW(hReject, L"NePrevProc", (HANDLE)prev);
+        }
         if (hApprove && st->hFont)
             SendMessageW(hApprove, WM_SETFONT, (WPARAM)st->hFont, TRUE);
+        if (hApprove) {
+            WNDPROC prev = (WNDPROC)SetWindowLongPtrW(hApprove, GWLP_WNDPROC,
+                                                      (LONG_PTR)Ne_BtnHoverProc);
+            SetPropW(hApprove, L"NePrevProc", (HANDLE)prev);
+        }
         if (hContinue && st->hFont)
             SendMessageW(hContinue, WM_SETFONT, (WPARAM)st->hFont, TRUE);
         if (hContinue) {
@@ -3701,8 +3686,6 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
                                                       (LONG_PTR)Ne_BtnHoverProc);
             SetPropW(hContinue, L"NePrevProc", (HANDLE)prev);
         }
-        if (hReject)
-            Ne_SetTip(hReject, Ls(L"AI_EDIT_REJECT_TIP"));
         return 0;
     }
     case WM_SIZE: {
