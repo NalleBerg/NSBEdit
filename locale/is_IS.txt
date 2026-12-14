@@ -66,6 +66,7 @@ AI_FIX_CONTINUE_BTN = Byggja og endurtaka byggingu
 AI_EDIT_APPROVE_TIP = Samþykkja þessa breytingu einu sinni. Byggja aðeins þegar þú ákveður að hefja byggingu.
 AI_FIX_CONTINUE_TIP = Samþykkja og endurtaka byggingu og leiðréttingar sjálfkrafa þar til byggingin tekst eða 6 misheppnaðar tilraunir eru náðar.
 AI_BUILD_ONCE_BTN = Þýða
+AI_BUILD_ONCE_TIP = Vista samþykktar breytingar á disk og þýða verkefnið einu sinni. Ef þýðingin misheppnast leggur Agentinn til leiðréttingu sem þú verður að samþykkja áður en hún er vistuð og verkefnið þýtt aftur. Þetta heldur áfram þar til þýðingin tekst eða þú hafnar leiðréttingunni.
 AI_CREATE_APPROVE_TITLE = Búa til nýja skrá?
 AI_CREATE_APPROVE_MSG = Skoðið nýju skrána sem lagt er til. Að búa til breytir aðeins opna flipa; engin vistun fer fram á disk.
 AI_CREATE_APPROVE_BTN = Búa til

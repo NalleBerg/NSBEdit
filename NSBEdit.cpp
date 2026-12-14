@@ -3263,26 +3263,53 @@ static Gdiplus::Image* Ne_GetOllamaButtonImage()
     return s_ollamaImage;
 }
 
+static bool s_neTipTracking = false;
+static HWND s_neTipHwnd = NULL;
+
 static LRESULT CALLBACK Ne_BtnHoverProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
     WNDPROC prev = (WNDPROC)GetPropW(hwnd, L"NePrevProc");
     switch (msg) {
-    case WM_MOUSEMOVE:
+    case WM_MOUSEMOVE: {
         if (!GetPropW(hwnd, L"NeHover")) {
             SetPropW(hwnd, L"NeHover", (HANDLE)1);
             TRACKMOUSEEVENT tme = { sizeof(tme), TME_LEAVE, hwnd, 0 };
             TrackMouseEvent(&tme);
             InvalidateRect(hwnd, NULL, FALSE);
         }
+        const wchar_t* tip = (const wchar_t*)GetPropW(hwnd, L"NeTipText");
+        if (tip && *tip) {
+            if (!IsTooltipVisible() || s_neTipHwnd != hwnd) {
+                std::vector<TooltipEntry> entries = { {L"", tip} };
+                POINT cur = {};
+                GetCursorPos(&cur);
+                HWND owner = (HWND)GetPropW(hwnd, L"NeTipOwner");
+                if (!owner) owner = GetParent(hwnd);
+                ShowMultilingualTooltip(entries, cur.x, cur.y,
+                                        owner, cur.y);
+                s_neTipHwnd = hwnd;
+            }
+        }
         break;
+    }
     case WM_MOUSELEAVE:
         RemovePropW(hwnd, L"NeHover");
         InvalidateRect(hwnd, NULL, FALSE);
+        if (GetPropW(hwnd, L"NeTipText") && s_neTipHwnd == hwnd) {
+            HideTooltip();
+            s_neTipHwnd = NULL;
+            s_neTipTracking = false;
+        }
         break;
-    case WM_NCDESTROY:
+    case WM_NCDESTROY: {
         RemovePropW(hwnd, L"NeHover");
         RemovePropW(hwnd, L"NePrevProc");
+        wchar_t* tip = (wchar_t*)GetPropW(hwnd, L"NeTipText");
+        delete[] tip;
+        RemovePropW(hwnd, L"NeTipText");
+        RemovePropW(hwnd, L"NeTipOwner");
         break;
+    }
     }
     return prev ? CallWindowProcW(prev, hwnd, msg, wParam, lParam)
                 : DefWindowProcW(hwnd, msg, wParam, lParam);
@@ -3678,6 +3705,13 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
             WNDPROC prev = (WNDPROC)SetWindowLongPtrW(hApprove, GWLP_WNDPROC,
                                                       (LONG_PTR)Ne_BtnHoverProc);
             SetPropW(hApprove, L"NePrevProc", (HANDLE)prev);
+            if (st->compileCandidate) {
+                size_t len = wcslen(Ls(L"AI_BUILD_ONCE_TIP")) + 1;
+                wchar_t* tip = new wchar_t[len];
+                wcscpy(tip, Ls(L"AI_BUILD_ONCE_TIP"));
+                SetPropW(hApprove, L"NeTipText", (HANDLE)tip);
+                SetPropW(hApprove, L"NeTipOwner", (HANDLE)GetParent(hwnd));
+            }
         }
         if (hContinue && st->hFont)
             SendMessageW(hContinue, WM_SETFONT, (WPARAM)st->hFont, TRUE);
@@ -11179,9 +11213,6 @@ static bool Ne_CloseAllTabsForExit(HWND hwnd)
 }
 
 // ── Tooltip subclass (English-only, project tooltip system) ───────────────────
-static bool s_neTipTracking = false;
-static HWND  s_neTipHwnd    = NULL;
-
 static LRESULT CALLBACK Ne_TipSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
     WNDPROC prev = (WNDPROC)(LONG_PTR)GetPropW(hwnd, L"neTipProc");

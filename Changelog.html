@@ -1,6 +1,15 @@
 <h2 style="text-align: center; background-color: #e8f4f8; padding: 15px; border-radius: 5px; margin-bottom: 20px;"><span style="color: #0066cc;">&#x1F4DD; NSBEdit &mdash; Standalone RTF Notepad and Programming Editor</span></h2>
 <h3 style="text-align: center;">&nbsp;</h3>
-<p style="text-align: center; font-size: 14px; color: #666; margin-bottom: 30px;"><strong>Latest Update:</strong> 13 December 2026 &mdash; 13.12.2026 (12:09)<br />Lightweight portable RTF notepad and programming editor for Windows. Drop the exe anywhere and run.</p>
+<p style="text-align: center; font-size: 14px; color: #666; margin-bottom: 30px;"><strong>Latest Update:</strong> 14 December 2026 &mdash; 14.12.2026 (10:43)<br />Lightweight portable RTF notepad and programming editor for Windows. Drop the exe anywhere and run.</p>
+
+<h3 style="text-align: center;"><span style="color: #ff0000;">NSBEdit Version 2026.12.14.10 (Agent approval tooltip follow-up — known issue)</span></h3>
+<p><strong>Known non-working tooltip release (14.12.2026 10:43):</strong></p>
+<ul>
+<li><strong>Modal approval tooltips are unresolved.</strong> Hovering native, custom, parent-owned or dialog-child tooltip attempts can move the approval window or app behind other windows.</li>
+<li><strong>The four compile approval buttons remain functional.</strong> Reject, Copy, Compile and repeat build, and Compile retain their localized labels and compile behavior.</li>
+<li><strong>Safe rollback reference.</strong> Commit <code>4018e60</code> restores known working hover and foreground behavior without tooltip code.</li>
+<li><strong>Tooltip work is deferred.</strong> The next implementation will use a proven MyStyle/editor-toolbar pattern that does not activate or steal focus.</li>
+</ul>
 
 <h3 style="text-align: center;"><span style="color: #ff0000;">NSBEdit Version 2026.12.13.12 (Agent approval and build controls)</span></h3>
 <p><strong>Compile approval and localization milestone (13.12.2026 12:09):</strong></p>

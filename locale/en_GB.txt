@@ -125,6 +125,7 @@ AI_STATUS_CURRENT = Current:
 AI_BUILD_APPROVE_TITLE = Run build?
 AI_BUILD_APPROVE_MSG = Allow the Agent to run this build command?
 AI_BUILD_ONCE_BTN = Compile once
+AI_BUILD_ONCE_TIP = Save approved changes to disk and compile the project once. If compilation fails, the Agent proposes a fix that you must approve before it is saved and rebuilt. This continues until the build succeeds or you reject the fix.
 AI_BUILD_APPROVE_TIP = Run the displayed build command once.
 AI_BUILD_REJECT_TIP = Cancel build approval and return to the AI window.
 AI_BUILD_COMMAND_LABEL = Build command

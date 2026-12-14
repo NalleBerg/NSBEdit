@@ -1,10 +1,17 @@
 NSBEdit resume handoff
-Written: 2026-12-13
+Written: 2026-12-14
 Repository: NalleBerg/NSBEdit
 Branch: main
 
 TODAY'S STOP POINT
-- Release 2026.12.13.12 is prepared.
+- Release 2026.12.14.10 is prepared as a known non-working tooltip experiment.
+- The four-button compile approval remains usable and the normal button
+  hover/focus behavior should remain intact.
+- Modal Compile tooltip attempts still send the app to the background on
+  hover. This build is therefore not a working tooltip implementation.
+- A child tooltip/window attempt and the custom yellow tooltip attempt both
+  reproduced or failed the foreground requirement.
+- Stable button rollback remains commit 4018e60.
 - Compile-capable edit approvals now use a four-button layout:
   Reject, Copy, Compile and repeat build, and Compile.
 - Text/editor-only edit approvals use the three-button layout:
@@ -35,6 +42,18 @@ COMPLETED
 - Release version 2026.12.11.10 prepared.
 
 UNRESOLVED
+- Tooltip retry note for the four-button Agent edit approval dialog:
+  - Native `TOOLTIPS_CLASS` implementation attempted on the `Kompiler / Compile once`
+    button; it appeared unreliable and sent the modal app to the background.
+  - Custom `Ne_SetTip` / `ShowMultilingualTooltip` subclass implementation also
+    attempted; it reproduced the same foreground-loss regression.
+    - A final isolated parent-owned `Ne_SetTip` attempt also reproduced it.
+  - A child STATIC tooltip had no background-loss, but lacked the yellow style,
+    border and mouse-marker placement.
+  - The custom yellow `ShowMultilingualTooltip` attempt also sent the app to the
+    background on hover.
+  - Rollback target is commit 4018e60, which restores working button hover/focus
+    behavior. Tooltips remain deferred until implemented safely.
 - Runtime follow-up for `9C` notifications/taskbar glow/sound remains separate.
 - Approval-button tooltips use the shared tooltip system but need runtime
   verification against MyStyle’s gotchas: owned-window behavior, no-activation,
@@ -48,5 +67,5 @@ UNRESOLVED
 
 BUILD INFORMATION
 - Build command: makeit.bat
-- Release version: 2026.12.13.12
-- Published: 13.12.2026 12:09
+- Release version: 2026.12.14.10
+- Published: 14.12.2026 10:43

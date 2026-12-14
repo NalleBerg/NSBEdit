@@ -23,6 +23,7 @@ AI_FIX_CONTINUE_BTN = Compile and repeat build
 AI_EDIT_APPROVE_TIP = Approve this change once. Build only when you choose to start a build.
 AI_FIX_CONTINUE_TIP = Compile, then repeat compilation and fixes automatically until the build succeeds or 6 failed iterations are reached.
 AI_BUILD_ONCE_BTN = Compile once
+AI_BUILD_ONCE_TIP = Save approved changes to disk and compile the project once. If compilation fails, the Agent proposes a fix that you must approve before it is saved and rebuilt. This continues until the build succeeds or you reject the fix.
 AI_CREATE_APPROVE_TITLE = Create new file?
 AI_CREATE_APPROVE_MSG = Review the proposed new file. Create writes to the open editor tab only; it does not save to disk.
 AI_CREATE_APPROVE_BTN = Create

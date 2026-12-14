@@ -66,6 +66,7 @@ AI_FIX_CONTINUE_BTN = Compiler et répéter
 AI_EDIT_APPROVE_TIP = Approuver cette modification une fois. Compiler uniquement lorsque vous choisissez de lancer la compilation.
 AI_FIX_CONTINUE_TIP = Approuver puis répéter automatiquement compilation et corrections jusqu’au succès ou 6 échecs.
 AI_BUILD_ONCE_BTN = Compiler
+AI_BUILD_ONCE_TIP = Enregistrer les modifications approuvées sur le disque et compiler le projet une fois. Si la compilation échoue, l’Agent propose une correction que vous devez approuver avant qu’elle soit enregistrée et recompilée. Cela continue jusqu’au succès de la compilation ou jusqu’à ce que vous rejetiez la correction.
 AI_CREATE_APPROVE_TITLE = Créer un nouveau fichier ?
 AI_CREATE_APPROVE_MSG = Vérifiez le nouveau fichier proposé. Créer modifie uniquement l’onglet ouvert ; rien n’est enregistré sur le disque.
 AI_CREATE_APPROVE_BTN = Créer

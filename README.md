@@ -3,7 +3,7 @@
 
 # NSBEdit
 
-A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.13.12 — Agent approval and build controls**
+A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.14.10 — Agent approval controls, tooltip follow-up unresolved**
 
 
 ## Download

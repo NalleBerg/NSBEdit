@@ -1,5 +1,11 @@
 # Changelog
 
+## v2026.12.14.10 (Agent approval tooltip non-working release) - 14.12.2026 10:43
+- **Known issue: modal approval tooltips are not working safely.** Native tooltip, custom tooltip-subclass, parent-owned tooltip, and dialog-child tooltip attempts can place the tooltip incorrectly or send the approval window/app to the background on hover.
+- **Compile approval buttons remain functional.** Reject, Copy, Compile and repeat build, and Compile keep their working four-button layout and compile behavior.
+- **Rollback reference.** Commit `4018e60` restores the known working button hover/focus behavior without modal tooltip code.
+- **Follow-up deferred.** Tooltip integration is deferred until the approved modal pattern can be matched exactly to MyStyle and editor-toolbar implementations without foreground loss.
+
 ## v2026.12.13.12 (Agent approval and build controls) - 13.12.2026 12:09
 - **Compile-capable edits have separate compile actions.** C/C++, header, build-script and build-related approvals offer `Compile once` and `Compile and repeat build` without mixing them into editor-only file approvals.
 - **Editor-only edits stay three-button approvals.** Text and other non-compiled files use Reject, Copy and Approve and do not open build-confirmation dialogs.

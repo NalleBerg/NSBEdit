@@ -1267,9 +1267,11 @@
                                                 Compile once saves approved edits and builds once; repeat-build
                                                 saves the transaction, rebuilds automatically, feeds failures
                                                 back to the Agent, and stops after six iterations.
-                                                Thinking text and approval hover tooltips remain explicit
-                                                runtime follow-ups: clamp Thinking to the viewport and use
-                                                the dedicated MyStyle tooltip gotcha pattern for controls.
+                                                Approval hover tooltips are an unresolved known issue:
+                                                native/custom/child tooltip attempts must not activate or
+                                                move the modal app to the background. Do not enable modal
+                                                tooltip code until it matches the proven MyStyle/editor
+                                                pattern; safe rollback/reference is commit 4018e60.
                                                 old_text/new_text replacement. Ai_AgentApplyEdit resolves
                                                 only project-contained paths, reads the live tab/disk
                                                 state, shows NsbAi_ShowEditApprovalDialog with a diff,

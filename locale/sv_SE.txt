@@ -79,6 +79,7 @@ AI_FIX_CONTINUE_BTN = Kompilera och upprepa bygg
 AI_EDIT_APPROVE_TIP = Godkänn ändringen en gång. Bygg endast när du väljer att starta bygget.
 AI_FIX_CONTINUE_TIP = Godkänn och upprepa automatiskt kompilering och korrigering tills byggnaden lyckas eller 6 misslyckade försök nåtts.
 AI_BUILD_ONCE_BTN = Kompilera
+AI_BUILD_ONCE_TIP = Spara godkända ändringar på disk och kompilera projektet en gång. Om kompileringen misslyckas föreslår Agenten en korrigering som du måste godkänna innan den sparas och byggs på nytt. Detta fortsätter tills byggnaden lyckas eller du avvisar korrigeringen.
 AI_CREATE_APPROVE_TITLE = Skapa ny fil?
 AI_CREATE_APPROVE_MSG = Granska den föreslagna nya filen. Skapande ändrar bara den öppna fliken; inget sparas till disk.
 AI_CREATE_APPROVE_BTN = Skapa

@@ -172,6 +172,7 @@ AI_STATUS_CURRENT = Nåværende:
 AI_BUILD_APPROVE_TITLE = Kjør build?
 AI_BUILD_APPROVE_MSG = Skal Agenten kjøre denne build-kommanden?
 AI_BUILD_ONCE_BTN = Kompiler
+AI_BUILD_ONCE_TIP = Lagre godkjente endringer til disk og kompilere prosjektet én gang. Hvis kompileringen feiler, foreslår Agenten en rettelse som du må godkjenne før den lagres og kompileres på nytt. Dette fortsetter til bygget virker eller du avviser rettelsen.
 AI_BUILD_APPROVE_TIP = Kjør den viste build-kommanden én gang.
 AI_BUILD_REJECT_TIP = Avbryt build-godkjenningen og gå tilbake til AI-vinduet.
 AI_BUILD_COMMAND_LABEL = Byggekommando

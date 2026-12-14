@@ -66,6 +66,7 @@ AI_FIX_CONTINUE_BTN = Käännä ja toista käännös
 AI_EDIT_APPROVE_TIP = Hyväksy tämä muutos kerran. Käännä vain, kun päätät aloittaa käännöksen.
 AI_FIX_CONTINUE_TIP = Hyväksy ja toista käännös sekä korjaukset automaattisesti, kunnes käännös onnistuu tai 6 epäonnistunutta yritystä täyttyy.
 AI_BUILD_ONCE_BTN = Käännä
+AI_BUILD_ONCE_TIP = Tallenna hyväksytyt muutokset levylle ja käännä projekti kerran. Jos käännös epäonnistuu, Agent ehdottaa korjausta, joka on hyväksyttävä ennen kuin se tallennetaan ja projekti käännetään uudelleen. Tämä jatkuu, kunnes käännös onnistuu tai hylkäät korjauksen.
 AI_CREATE_APPROVE_TITLE = Luodaanko uusi tiedosto?
 AI_CREATE_APPROVE_MSG = Tarkista ehdotettu uusi tiedosto. Luominen muuttaa vain avointa välilehteä; sitä ei tallenneta levylle.
 AI_CREATE_APPROVE_BTN = Luo

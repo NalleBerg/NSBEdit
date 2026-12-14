@@ -33,6 +33,7 @@ AI_FIX_CONTINUE_BTN = Kompilieren und Build wiederholen
 AI_EDIT_APPROVE_TIP = Diese Änderung einmal bestätigen. Erst beim gewählten Build starten.
 AI_FIX_CONTINUE_TIP = Bestätigen und Kompilieren sowie Korrekturen automatisch wiederholen, bis der Build erfolgreich ist oder 6 fehlgeschlagene Durchläufe erreicht sind.
 AI_BUILD_ONCE_BTN = Einmal kompilieren
+AI_BUILD_ONCE_TIP = Bestätigte Änderungen auf die Festplatte speichern und das Projekt einmal kompilieren. Falls die Kompilierung fehlschlägt, schlägt der Agent eine Korrektur vor, die Sie bestätigen müssen, bevor sie gespeichert und erneut gebaut wird. Dies wird fortgesetzt, bis der Build erfolgreich ist oder Sie die Korrektur ablehnen.
 AI_CREATE_APPROVE_TITLE = Neue Datei erstellen?
 AI_CREATE_APPROVE_MSG = Prüfen Sie die vorgeschlagene neue Datei. Erstellen ändert nur das geöffnete Editorfenster; nicht auf die Datei gespeichert.
 AI_CREATE_APPROVE_BTN = Erstellen

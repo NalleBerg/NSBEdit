@@ -63,6 +63,7 @@ AI_FIX_CONTINUE_BTN = Compileren en build herhalen
 AI_EDIT_APPROVE_TIP = Deze wijziging eenmaal goedkeuren. Alleen bouwen als u zelf kiest om te starten.
 AI_FIX_CONTINUE_TIP = Goedkeuren en compileren/repareren automatisch herhalen tot succes of 6 mislukte pogingen.
 AI_BUILD_ONCE_BTN = Eenmaal compileren
+AI_BUILD_ONCE_TIP = Goedkeurde wijzigingen op schijf opslaan en het project eenmaal compileren. Als de compilatie mislukt, stelt de Agent een correctie voor die u moet goedkeuren voordat deze wordt opgeslagen en opnieuw gecompileerd. Dit gaat door totdat de compilatie lukt of u de correctie afwijst.
 AI_CREATE_APPROVE_TITLE = Nieuw bestand maken?
 AI_CREATE_APPROVE_MSG = Controleer het voorgestelde nieuwe bestand. Maken verandert alleen het geopende tabblad; er wordt niets op schijf opgeslagen.
 AI_CREATE_APPROVE_BTN = Maken
