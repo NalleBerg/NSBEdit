@@ -3553,6 +3553,7 @@ bool NsbAi_ShowUndoConfirmationDialog(HWND parent,
 struct NsbAiEditApprovalState {
     HWND hDiff = NULL;
     HFONT hFont = NULL;
+    HICON hHelpIcon = NULL;
     bool approved = false;
     bool continueFixLoop = false;
     bool compileCandidate = true;
@@ -3609,6 +3610,339 @@ static bool NsbAi_CopyApprovalDiff(HWND hwnd, const std::wstring& diff)
 static bool g_nsbAiEditContinueRequested = false;
 static bool g_nsbAiEditCompileRequested = false;
 
+struct NsbAiEditHelpState {
+    HFONT hTitleFont = NULL;
+    HFONT hHeadFont = NULL;
+    HFONT hTextFont = NULL;
+    HFONT hButtonFont = NULL;
+    bool compileCandidate = false;
+    bool creatingFile = false;
+    HWND hParent = NULL;
+    int scrollPos = 0;
+    int maxScroll = 0;
+};
+
+static LRESULT CALLBACK NsbAiEditHelpWndProc(HWND hwnd, UINT msg,
+                                             WPARAM wParam, LPARAM lParam)
+{
+    NsbAiEditHelpState* st =
+        (NsbAiEditHelpState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    switch (msg) {
+    case WM_CREATE: {
+        auto* cs = (CREATESTRUCTW*)lParam;
+        st = (NsbAiEditHelpState*)cs->lpCreateParams;
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)st);
+        st->hTitleFont = Ne_CreateDialogFont(true);
+        st->hHeadFont = Ne_CreateDialogFont(true);
+        st->hTextFont = Ne_CreateDialogFont(false);
+        st->hButtonFont = Ne_CreateDialogFont(false);
+        HWND hClose = CreateWindowExW(0, L"BUTTON",
+            Ls(L"AI_EDIT_HELP_CLOSE"),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+            0, 0, S(110), S(36), hwnd, (HMENU)(UINT_PTR)2000,
+            GetModuleHandleW(NULL), NULL);
+        if (hClose) {
+            SendMessageW(hClose, WM_SETFONT,
+                        (WPARAM)(st->hButtonFont ? st->hButtonFont
+                                                 : GetStockObject(DEFAULT_GUI_FONT)),
+                        TRUE);
+            WNDPROC prev = (WNDPROC)SetWindowLongPtrW(hClose, GWLP_WNDPROC,
+                                                      (LONG_PTR)Ne_BtnHoverProc);
+            SetPropW(hClose, L"NePrevProc", (HANDLE)prev);
+        }
+        return 0;
+    }
+    case WM_SIZE: {
+        HWND hClose = GetDlgItem(hwnd, 2000);
+        RECT rc = {}; GetClientRect(hwnd, &rc);
+        if (hClose) {
+            SetWindowPos(hClose, NULL,
+                         (rc.right - rc.left - S(110)) / 2,
+                         rc.bottom - S(54), S(110), S(36),
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        if (st) {
+            int contentHeight = S(62);
+            int cardLeft = S(24);
+            int cardRight = rc.right - S(24);
+            int textWidth = cardRight - cardLeft - S(30);
+            HDC hdc = GetDC(hwnd);
+            HFONT old = st->hTextFont ? (HFONT)SelectObject(hdc, st->hTextFont) : NULL;
+            const wchar_t* texts[4] = {};
+            int count = 0;
+            texts[count++] = Ls(L"AI_EDIT_REJECT_TIP");
+            texts[count++] = Ls(L"AI_EDIT_COPY_TIP");
+            if (st->compileCandidate) {
+                texts[count++] = Ls(L"AI_FIX_CONTINUE_TIP");
+                texts[count++] = Ls(L"AI_BUILD_ONCE_TIP");
+            } else {
+                texts[count++] = st->creatingFile
+                    ? Ls(L"AI_CREATE_APPROVE_TIP")
+                    : Ls(L"AI_EDIT_APPROVE_TIP");
+            }
+            for (int i = 0; i < count; ++i) {
+                RECT tr = { 0, 0, textWidth, 0 };
+                DrawTextW(hdc, texts[i], -1, &tr,
+                          DT_LEFT | DT_WORDBREAK | DT_CALCRECT | DT_NOPREFIX);
+                int cardH = std::max(S(68), S(40) + (int)tr.bottom);
+                contentHeight += cardH;
+                if (i + 1 < count) contentHeight += S(8);
+            }
+            contentHeight += S(24);
+            if (old) SelectObject(hdc, old);
+            ReleaseDC(hwnd, hdc);
+
+            int visibleBottom = rc.bottom - S(64);
+            st->maxScroll = std::max(0, contentHeight - visibleBottom);
+            st->scrollPos = std::min(st->scrollPos, st->maxScroll);
+            SCROLLINFO si = { sizeof(si), SIF_RANGE | SIF_POS | SIF_PAGE,
+                              0, st->maxScroll + 1,
+                              std::max(S(1), visibleBottom - S(62)),
+                              st->scrollPos };
+            SetScrollInfo(hwnd, SB_VERT, &si, TRUE);
+        }
+        break;
+    }
+    case WM_COMMAND:
+        if (LOWORD(wParam) == 2000) {
+            DestroyWindow(hwnd);
+            return 0;
+        }
+        break;
+    case WM_VSCROLL: {
+        if (!st) break;
+        int next = st->scrollPos;
+        SCROLLINFO si = { sizeof(si), SIF_ALL };
+        GetScrollInfo(hwnd, SB_VERT, &si);
+        switch (LOWORD(wParam)) {
+        case SB_LINEUP: next -= S(24); break;
+        case SB_LINEDOWN: next += S(24); break;
+        case SB_PAGEUP: next -= S(180); break;
+        case SB_PAGEDOWN: next += S(180); break;
+        case SB_THUMBTRACK:
+        case SB_THUMBPOSITION: next = (int)si.nTrackPos; break;
+        case SB_TOP: next = 0; break;
+        case SB_BOTTOM: next = st->maxScroll; break;
+        }
+        next = std::clamp(next, 0, st->maxScroll);
+        if (next != st->scrollPos) {
+            st->scrollPos = next;
+            SetScrollPos(hwnd, SB_VERT, next, TRUE);
+            InvalidateRect(hwnd, NULL, TRUE);
+        }
+        break;
+    }
+    case WM_MOUSEWHEEL: {
+        if (!st) break;
+        int delta = GET_WHEEL_DELTA_WPARAM(wParam);
+        int next = st->scrollPos - delta / 2;
+        next = std::clamp(next, 0, st->maxScroll);
+        if (next != st->scrollPos) {
+            st->scrollPos = next;
+            SetScrollPos(hwnd, SB_VERT, next, TRUE);
+            InvalidateRect(hwnd, NULL, TRUE);
+        }
+        break;
+    }
+    case WM_CLOSE:
+        DestroyWindow(hwnd);
+        return 0;
+    case WM_DESTROY:
+        if (st) {
+            if (st->hTitleFont) DeleteObject(st->hTitleFont);
+            if (st->hHeadFont) DeleteObject(st->hHeadFont);
+            if (st->hTextFont) DeleteObject(st->hTextFont);
+            if (st->hButtonFont) DeleteObject(st->hButtonFont);
+            if (st->hParent && IsWindow(st->hParent)) {
+                EnableWindow(st->hParent, TRUE);
+                SetForegroundWindow(st->hParent);
+            }
+        }
+        break;
+    case WM_PAINT: {
+        PAINTSTRUCT ps = {};
+        HDC hdc = BeginPaint(hwnd, &ps);
+        RECT rc = {}; GetClientRect(hwnd, &rc);
+        HBRUSH bg = CreateSolidBrush(g_darkMode ? RGB(25,26,27) : RGB(248,249,251));
+        FillRect(hdc, &rc, bg);
+        DeleteObject(bg);
+
+        if (st) {
+            HFONT old = st->hTitleFont
+                ? (HFONT)SelectObject(hdc, st->hTitleFont) : NULL;
+            SetBkMode(hdc, TRANSPARENT);
+            SetTextColor(hdc, g_darkMode ? RGB(235,235,235) : RGB(28,32,36));
+            RECT titleRc = { S(24), S(18), rc.right - S(24), S(54) };
+            DrawTextW(hdc, Ls(L"AI_EDIT_HELP_TITLE"), -1, &titleRc,
+                      DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            if (old) SelectObject(hdc, old);
+
+            struct HelpCard {
+                NeBtnTone tone;
+                std::wstring head;
+                const wchar_t* text;
+            };
+            std::vector<HelpCard> cards;
+            cards.push_back({ NeBtnTone::Red,
+                L"\u274C " + std::wstring(Ls(L"AI_EDIT_REJECT_BTN")),
+                Ls(L"AI_EDIT_REJECT_TIP") });
+            cards.push_back({ NeBtnTone::Blue,
+                L"\U0001F4CB " + std::wstring(Ls(L"BTN_COPY")),
+                Ls(L"AI_EDIT_COPY_TIP") });
+            if (st->compileCandidate) {
+                cards.push_back({ NeBtnTone::Blue,
+                    L"\u21BB " + std::wstring(Ls(L"AI_FIX_CONTINUE_BTN")),
+                    Ls(L"AI_FIX_CONTINUE_TIP") });
+                cards.push_back({ NeBtnTone::Green,
+                    L"\u2705 " + std::wstring(Ls(L"AI_BUILD_ONCE_BTN")),
+                    Ls(L"AI_BUILD_ONCE_TIP") });
+            } else {
+                cards.push_back({ NeBtnTone::Green,
+                    L"\u2705 " + std::wstring(st->creatingFile
+                        ? Ls(L"AI_CREATE_APPROVE_BTN")
+                        : Ls(L"AI_EDIT_APPROVE_BTN")),
+                    st->creatingFile
+                        ? Ls(L"AI_CREATE_APPROVE_TIP")
+                        : Ls(L"AI_EDIT_APPROVE_TIP") });
+            }
+
+            int cardY = S(62);
+            int cardGap = S(8);
+            int cardLeft = S(24);
+            int cardRight = rc.right - S(24);
+            for (size_t i = 0; i < cards.size(); ++i) {
+                RECT measuredText = { 0, 0, cardRight - cardLeft - S(30), 0 };
+                HFONT textMeasureOld = st->hTextFont
+                    ? (HFONT)SelectObject(hdc, st->hTextFont) : NULL;
+                DrawTextW(hdc, cards[i].text, -1, &measuredText,
+                          DT_LEFT | DT_WORDBREAK | DT_CALCRECT | DT_NOPREFIX);
+                if (textMeasureOld) SelectObject(hdc, textMeasureOld);
+                int cardH = std::max(S(68), S(40) + (int)measuredText.bottom);
+                RECT card = { cardLeft, cardY - st->scrollPos,
+                              cardRight, cardY - st->scrollPos + cardH };
+                cardY += cardH + cardGap;
+                if (card.bottom < S(62) ||
+                    card.top > rc.bottom - S(64))
+                    continue;
+                int clipSave = SaveDC(hdc);
+                IntersectClipRect(hdc, cardLeft, S(62),
+                                  cardRight, rc.bottom - S(64));
+                COLORREF tone = Ne_ToneColor(cards[i].tone, false, false);
+                HBRUSH cardBg = CreateSolidBrush(g_darkMode
+                    ? RGB(38,42,46)
+                    : RGB(255,255,255));
+                FillRect(hdc, &card, cardBg);
+                DeleteObject(cardBg);
+                HBRUSH frame = CreateSolidBrush(g_darkMode
+                    ? RGB(70,74,78)
+                    : RGB(210,214,218));
+                FrameRect(hdc, &card, frame);
+                DeleteObject(frame);
+
+                RECT stripe = { card.left, card.top,
+                                card.left + S(7), card.bottom };
+                HBRUSH stripeBg = CreateSolidBrush(tone);
+                FillRect(hdc, &stripe, stripeBg);
+                DeleteObject(stripeBg);
+
+                RECT headRc = { card.left + S(18), card.top + S(8),
+                                card.right - S(12), card.top + S(32) };
+                HFONT headOld = st->hHeadFont
+                    ? (HFONT)SelectObject(hdc, st->hHeadFont) : NULL;
+                SetTextColor(hdc, tone);
+                DrawTextW(hdc, cards[i].head.c_str(), -1, &headRc,
+                          DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                if (headOld) SelectObject(hdc, headOld);
+
+                RECT textRc = { card.left + S(18), card.top + S(31),
+                                card.right - S(12), card.bottom - S(7) };
+                HFONT textOld = st->hTextFont
+                    ? (HFONT)SelectObject(hdc, st->hTextFont) : NULL;
+                SetTextColor(hdc, g_darkMode ? RGB(220,220,220) : RGB(48,52,56));
+                DrawTextW(hdc, cards[i].text, -1, &textRc,
+                          DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+                if (textOld) SelectObject(hdc, textOld);
+                RestoreDC(hdc, clipSave);
+            }
+        }
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_DRAWITEM: {
+        auto* dis = (DRAWITEMSTRUCT*)lParam;
+        if (dis && dis->CtlID == 2000) {
+            RECT rc = dis->rcItem;
+            bool pressed = (dis->itemState & ODS_SELECTED) != 0;
+            bool hover = GetPropW(dis->hwndItem, L"NeHover") != NULL;
+            HBRUSH brush = CreateSolidBrush(Ne_ToneColor(NeBtnTone::Blue,
+                                                         pressed, hover));
+            FillRect(dis->hDC, &rc, brush);
+            DeleteObject(brush);
+            FrameRect(dis->hDC, &rc, GetSysColorBrush(COLOR_3DSHADOW));
+            HFONT old = st && st->hButtonFont
+                ? (HFONT)SelectObject(dis->hDC, st->hButtonFont) : NULL;
+            SetBkMode(dis->hDC, TRANSPARENT);
+            SetTextColor(dis->hDC, RGB(20,20,20));
+            DrawTextW(dis->hDC, Ls(L"AI_EDIT_HELP_CLOSE"), -1, &rc,
+                      DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            if (old) SelectObject(dis->hDC, old);
+            return TRUE;
+        }
+        break;
+    }
+    case WM_CTLCOLORSTATIC:
+    case WM_CTLCOLOREDIT:
+        return Ne_DlgCtlColor((HDC)wParam);
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+static void NsbAi_ShowEditApprovalHelp(HWND parent, bool compileCandidate,
+                                       bool creatingFile)
+{
+    if (!parent || !IsWindow(parent)) return;
+    HINSTANCE hi = GetModuleHandleW(NULL);
+    WNDCLASSW wc = {};
+    wc.lpfnWndProc = NsbAiEditHelpWndProc;
+    wc.hInstance = hi;
+    wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
+    wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
+    wc.lpszClassName = L"NSBEditAiEditHelpDialog";
+    if (!GetClassInfoW(hi, wc.lpszClassName, &wc))
+        RegisterClassW(&wc);
+
+    RECT pr = {}; GetWindowRect(parent, &pr);
+    RECT wr = { 0, 0, S(620), compileCandidate ? S(420) : S(350) };
+    AdjustWindowRectEx(&wr, WS_POPUP | WS_CAPTION | WS_SYSMENU, FALSE,
+                       WS_EX_DLGMODALFRAME);
+    int winW = wr.right - wr.left;
+    int winH = wr.bottom - wr.top;
+    int x = pr.left + ((pr.right - pr.left) - winW) / 2;
+    int y = pr.top + ((pr.bottom - pr.top) - winH) / 2;
+
+    NsbAiEditHelpState st = {};
+    st.compileCandidate = compileCandidate;
+    st.creatingFile = creatingFile;
+    st.hParent = parent;
+    HWND dlg = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE,
+        wc.lpszClassName, Ls(L"AI_EDIT_HELP_TITLE"),
+        WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VSCROLL,
+        x, y, winW, winH, parent, NULL, hi, &st);
+    if (!dlg) return;
+    EnableWindow(parent, FALSE);
+    ShowWindow(dlg, SW_SHOW);
+    SetForegroundWindow(dlg);
+    MSG m;
+    while (IsWindow(dlg) && GetMessageW(&m, NULL, 0, 0)) {
+        if (!IsDialogMessageW(dlg, &m)) {
+            TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
+    }
+}
+
 static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
                                                  WPARAM wParam, LPARAM lParam)
 {
@@ -3620,6 +3954,12 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
         st = (NsbAiEditApprovalState*)cs->lpCreateParams;
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)st);
         st->hFont = Ne_MakeDlgFont(hwnd, false);
+        HICON hLargeHelp = NULL;
+        HICON hSmallHelp = NULL;
+        if (ExtractIconExW(L"shell32.dll", 210, &hLargeHelp, &hSmallHelp, 1) > 0) {
+            st->hHelpIcon = hLargeHelp;
+            if (hSmallHelp) DestroyIcon(hSmallHelp);
+        }
         HWND hText = CreateWindowExW(0, L"STATIC",
             Ls(L"AI_EDIT_APPROVE_MSG"), WS_CHILD | WS_VISIBLE | SS_LEFT,
             S(16), S(12), S(760), S(42), hwnd, NULL,
@@ -3654,9 +3994,10 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
         const int continueW = st->compileCandidate
             ? Ne_MeasureButtonWidth(continueText.c_str())
             : 0;
+        const int helpW = S(36);
         const int gap = S(10);
         const int totalW = rejectW + copyW + approveW + continueW +
-            (st->compileCandidate ? 3 * gap : 2 * gap);
+            helpW + (st->compileCandidate ? 4 * gap : 3 * gap);
         int bx = std::max(S(16), (S(792) - totalW) / 2);
         HWND hCopy = CreateWindowExW(0, L"BUTTON",
             copyText.c_str(),
@@ -3705,13 +4046,6 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
             WNDPROC prev = (WNDPROC)SetWindowLongPtrW(hApprove, GWLP_WNDPROC,
                                                       (LONG_PTR)Ne_BtnHoverProc);
             SetPropW(hApprove, L"NePrevProc", (HANDLE)prev);
-            if (st->compileCandidate) {
-                size_t len = wcslen(Ls(L"AI_BUILD_ONCE_TIP")) + 1;
-                wchar_t* tip = new wchar_t[len];
-                wcscpy(tip, Ls(L"AI_BUILD_ONCE_TIP"));
-                SetPropW(hApprove, L"NeTipText", (HANDLE)tip);
-                SetPropW(hApprove, L"NeTipOwner", (HANDLE)GetParent(hwnd));
-            }
         }
         if (hContinue && st->hFont)
             SendMessageW(hContinue, WM_SETFONT, (WPARAM)st->hFont, TRUE);
@@ -3719,6 +4053,18 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
             WNDPROC prev = (WNDPROC)SetWindowLongPtrW(hContinue, GWLP_WNDPROC,
                                                       (LONG_PTR)Ne_BtnHoverProc);
             SetPropW(hContinue, L"NePrevProc", (HANDLE)prev);
+        }
+        HWND hHelp = CreateWindowExW(0, L"BUTTON", L"?",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+            bx + rejectW + gap + copyW + gap + continueW + gap + approveW + gap,
+            S(466), helpW, btnH, hwnd, (HMENU)(UINT_PTR)1003,
+            GetModuleHandleW(NULL), NULL);
+        if (hHelp && st->hFont)
+            SendMessageW(hHelp, WM_SETFONT, (WPARAM)st->hFont, TRUE);
+        if (hHelp) {
+            WNDPROC prev = (WNDPROC)SetWindowLongPtrW(hHelp, GWLP_WNDPROC,
+                                                      (LONG_PTR)Ne_BtnHoverProc);
+            SetPropW(hHelp, L"NePrevProc", (HANDLE)prev);
         }
         return 0;
     }
@@ -3738,6 +4084,7 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
         HWND hApprove = GetDlgItem(hwnd, IDOK);
         HWND hCopy = GetDlgItem(hwnd, 1001);
         HWND hContinue = GetDlgItem(hwnd, 1002);
+        HWND hHelp = GetDlgItem(hwnd, 1003);
         int btnH = S(36);
         int rejectW = Ne_MeasureButtonWidth((L"\u274C " + std::wstring(Ls(L"AI_EDIT_REJECT_BTN"))).c_str());
         int copyW = Ne_MeasureButtonWidth((L"\U0001F4CB " + std::wstring(Ls(L"BTN_COPY"))).c_str());
@@ -3752,9 +4099,10 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
             ? Ne_MeasureButtonWidth(
                 (L"\u21BB " + std::wstring(Ls(L"AI_FIX_CONTINUE_BTN"))).c_str())
             : 0;
+        int helpW = S(36);
         int gap = S(10);
         int totalW = rejectW + copyW + continueW + approveW +
-            (continueW > 0 ? 3 * gap : 2 * gap);
+            helpW + (continueW > 0 ? 4 * gap : 3 * gap);
         int bx = std::max(S(16), (w - totalW) / 2);
         int btnY = std::max(S(466), (int)rc.bottom - S(50));
         if (hReject)
@@ -3773,9 +4121,22 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
             SetWindowPos(hContinue, NULL,
                          bx + rejectW + gap + copyW + gap, btnY,
                          continueW, btnH, SWP_NOZORDER | SWP_NOACTIVATE);
+        if (hHelp)
+            SetWindowPos(hHelp, NULL,
+                         bx + rejectW + gap + copyW + gap +
+                             (continueW > 0 ? continueW + gap : 0) +
+                             approveW + gap,
+                         btnY, helpW, btnH,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
         break;
     }
     case WM_COMMAND:
+        if (LOWORD(wParam) == 1003) {
+            if (st) NsbAi_ShowEditApprovalHelp(hwnd,
+                                               st->compileCandidate,
+                                               st->creatingFile);
+            return 0;
+        }
         if (LOWORD(wParam) == 1001 && st && st->hDiff) {
             NsbAi_CopyApprovalDiff(hwnd, st->fullDiff);
             return 0;
@@ -3815,13 +4176,18 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
             DeleteObject(st->hFont);
             st->hFont = NULL;
         }
+        if (st && st->hHelpIcon) {
+            DestroyIcon(st->hHelpIcon);
+            st->hHelpIcon = NULL;
+        }
         break;
     case WM_DRAWITEM: {
         DRAWITEMSTRUCT* dis = (DRAWITEMSTRUCT*)lParam;
         if (dis && (dis->CtlID == IDCANCEL ||
                     dis->CtlID == IDOK ||
                     dis->CtlID == 1001 ||
-                    dis->CtlID == 1002)) {
+                    dis->CtlID == 1002 ||
+                    dis->CtlID == 1003)) {
             RECT rc = dis->rcItem;
             HDC hdc = dis->hDC;
             bool pressed = (dis->itemState & ODS_SELECTED) != 0;
@@ -3830,7 +4196,9 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
                 ? NeBtnTone::Red
                 : dis->CtlID == IDOK
                     ? NeBtnTone::Green
-                    : NeBtnTone::Blue;
+                    : dis->CtlID == 1003
+                        ? NeBtnTone::Blue
+                        : NeBtnTone::Blue;
             bool hover = GetPropW(dis->hwndItem, L"NeHover") != NULL;
             HBRUSH brush = CreateSolidBrush(disabled
                 ? RGB(210,210,210)
@@ -3851,11 +4219,21 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
                                 : Ls(L"AI_EDIT_APPROVE_BTN")))
                         : dis->CtlID == 1002
                             ? L"\u21BB " + std::wstring(Ls(L"AI_FIX_CONTINUE_BTN"))
-                            : L"\U0001F4CB " + std::wstring(Ls(L"BTN_COPY"));
+                            : dis->CtlID == 1003
+                                ? L"?"
+                                : L"\U0001F4CB " + std::wstring(Ls(L"BTN_COPY"));
             SetBkMode(hdc, TRANSPARENT);
             SetTextColor(hdc, RGB(20,20,20));
-            DrawTextW(hdc, text.c_str(), -1, &rc,
-                      DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            if (dis->CtlID == 1003 && st && st->hHelpIcon) {
+                int iconSize = S(24);
+                int iconX = rc.left + (rc.right - rc.left - iconSize) / 2;
+                int iconY = rc.top + (rc.bottom - rc.top - iconSize) / 2;
+                DrawIconEx(hdc, iconX, iconY, st->hHelpIcon,
+                           iconSize, iconSize, 0, NULL, DI_NORMAL);
+            } else {
+                DrawTextW(hdc, text.c_str(), -1, &rc,
+                          DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            }
             if (old) SelectObject(hdc, old);
             return TRUE;
         }

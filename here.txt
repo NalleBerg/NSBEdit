@@ -1,9 +1,23 @@
 NSBEdit resume handoff
-Written: 2026-12-14
+Written: 2026-12-15
 Repository: NalleBerg/NSBEdit
 Branch: main
 
 TODAY'S STOP POINT
+- Release 2026.12.15.09 is prepared with the scrolling Agent approval help guide.
+- The approval dialog has a far-right owner-drawn help button using
+  shell32.dll icon 210.
+- The help popup uses measured card heights, a native vertical scrollbar,
+  mouse-wheel scrolling and localized action descriptions.
+- Hover tooltips on modal action buttons remain intentionally deferred.
+- Direct and custom tooltip attempts on modal approval buttons caused
+  foreground/background regressions.
+- Reusable MyStyle documentation was updated for the shell icon, scrollable
+  help popup and modal tooltip pitfall.
+- The normal makeit.bat build and release package succeeded.
+- Release documentation is updated in CHANGELOG.md, Changelog.html and README.md.
+
+PREVIOUS RELEASE NOTE
 - Release 2026.12.14.10 is prepared as a known non-working tooltip experiment.
 - The four-button compile approval remains usable and the normal button
   hover/focus behavior should remain intact.
@@ -54,6 +68,16 @@ UNRESOLVED
     background on hover.
   - Rollback target is commit 4018e60, which restores working button hover/focus
     behavior. Tooltips remain deferred until implemented safely.
+- Alternative approach to reconsider:
+  - Instead of attaching tooltip behavior directly to the modal action buttons,
+    add a small question-mark help icon beside each button.
+  - `imageres.dll` icon 94 is a possible question-mark source.
+  - Attach hover tooltip behavior only to the icon, not the button.
+  - This may avoid the modal owner-draw button subclass/focus issue while keeping
+    an explanation available for every approval choice.
+  - This option is preferable to spending several more sessions debugging
+    topmost/shared tooltip ownership. A question mark beside each action is the
+    recommended practical fallback.
 - Runtime follow-up for `9C` notifications/taskbar glow/sound remains separate.
 - Approval-button tooltips use the shared tooltip system but need runtime
   verification against MyStyle’s gotchas: owned-window behavior, no-activation,

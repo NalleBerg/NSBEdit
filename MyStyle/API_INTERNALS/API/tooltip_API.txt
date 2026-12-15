@@ -157,6 +157,11 @@ API REFERENCE:
         in CreateWindowExW). An owned window always stays above its owner, so a
         topmost tooltip can never push it behind the app. WS_EX_APPWINDOW still
         keeps an owned window in the taskbar.
+      - Known modal pitfall: do not attach hover tooltip subclasses to owner-drawn
+        action buttons inside a modal approval dialog. The extra topmost/owned
+        window traffic can activate or move the modal to the background. Use a
+        separate clickable help button instead, for example shell32.dll icon 210,
+        and show a normal owned modal detail/help window only on click.
 
 ================================================================================
 

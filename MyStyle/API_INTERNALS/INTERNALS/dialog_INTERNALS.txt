@@ -169,6 +169,30 @@ The pattern for multi-button dialogs is the same except:
   - Same AdjustWindowRectEx call with matching styles.
 
 ================================================================================
+SCROLLABLE HELP/DETAIL DIALOGS
+================================================================================
+
+For a help or detail popup with several wrapped text sections, do not rely on
+fixed card heights. Measure each section using DrawTextW(DT_CALCRECT |
+DT_WORDBREAK | DT_NOPREFIX), add the heading and padding, and make the card
+tall enough for the measured text. On WM_SIZE:
+
+  - Track content height and maxScroll.
+  - Set an SB_VERT range, page size and thumb position with SetScrollInfo().
+  - Apply scrollPos to each card's y-coordinate before painting.
+  - Skip cards entirely outside the visible content band.
+  - Recalculate on resize and clamp the current scroll position.
+
+Handle WM_VSCROLL and WM_MOUSEWHEEL, with line, page, track/thumb and top/bottom
+actions. Keep a fixed Close button at the bottom and leave a content band above
+it. Use WS_VSCROLL on the popup window as well as the code-side scroll handling.
+
+For modal action-button help, prefer a clickable owner-drawn help control whose
+popup explains the current visible actions. Do not attach hover tooltip behavior
+directly to owner-drawn modal action buttons. Modal hover tooltip experiments
+can trigger foreground/focus loss or move the approval window behind the app.
+
+================================================================================
 WM_CTLCOLORSTATIC IN WHITE-BACKGROUND DIALOGS
 ================================================================================
 

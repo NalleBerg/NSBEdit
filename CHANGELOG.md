@@ -1,5 +1,11 @@
 # Changelog
 
+## v2026.12.15.09 (Scrollable Agent approval help) - 15.12.2026 09:16
+- **Agent approval help is complete.** A far-right owner-drawn help button shows a polished, localized guide for every action currently visible in the approval dialog.
+- **The help icon now uses shell32.dll 210.** The action row remains balanced and the familiar question-mark icon is extracted and drawn at the control size.
+- **Help text is scrollable and DPI-aware.** Long localized descriptions use measured card heights, a native vertical scrollbar and mouse-wheel scrolling instead of clipping at the bottom.
+- **Modal action-button hover tooltips remain deferred.** The guide opens only on click, avoiding foreground-loss and background-window regressions observed in direct button-tooltip attempts.
+
 ## v2026.12.14.10 (Agent approval tooltip non-working release) - 14.12.2026 10:43
 - **Known issue: modal approval tooltips are not working safely.** Native tooltip, custom tooltip-subclass, parent-owned tooltip, and dialog-child tooltip attempts can place the tooltip incorrectly or send the approval window/app to the background on hover.
 - **Compile approval buttons remain functional.** Reject, Copy, Compile and repeat build, and Compile keep their working four-button layout and compile behavior.

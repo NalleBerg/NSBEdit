@@ -3,7 +3,7 @@
 
 # NSBEdit
 
-A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.14.10 — Agent approval controls, tooltip follow-up unresolved**
+A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.15.09 — Scrollable Agent approval help**
 
 
 ## Download
@@ -11,6 +11,8 @@ A lightweight, standalone RTF notepad and programming editor for Windows. **v202
 Just grab **[NSBEdit.exe](NSBEdit.exe)** — no installer, no extra files, no dependencies. Drop it anywhere and run it.
 
 ## Features
+
+- **Scrollable Agent approval help** — compile and editor approval dialogs include a far-right help button using shell32.dll icon 210. It opens a colored, localized guide for Reject, Copy, Approve/Create, Compile and Compile-and-repeat actions; card text is measured and the popup scrolls with the scrollbar or mouse wheel so no translated description is clipped.
 
 - **Step 11 build/fix loop** — source and build-file edits use a localized four-button approval: Reject, Copy, Compile and repeat build, and Compile. Text and editor-only files use Reject, Copy and Approve without build controls. Compile saves the approved transaction before rebuilding; repeat-build fixes stop after six failed iterations. Successful builds report the executable path and local timestamp.
 

@@ -1267,11 +1267,13 @@
                                                 Compile once saves approved edits and builds once; repeat-build
                                                 saves the transaction, rebuilds automatically, feeds failures
                                                 back to the Agent, and stops after six iterations.
-                                                Approval hover tooltips are an unresolved known issue:
-                                                native/custom/child tooltip attempts must not activate or
-                                                move the modal app to the background. Do not enable modal
-                                                tooltip code until it matches the proven MyStyle/editor
-                                                pattern; safe rollback/reference is commit 4018e60.
+                                                Approval hover tooltips remain deferred because
+                                                native/custom/child tooltip attempts activate or move
+                                                the modal app to the background. The safe pattern uses
+                                                a far-right owner-drawn question/help button instead:
+                                                shell32.dll icon 210, a colored localized guide popup,
+                                                measured card heights, vertical scrollbar and wheel
+                                                handling, and no hover attachment to action buttons.
                                                 old_text/new_text replacement. Ai_AgentApplyEdit resolves
                                                 only project-contained paths, reads the live tab/disk
                                                 state, shows NsbAi_ShowEditApprovalDialog with a diff,
