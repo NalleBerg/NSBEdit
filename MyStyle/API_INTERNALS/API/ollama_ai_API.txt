@@ -63,6 +63,16 @@
       one RichEdit page, drawing each code block in a bordered, syntax-
       highlighted box that can be copied on its own
 
+  AI notebook memory:
+    - Agent prompts load active-project AI-notes.txt before the current query.
+    - The Agent can emit update_notes with complete file content. Writes replace
+      the whole notebook, are capped at 32 KB, and use the exact AI-notes.txt
+      filename.
+    - The model is instructed to prune superseded, contradicted or stale notes
+      and report notebook updates in the visible answer.
+    - The AI window exposes a green Edit AI notes control. It creates/opens
+      AI-notes.txt in the main editor and focuses it.
+
   Text handling:
     - Both RichEdit panes wrap to the control width with no sideways scroll.
     - The prompt box remains multiline so Shift+Enter can insert a newline.

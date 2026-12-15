@@ -68,3 +68,7 @@ bool NsbAi_SaveAgentTransactionToDisk(int64_t editId);
 bool NsbAi_ShowUndoConfirmationDialog(HWND parent,
                                       const std::wstring& title,
                                       const std::wstring& message);
+
+// Open the active project's AI-notes.txt in the main editor and give focus to
+// it. Implemented in NSBEdit.cpp.
+void NsbAi_OpenNotesInEditor(HWND aiWindow);

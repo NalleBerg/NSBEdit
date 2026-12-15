@@ -161,6 +161,26 @@ FILES:
     Log Clear confirmations. When cleared with Yes, the caller restores AI-window
     focus explicitly and keeps the editor from receiving it as a side effect.
 
+  AI notebook memory:
+    - AiNotes_GetPath() resolves AI-notes.txt under the active project root.
+      If no project is active, it falls back beside NSBEdit.exe.
+    - AiNotes_Read() loads the notebook through the project text reader and
+      initializes an empty AI-notes.txt when missing. AiNotes_Write() replaces
+      the complete file and rejects content above 32 KB.
+    - The notebook block is added to both normal and chunked Agent prompts before
+      the developer's current question. The model is instructed to treat it as
+      durable context, remove obsolete or contradicted entries, and avoid
+      duplicates. The update_notes tool replaces the complete file and requires
+      the exact filename AI-notes.txt.
+    - Memory triggers include explicit remember instructions, "always", "never",
+      "from now on", replacements and developer corrections. The model must
+      remove superseded wording and explicitly report in the answer when the
+      notebook was updated.
+    - The AI window shows a localized green Edit AI notes button beside the Undo
+      history controls. It calls NsbAi_OpenNotesInEditor(), creates the file if
+      missing, opens/reuses it in the main editor, activates the main window,
+      and focuses the editor control.
+
   Text wrapping:
     - Both RichEdit panes are created without horizontal scrolling.
     - EM_SETTARGETDEVICE(NULL, 0) is applied so each pane wraps to its current

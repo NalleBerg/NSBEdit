@@ -4246,6 +4246,43 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
+void NsbAi_OpenNotesInEditor(HWND aiWindow)
+{
+    HWND main = FindWindowW(L"NSBEditWnd", NULL);
+    if (!main || !IsWindow(main)) return;
+
+    int64_t projectId = NeProjects_GetActiveId();
+    NeProject project = {};
+    std::wstring notesPath;
+    if (projectId > 0 && NeProjects_GetById(projectId, project) &&
+        !project.rootPath.empty()) {
+        std::wstring root = project.rootPath;
+        while (!root.empty() && (root.back() == L'\\' || root.back() == L'/'))
+            root.pop_back();
+        notesPath = root + L"\\AI-notes.txt";
+    } else {
+        wchar_t exePath[MAX_PATH] = {};
+        GetModuleFileNameW(NULL, exePath, MAX_PATH);
+        notesPath = exePath;
+        size_t slash = notesPath.find_last_of(L"\\/");
+        if (slash != std::wstring::npos)
+            notesPath.erase(slash + 1);
+        notesPath += L"AI-notes.txt";
+    }
+
+    HANDLE h = CreateFileW(notesPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ,
+                           NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+
+    Ne_OpenFileMerged(main, notesPath);
+    SetWindowPos(main, HWND_TOP, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE);
+    SetForegroundWindow(main);
+    HWND hEdit = NeTabs_GetActiveEdit(main);
+    if (hEdit) SetFocus(hEdit);
+    (void)aiWindow;
+}
+
 void NsbAi_SetTaskbarAttention(HWND hwnd, bool active)
 {
     if (!hwnd || !IsWindow(hwnd)) return;

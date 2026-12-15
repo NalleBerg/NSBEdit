@@ -1289,6 +1289,14 @@
                                                 Step 9: the AI window shows a newest-first Undo history
                                                 combo plus localized owner-drawn Undo selected button
                                                 directly below the main button row and above the answer pane.
+                                                A green Edit AI notes button sits to the right of Undo selected.
+                                                It creates/opens active-project AI-notes.txt in the editor,
+                                                then transfers focus there. Every Agent query loads the notebook
+                                                before the developer's current question. update_notes replaces
+                                                the complete file, enforces a 32 KB limit, prunes superseded/
+                                                contradicted/stale entries and reports updates in the answer.
+                                                Remember/always/never/from-now-on/replacement/correction phrases
+                                                trigger notebook updates and replacement of old wording.
                                                 Selecting entry N means undo transactions 1 through N in
                                                 reverse order. A detailed owner-draw Yes/Cancel dialog lists
                                                 the rollback range and affected files, and no undo writes to disk.

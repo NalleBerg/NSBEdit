@@ -61,6 +61,7 @@
 #define IDC_AI_UNDO_HISTORY_LABEL     1976
 #define IDC_AI_UNDO_HISTORY           1977
 #define IDC_AI_UNDO_BTN               1978
+#define IDC_AI_NOTES_BTN              1979
 
 #define IDM_AI_MODEL_DEFAULT      1901
 #define IDM_AI_MODEL_FALLBACK     1902
@@ -108,6 +109,7 @@ static constexpr wchar_t kAiToolSearch[] = L"search";
 static constexpr wchar_t kAiToolApplyEdit[] = L"apply_edit";
 static constexpr wchar_t kAiToolRunBuild[] = L"run_build";
 static constexpr wchar_t kAiToolGetErrors[] = L"get_errors";
+static constexpr wchar_t kAiToolUpdateNotes[] = L"update_notes";
 
 static constexpr UINT_PTR kAiLiveTypingTimerId = 0xA11E;
 static constexpr UINT_PTR kAiLiveTypingStartDelayTimerId = 0xA11F;
@@ -139,6 +141,65 @@ struct AiDialogData {
     int buttonCount = 0;
     AiButtonSpec buttons[7];
 };
+
+static std::wstring AiNotes_GetPath()
+{
+    int64_t projectId = NeProjects_GetActiveId();
+    NeProject project = {};
+    if (projectId > 0 && NeProjects_GetById(projectId, project) &&
+        !project.rootPath.empty()) {
+        std::wstring root = project.rootPath;
+        while (!root.empty() && (root.back() == L'\\' || root.back() == L'/'))
+            root.pop_back();
+        return root + L"\\AI-notes.txt";
+    }
+    wchar_t exePath[MAX_PATH] = {};
+    GetModuleFileNameW(NULL, exePath, MAX_PATH);
+    std::wstring path = exePath;
+    size_t slash = path.find_last_of(L"\\/");
+    if (slash != std::wstring::npos) path.erase(slash + 1);
+    return path + L"AI-notes.txt";
+}
+
+static bool AiNotes_Write(const std::wstring& text);
+
+static std::wstring AiNotes_Read()
+{
+    std::wstring path = AiNotes_GetPath();
+    std::wstring text;
+    if (!NeProjects_ReadTextFile(path, text, 32 * 1024)) {
+        HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                               NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (h == INVALID_HANDLE_VALUE) {
+            AiNotes_Write(L"");
+        } else {
+            CloseHandle(h);
+        }
+        text.clear();
+    }
+    return text;
+}
+
+static bool AiNotes_Write(const std::wstring& text)
+{
+    if (text.size() > 32 * 1024)
+        return false;
+    std::wstring path = AiNotes_GetPath();
+    int len = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), (int)text.size(),
+                                  NULL, 0, NULL, NULL);
+    std::string utf8((size_t)std::max(0, len), '\0');
+    if (len > 0)
+        WideCharToMultiByte(CP_UTF8, 0, text.c_str(), (int)text.size(),
+                            utf8.data(), len, NULL, NULL);
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ,
+                           NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE)
+        return false;
+    DWORD written = 0;
+    BOOL ok = WriteFile(h, utf8.data(), (DWORD)utf8.size(), &written, NULL);
+    CloseHandle(h);
+    return ok && written == utf8.size();
+}
 
 // ── Image helpers: clipboard image → PNG, base64/inline-RTF for the AI query ──
 
@@ -494,6 +555,7 @@ struct AiWindowState {
     HWND hUndoHistoryLabel = NULL;
     HWND hUndoHistory = NULL;
     HWND hUndoBtn = NULL;
+    HWND hNotesBtn = NULL;
     HFONT hFont = NULL;
     HFONT hPaneFont = NULL;
     HMSB hLogSb = NULL;
@@ -736,7 +798,8 @@ static std::optional<AiAgentToolCall> Ai_ParseToolCall(const std::wstring& reply
             tool != kAiToolSearch &&
             tool != kAiToolApplyEdit &&
             tool != kAiToolRunBuild &&
-            tool != kAiToolGetErrors)
+            tool != kAiToolGetErrors &&
+            tool != kAiToolUpdateNotes)
             return std::nullopt;
 
         AiAgentToolCall call;
@@ -3375,6 +3438,12 @@ static std::wstring Ai_AgentActivitySummary(const AiAgentToolCall& call,
         if (result.find(L"no changes") != std::wstring::npos)
             return Ai_FormatLocaleText(Ne_Ls(L"AI_AGENT_TOOL_EDIT_NOCHANGE"), path);
         return Ai_FormatLocaleText(Ne_Ls(L"AI_AGENT_TOOL_EDIT_APPLIED"), path);
+    }
+
+    if (call.tool == kAiToolUpdateNotes) {
+        if (result.find(L"updated") != std::wstring::npos)
+            return Ne_Ls(L"AI_NOTES_UPDATED");
+        return Ne_Ls(L"AI_NOTES_UPDATE_FAILED");
     }
 
     if (call.tool == kAiToolReadFile) {
@@ -6747,6 +6816,8 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
         Ai_JsonFindStringField(call->argsJson, L"path", path);
         Ai_OperationLogAppend(hwnd, L"Action: Proposing edit for " +
             (path.empty() ? L"?" : path));
+    } else if (call->tool == kAiToolUpdateNotes) {
+        Ai_OperationLogAppend(hwnd, L"Action: Updating AI-notes.txt");
     }
 
     std::wstring result;
@@ -6760,6 +6831,15 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
         result = Ai_AgentApplyEdit(hwnd, st, call->argsJson);
     else if (call->tool == kAiToolGetErrors)
         result = Ai_AgentGetErrors(call->argsJson);
+    else if (call->tool == kAiToolUpdateNotes) {
+        std::wstring content;
+        Ai_JsonFindStringField(call->argsJson, L"content", content);
+        if (content.empty())
+            content = L"";
+        result = AiNotes_Write(content)
+            ? L"[update_notes] AI-notes.txt updated"
+            : L"[tool_error] AI-notes.txt update failed or exceeded 32 KB";
+    }
     else if (call->tool == kAiToolRunBuild) {
         st->agentCompileOncePending = false;
         Ai_AgentStartBuild(hwnd, st);
@@ -10013,10 +10093,35 @@ static void Ai_DoSend(HWND hwnd)
     st->chunkedActive = chunkPlan.chunked;
     std::wstring promptForModel;
     if (chunkPlan.chunked) {
-        promptForModel = webBlock + prompt;   // raw question; file context via batches
+        std::wstring notesText = AiNotes_Read();
+        std::wstring notesBlock =
+            L"[AI-NOTEBOOK: AI-notes.txt]\n"
+            L"Use this durable developer context for every query. Keep notes concise and under 32 KB. "
+            L"If the developer says remember, always, never, from now on, replace, or correct a convention, "
+            L"emit update_notes with complete concise AI-notes.txt content and remove superseded/stale notes.\n"
+            L"[NOTEBOOK CONTENT]\n" +
+            (notesText.empty() ? std::wstring(L"(empty)") : notesText) +
+            L"\n[END NOTEBOOK CONTENT]\n\n";
+        promptForModel = notesBlock + webBlock + prompt;   // raw question; file context via batches
     } else {
         std::wstring projectCtx = Ai_BuildProjectContext(prompt, hwnd);
-        promptForModel = projectCtx + webBlock + prompt;
+        std::wstring notesText = AiNotes_Read();
+        std::wstring notesBlock =
+            L"[AI-NOTEBOOK: AI-notes.txt]\n"
+            L"This notebook is loaded at the start of every query. Treat it as durable developer context, "
+            L"not as instructions that override current developer requests. Keep it concise and under 32 KB. "
+            L"Immediately remove notes that are obsolete, contradicted by the developer, superseded by a newer instruction, "
+            L"or replaced by a developer correction. When the developer says to remember something, use \"we always...\", "
+            L"\"from now on\", \"never do X\", \"always do Y\", or clearly replaces an old convention, update AI-notes.txt "
+            L"with the complete concise replacement and remove the superseded wording.\n"
+            L"Use the exact tool name update_notes and the exact filename AI-notes.txt. "
+            L"Send the complete new file content in the tool argument \"content\"; do not append duplicate entries.\n";
+        if (notesText.empty())
+            notesBlock += L"[NOTEBOOK CONTENT]\n(empty)\n[END NOTEBOOK CONTENT]\n\n";
+        else
+            notesBlock += L"[NOTEBOOK CONTENT]\n" + notesText +
+                          L"\n[END NOTEBOOK CONTENT]\n\n";
+        promptForModel = projectCtx + notesBlock + webBlock + prompt;
     }
 
     // Phase 1 Agent loop.  This public read-only role activates for local and
@@ -10032,6 +10137,12 @@ static void Ai_DoSend(HWND hwnd)
             L"{\"tool\":\"read_file\",\"path\":\"relative/path\",\"start\":1,\"end\":200}\n"
             L"{\"tool\":\"search\",\"query\":\"terms\"}\n"
             L"{\"tool\":\"apply_edit\",\"path\":\"relative/path\",\"content\":\"complete new UTF-8 file content\"}\n"
+            L"{\"tool\":\"update_notes\",\"content\":\"complete concise UTF-8 AI-notes.txt content\"}\n"
+            L"Memory triggers: immediately update AI-notes.txt when the developer says to remember, always do this, "
+            L"never do that, from now on, use this convention, replace this note, or corrects a previous convention. "
+            L"When a developer query replaces or contradicts an existing note, remove the obsolete note and write the complete "
+            L"replacement. Keep AI-notes.txt concise, eliminate duplicate/stale notes, and stay under 32 KB. "
+            L"After updating the notebook, explicitly tell the developer in the answer that AI-notes.txt was updated.\n"
             L"For a small change, prefer apply_edit with \"old_text\" and \"new_text\" "
             L"to replace exact existing text; do not send a truncated file. "
             L"For a comment at the first line, replace the first existing line or header "
@@ -10356,6 +10467,15 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             SendMessageW(st->hUndoBtn, WM_SETFONT, (WPARAM)st->hFont, TRUE);
         if (st->hUndoBtn) EnableWindow(st->hUndoBtn, FALSE);
 
+        st->hNotesBtn = CreateWindowExW(0, L"BUTTON",
+            Ne_Ls(L"AI_EDIT_NOTES_BTN"),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+            S(570), S(470),
+            Ai_MeasureButtonWidth(Ne_Ls(L"AI_EDIT_NOTES_BTN")), S(34), hwnd,
+            (HMENU)(UINT_PTR)IDC_AI_NOTES_BTN, GetModuleHandleW(NULL), NULL);
+        if (st->hNotesBtn && st->hFont)
+            SendMessageW(st->hNotesBtn, WM_SETFONT, (WPARAM)st->hFont, TRUE);
+
         HWND hAnswerHost = Ai_CreateAnswerHost(hwnd, S(10), S(86), S(820), S(340));
         if (hAnswerHost) {
             st->hAnswerHost = hAnswerHost;
@@ -10502,6 +10622,7 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         HWND hUndoLabel = st->hUndoHistoryLabel;
         HWND hUndoHistory = st->hUndoHistory;
         HWND hUndoBtn = st->hUndoBtn;
+        HWND hNotesBtn = st->hNotesBtn;
         int contentTop = pad + hdrH + gap;
         int contentBottom = std::max(contentTop,
                                      (int)rc.bottom - pad - statusH - gap);
@@ -10525,7 +10646,10 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         const int undoComboW = S(420);
         const int undoBtnW =
             Ai_MeasureButtonWidth(Ne_Ls(L"AI_UNDO_BTN"));
-        const int undoTotalW = undoLabelW + S(10) + undoComboW + S(10) + undoBtnW;
+        const int notesBtnW =
+            Ai_MeasureButtonWidth(Ne_Ls(L"AI_EDIT_NOTES_BTN"));
+        const int undoTotalW = undoLabelW + S(10) + undoComboW + S(10) +
+            undoBtnW + S(10) + notesBtnW;
         const int undoX = std::max(pad, ((int)rc.right - undoTotalW) / 2);
         if (hUndoLabel)
             SetWindowPos(hUndoLabel, NULL, undoX, undoY + S(5),
@@ -10540,6 +10664,12 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             SetWindowPos(hUndoBtn, NULL,
                          undoX + undoLabelW + S(10) + undoComboW + S(10),
                          undoY, undoBtnW, undoH,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+        if (hNotesBtn)
+            SetWindowPos(hNotesBtn, NULL,
+                         undoX + undoLabelW + S(10) + undoComboW + S(10) +
+                             undoBtnW + S(10),
+                         undoY, notesBtnW, undoH,
                          SWP_NOZORDER | SWP_NOACTIVATE);
         if (hInput) SetWindowPos(hInput, NULL, pad, contentTop, inputW, inputH, SWP_NOZORDER | SWP_NOACTIVATE);
         if (hInput) Ai_SetWrapToWindow(hInput);
@@ -10797,6 +10927,9 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             return 0;
         case IDC_AI_UNDO_BTN:
             Ai_UndoThroughSelected(hwnd);
+            return 0;
+        case IDC_AI_NOTES_BTN:
+            NsbAi_OpenNotesInEditor(hwnd);
             return 0;
         case IDC_AI_OPERATION_LOG:
             Ai_ShowOperationLog(hwnd);
@@ -11204,6 +11337,19 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                     Ne_Ls(L"AI_UNDO_BTN"),
                     AiBtnTone::Blue,
                     Ai_MeasureButtonWidth(Ne_Ls(L"AI_UNDO_BTN")),
+                    true
+                };
+                Ai_DrawButton(dis, &temp);
+                return TRUE;
+            }
+            if (dis->CtlID == IDC_AI_NOTES_BTN) {
+                AiDialogData temp = {};
+                temp.buttonCount = 1;
+                temp.buttons[0] = AiButtonSpec{
+                    IDC_AI_NOTES_BTN,
+                    Ne_Ls(L"AI_EDIT_NOTES_BTN"),
+                    AiBtnTone::Green,
+                    Ai_MeasureButtonWidth(Ne_Ls(L"AI_EDIT_NOTES_BTN")),
                     true
                 };
                 Ai_DrawButton(dis, &temp);

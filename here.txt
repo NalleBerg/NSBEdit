@@ -4,6 +4,18 @@ Repository: NalleBerg/NSBEdit
 Branch: main
 
 TODAY'S STOP POINT
+- Release 2026.12.15.09 also includes the project-local AI notebook.
+- Agent queries load AI-notes.txt before the developer's current question.
+- The update_notes tool replaces the complete notebook, capped at 32 KB,
+  and prunes superseded, contradicted or stale entries.
+- The AI window has a green Edit AI notes button beside Undo selected.
+- The button creates or opens AI-notes.txt in the main editor and focuses it.
+- Runtime testing confirmed remember-trigger storage and replacement after
+  the developer changed the build-rule instruction.
+- All 14 locales include the notebook edit and status strings.
+- Shared MyStyle API/internal documentation now records the notebook pattern.
+
+PREVIOUS RELEASE NOTE
 - Release 2026.12.15.09 is prepared with the scrolling Agent approval help guide.
 - The approval dialog has a far-right owner-drawn help button using
   shell32.dll icon 210.

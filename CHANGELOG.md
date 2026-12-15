@@ -1,6 +1,9 @@
 # Changelog
 
-## v2026.12.15.09 (Scrollable Agent approval help) - 15.12.2026 09:16
+## v2026.12.15.09 (AI notebook and scrollable approval help) - 15.12.2026 09:50
+- **AI notebook support.** Agent mode now loads `AI-notes.txt` from the active project before every query and exposes a green `Edit AI notes` button beside Undo history. The notebook stays project-local, is initialized automatically, capped at 32 KB, and can be opened directly in the editor for manual changes.
+- **Memory updates and replacement.** The Agent exposes `update_notes` and treats remember, always/never, from-now-on, replacement and correction phrases as notebook triggers. It rewrites the complete concise file, removes superseded or stale entries, and reports when `AI-notes.txt` was updated.
+- **Notebook localization and verification.** The edit button and update status strings are translated in all 14 locales; runtime tests confirmed the notebook stores a reversed build rule and opens correctly from the green button.
 - **Agent approval help is complete.** A far-right owner-drawn help button shows a polished, localized guide for every action currently visible in the approval dialog.
 - **The help icon now uses shell32.dll 210.** The action row remains balanced and the familiar question-mark icon is extracted and drawn at the control size.
 - **Help text is scrollable and DPI-aware.** Long localized descriptions use measured card heights, a native vertical scrollbar and mouse-wheel scrolling instead of clipping at the bottom.
