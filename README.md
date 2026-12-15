@@ -3,7 +3,7 @@
 
 # NSBEdit
 
-A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.15.09 — AI notebook and scrollable approval help**
+A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.15.12 — Experimental project build settings**
 
 
 ## Download
@@ -11,6 +11,8 @@ A lightweight, standalone RTF notepad and programming editor for Windows. **v202
 Just grab **[NSBEdit.exe](NSBEdit.exe)** — no installer, no extra files, no dependencies. Drop it anywhere and run it.
 
 ## Features
+
+- **Experimental Agent project build settings** — the AI window Settings menu opens a per-project build dialog for build method/file/command, compiler name and optional compiler executable/path. Project settings are the source of truth and are mirrored into `AI-notes.txt`. Empty values require explicit developer choices instead of guessing or silently reverting to `makeit.bat`. Repeat-build approval and multi-compile repair testing remains under runtime validation.
 
 - **Agent AI notebook** — every Agent query loads the active project's `AI-notes.txt` as durable developer context. The green **Edit AI notes** button sits beside Undo history and opens or creates the notebook in the editor. The Agent automatically writes concise memory notes for remember/always/never/replacement requests, removes obsolete entries when a rule changes, keeps the file under 32 KB, and tells the developer when it updates the notebook. The button and status text are localized in all 14 UI languages.
 

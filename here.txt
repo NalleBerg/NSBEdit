@@ -4,6 +4,44 @@ Repository: NalleBerg/NSBEdit
 Branch: main
 
 TODAY'S STOP POINT
+- Pre-compile review is a planned improvement, not yet implemented:
+  - Before compiling, the AI should perform a fast review of the exact changed
+    diff and nearby source for syntax, includes, undefined symbols and obvious
+    type/block/bracket problems.
+  - It should then perform a second confirmation review before saving and
+    invoking the real compiler.
+  - The real compiler remains mandatory and is the final authority.
+  - The pre-check may reduce compile attempts but must not claim build success
+    or replace makeit.log/get_errors diagnosis.
+  - A later project Settings option can enable or disable this pre-check.
+
+- Release 2026.12.15.12 is an experimental AI/build-settings release.
+- The active-project build settings dialog and database fields are implemented:
+  build method/file/command, compiler name, and optional compiler executable path.
+- The AI window has a Settings menu entry in all 14 locales.
+- Empty build settings now do not silently fall back to makeit.bat.
+- Agent build settings are mirrored into the Build settings section of AI-notes.txt.
+- The repeat-build loop has save-to-disk and follow-up rebuild logic, but runtime
+  testing has not yet proven the second and third compile approvals reliably.
+- The user reported:
+  - the live spinner white area still covers the blue/white information icon;
+  - the repeat-build test opens code-like tool text or stops before showing
+    a second approval/edit window;
+  - no subsequent compile occurs in the failing repeat-build test.
+- The main-editor plain-text paste handler now clears source character
+  background/formatting for pasted external text.
+- These issues must be fixed and runtime-tested before removing the experimental label.
+
+TEST STATUS
+- Img-Viewer was verified building successfully after the test markers were removed.
+- Compile and repeat must be retested with deliberate first/second compile failures.
+- A one-time Compile failure and automatic repeat choice still need full verification.
+- AI notebook add/change/replacement behavior is working.
+- Edit AI notes opens/focuses the notebook correctly.
+- External paste needs an installed build runtime check after the character
+  background/format fix.
+
+PREVIOUS RELEASE NOTE
 - Release 2026.12.15.09 also includes the project-local AI notebook.
 - Agent queries load AI-notes.txt before the developer's current question.
 - The update_notes tool replaces the complete notebook, capped at 32 KB,

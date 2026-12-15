@@ -1,5 +1,12 @@
 # Changelog
 
+## v2026.12.15.12 (Experimental project build settings) - 15.12.2026 12:00
+- **Project build settings are available.** The AI window now has a localized Settings menu entry with project build method/file/command, compiler name and optional compiler executable/path fields. The active project provides the source of truth, while AI-notes.txt mirrors the build values.
+- **Compile settings do not guess.** Empty build method, command/file or compiler values require explicit developer choice; existing projects do not silently fall back to makeit.bat.
+- **Build settings update through Agent memory.** Build method, compiler and compiler-path changes can update the project database and matching AI-notes.txt section.
+- **Repeat-build work is experimental.** Save-to-disk, follow-up edit and rebuild logic is implemented, but runtime validation remains incomplete: the second/third approval window and subsequent compile must be proven reliably.
+- **Remaining runtime follow-ups.** The live spinner white area still needs to keep clear of the information icon, and external/main-editor paste formatting needs final installed-version verification.
+
 ## v2026.12.15.09 (AI notebook and scrollable approval help) - 15.12.2026 09:50
 - **AI notebook support.** Agent mode now loads `AI-notes.txt` from the active project before every query and exposes a green `Edit AI notes` button beside Undo history. The notebook stays project-local, is initialized automatically, capped at 32 KB, and can be opened directly in the editor for manual changes.
 - **Memory updates and replacement.** The Agent exposes `update_notes` and treats remember, always/never, from-now-on, replacement and correction phrases as notebook triggers. It rewrites the complete concise file, removes superseded or stale entries, and reports when `AI-notes.txt` was updated.

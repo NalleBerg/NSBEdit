@@ -142,6 +142,28 @@ FILES:
       approval-button hover tooltips must use the dedicated MyStyle
       tooltip API and gotchas rather than an independently topmost native tip.
 
+  Project build settings:
+    - projects gains build_mode, build_command, compiler and compiler_path fields.
+      buildCommand remains backward-compatible; new projects derive script mode
+      from the existing build command catalogue.
+    - The AI window Settings menu opens a per-active-project owner-draw dialog
+      containing build method/file/command, compiler name and optional compiler
+      executable/path plus a Browse control.
+    - Empty build mode/command requires developer choice; empty compiler in
+      command/manual mode requires a developer choice. No silent makeit.bat
+      fallback is allowed.
+    - update_build_settings is an Agent tool that updates project fields and
+      synchronizes the [Build settings] block in AI-notes.txt.
+
+  Repeat-build runtime status:
+    - Repeat-build approval saves the Agent transaction, rebuilds, feeds
+      makeit.log/get_errors back to the model and allows follow-up edits.
+    - Runtime work remains: prove the second and third approval window,
+      follow-up disk-save, second/third compile and success end state reliably.
+      The live spinner may also overlap the information icon and is still under
+      layout validation. External text and main-editor plain-text paste formatting
+      must be verified after character-background normalisation.
+
   Agent edit/create and focus:
     - Ai_AgentResolveEditPath now permits missing project-contained paths so
     apply_edit with full content can propose a new file. NeProjects_IsPathInRoot

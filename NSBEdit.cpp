@@ -2097,9 +2097,10 @@ static LRESULT CALLBACK Ne_RichWrapSubclassProc(
             if (after.cpMax > before.cpMin) {
                 bool darkEd = g_darkMode || g_darkEditor;
                 CHARFORMAT2W cf = {}; cf.cbSize = sizeof(cf);
-                cf.dwMask     = CFM_COLOR;
-                cf.dwEffects  = darkEd ? 0 : CFE_AUTOCOLOR;
+                cf.dwMask     = CFM_COLOR | CFM_BACKCOLOR | CFM_EFFECTS;
+                cf.dwEffects  = 0;
                 cf.crTextColor = darkEd ? RGB(220, 220, 220) : 0;
+                cf.crBackColor = darkEd ? RGB(25, 26, 27) : RGB(255, 255, 255);
                 CHARRANGE sel = { before.cpMin, after.cpMax };
                 SendMessageW(hwnd, EM_EXSETSEL, 0, (LPARAM)&sel);
                 SendMessageW(hwnd, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&cf);
@@ -3697,7 +3698,7 @@ static LRESULT CALLBACK NsbAiEditHelpWndProc(HWND hwnd, UINT msg,
             st->scrollPos = std::min(st->scrollPos, st->maxScroll);
             SCROLLINFO si = { sizeof(si), SIF_RANGE | SIF_POS | SIF_PAGE,
                               0, st->maxScroll + 1,
-                              std::max(S(1), visibleBottom - S(62)),
+                              (UINT)std::max(S(1), visibleBottom - S(62)),
                               st->scrollPos };
             SetScrollInfo(hwnd, SB_VERT, &si, TRUE);
         }
@@ -4670,6 +4671,24 @@ bool NsbAi_SaveAgentTransactionToDisk(int64_t editId)
         if (!file.afterBlob.empty())
             fwrite(file.afterBlob.data(), 1, file.afterBlob.size(), f);
         fclose(f);
+
+        HWND main = FindWindowW(L"NSBEditWnd", NULL);
+        if (main && IsWindow(main)) {
+            int count = NeTabs_GetCount(main);
+            for (int i = 0; i < count; ++i) {
+                NeTabDoc* doc = NeTabs_GetDocByIndex(main, i);
+                if (!doc || !NsbAi_PathMatch(doc->path, file.path))
+                    continue;
+                if (doc->hSci) {
+                    SendMessageW(doc->hSci, SCI_SETSAVEPOINT, 0, 0);
+                } else if (doc->hEdit) {
+                    SendMessageW(doc->hEdit, EM_SETMODIFY, FALSE, 0);
+                }
+                Ne_RememberDiskStamp(doc);
+                NeTabs_UpdateTabTitle(main, i);
+            }
+            Ne_UpdateTitle(main);
+        }
 
         size_t dot = file.path.rfind(L'.');
         std::wstring ext = dot == std::wstring::npos
@@ -13152,6 +13171,7 @@ static bool Ne_ShowNewProjectDialog(HWND parent)
             info.type         = typeStr;
             info.buildCommand = s_np.buildCmd;
             info.runCommand   = runCommand;
+            info.buildMode    = s_np.buildCmd.empty() ? L"" : L"script";
             NeProjects_SetInfo(info);
         }
         NeProjects_SetActiveId(np.id);

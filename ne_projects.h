@@ -37,6 +37,9 @@ struct NeProjectInfo {
     std::wstring type;          // e.g. "cli", "gui", "db" (free-form for now)
     std::wstring buildCommand;  // e.g. "makeit.bat"
     std::wstring runCommand;    // how to run once built
+    std::wstring buildMode;     // script, command, manual, or empty
+    std::wstring compiler;      // e.g. g++, clang++, gcc, cl
+    std::wstring compilerPath;  // optional exact compiler executable
 };
 
 // Read all properties for one project.  Returns false if the id is unknown.

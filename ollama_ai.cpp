@@ -76,6 +76,7 @@
 #define IDM_AI_WEB_SEARCH         1926
 #define IDM_AI_SELECT_LOCAL_MODELS 1927
 #define IDM_AI_SELECT_CLOUD_MODELS 1928
+#define IDM_AI_SETTINGS            1929
 #define IDM_AI_LOG_CLEAR          1930
 #define IDM_AI_LOG_COPY           1931
 #define IDM_AI_SEND               1932
@@ -110,6 +111,7 @@ static constexpr wchar_t kAiToolApplyEdit[] = L"apply_edit";
 static constexpr wchar_t kAiToolRunBuild[] = L"run_build";
 static constexpr wchar_t kAiToolGetErrors[] = L"get_errors";
 static constexpr wchar_t kAiToolUpdateNotes[] = L"update_notes";
+static constexpr wchar_t kAiToolUpdateBuildSettings[] = L"update_build_settings";
 
 static constexpr UINT_PTR kAiLiveTypingTimerId = 0xA11E;
 static constexpr UINT_PTR kAiLiveTypingStartDelayTimerId = 0xA11F;
@@ -141,6 +143,10 @@ struct AiDialogData {
     int buttonCount = 0;
     AiButtonSpec buttons[7];
 };
+
+static HFONT Ai_MakeDlgFont(HWND hwnd, bool bold);
+static int Ai_MeasureButtonWidth(const std::wstring& text);
+static void Ai_DrawButton(const DRAWITEMSTRUCT* dis, const AiDialogData* dd);
 
 static std::wstring AiNotes_GetPath()
 {
@@ -199,6 +205,282 @@ static bool AiNotes_Write(const std::wstring& text)
     BOOL ok = WriteFile(h, utf8.data(), (DWORD)utf8.size(), &written, NULL);
     CloseHandle(h);
     return ok && written == utf8.size();
+}
+
+static void AiNotes_SyncBuildSettings(const NeProjectInfo& info)
+{
+    std::wstring text = AiNotes_Read();
+    std::wstring markerStart = L"[Build settings]";
+    std::wstring markerEnd = L"[End build settings]";
+    size_t start = text.find(markerStart);
+    if (start != std::wstring::npos) {
+        size_t end = text.find(markerEnd, start);
+        if (end != std::wstring::npos)
+            end += markerEnd.size();
+        else
+            end = text.size();
+        text.erase(start, end - start);
+    }
+    if (!text.empty() && text.back() != L'\n')
+        text += L"\r\n";
+    if (!text.empty() && text.back() == L'\n')
+        text += L"\r\n";
+    text += markerStart + L"\r\n";
+    text += L"Build mode: " +
+        (info.buildMode.empty() ? L"unset" : info.buildMode) + L"\r\n";
+    text += L"Build method/file/command: " +
+        (info.buildCommand.empty() ? L"unset" : info.buildCommand) + L"\r\n";
+    text += L"Compiler: " +
+        (info.compiler.empty() ? L"unset" : info.compiler) + L"\r\n";
+    text += L"Compiler path: " +
+        (info.compilerPath.empty() ? L"unset" : info.compilerPath) + L"\r\n";
+    text += markerEnd + L"\r\n";
+    AiNotes_Write(text);
+}
+
+static std::wstring Ai_BuildSettingsPromptBlock()
+{
+    int64_t pid = NeProjects_GetActiveId();
+    NeProjectInfo info = {};
+    if (!pid || !NeProjects_GetInfo(pid, info))
+        return L"[PROJECT BUILD SETTINGS]\nNo active project.\n[END PROJECT BUILD SETTINGS]\n\n";
+    std::wstring block =
+        L"[PROJECT BUILD SETTINGS]\n"
+        L"Build mode: " + (info.buildMode.empty() ? L"unset" : info.buildMode) + L"\n"
+        L"Build method/file/command: " +
+        (info.buildCommand.empty() ? L"unset" : info.buildCommand) + L"\n"
+        L"Compiler: " + (info.compiler.empty() ? L"unset" : info.compiler) + L"\n"
+        L"Compiler path: " +
+        (info.compilerPath.empty() ? L"unset" : info.compilerPath) + L"\n"
+        L"If build mode or build method is empty, ask the developer which build method "
+        L"to use before compiling. If compiler is empty in command/manual mode, ask for "
+        L"a compiler. Never guess or silently fall back to makeit.bat.\n"
+        L"[END PROJECT BUILD SETTINGS]\n\n";
+    return block;
+}
+
+struct AiBuildSettingsState {
+    HFONT hFont = NULL;
+    NeProjectInfo info;
+    bool result = false;
+};
+
+static void Ai_DrawButton(const DRAWITEMSTRUCT* dis, const AiDialogData* dd);
+
+static LRESULT CALLBACK Ai_BuildSettingsWndProc(HWND hwnd, UINT msg,
+                                                WPARAM wParam, LPARAM lParam)
+{
+    AiBuildSettingsState* st =
+        (AiBuildSettingsState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    switch (msg) {
+    case WM_CREATE: {
+        auto* cs = (CREATESTRUCTW*)lParam;
+        st = (AiBuildSettingsState*)cs->lpCreateParams;
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)st);
+        st->hFont = Ai_MakeDlgFont(hwnd, false);
+        HINSTANCE hi = GetModuleHandleW(NULL);
+        RECT rc = {}; GetClientRect(hwnd, &rc);
+        const int pad = S(18);
+        const int labelH = S(20);
+        const int editH = S(28);
+        int y = S(16);
+
+        CreateWindowExW(0, L"STATIC", Ne_Ls(L"AI_BUILD_SETTINGS_BUILD_METHOD"),
+            WS_CHILD | WS_VISIBLE | SS_LEFT, pad, y,
+            rc.right - 2 * pad, labelH, hwnd, NULL, hi, NULL);
+        y += labelH;
+        HWND hMethod = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT",
+            st->info.buildCommand.c_str(),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL,
+            pad, y, rc.right - 2 * pad, editH, hwnd,
+            (HMENU)(UINT_PTR)2011, hi, NULL);
+        y += editH + S(10);
+        CreateWindowExW(0, L"STATIC", Ne_Ls(L"AI_BUILD_SETTINGS_COMPILER"),
+            WS_CHILD | WS_VISIBLE | SS_LEFT, pad, y,
+            rc.right - 2 * pad, labelH, hwnd, NULL, hi, NULL);
+        y += labelH;
+        HWND hCompiler = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT",
+            st->info.compiler.c_str(),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL,
+            pad, y, rc.right - 2 * pad, editH, hwnd,
+            (HMENU)(UINT_PTR)2012, hi, NULL);
+        y += editH + S(10);
+        CreateWindowExW(0, L"STATIC", Ne_Ls(L"AI_BUILD_SETTINGS_COMPILER_PATH"),
+            WS_CHILD | WS_VISIBLE | SS_LEFT, pad, y,
+            rc.right - 2 * pad, labelH, hwnd, NULL, hi, NULL);
+        y += labelH;
+        const int browseW = Ai_MeasureButtonWidth(Ne_Ls(L"AI_BUILD_SETTINGS_BROWSE"));
+        HWND hPath = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT",
+            st->info.compilerPath.c_str(),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL,
+            pad, y, rc.right - 2 * pad - browseW - S(8), editH, hwnd,
+            (HMENU)(UINT_PTR)2013, hi, NULL);
+        HWND hBrowse = CreateWindowExW(0, L"BUTTON",
+            Ne_Ls(L"AI_BUILD_SETTINGS_BROWSE"),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+            rc.right - pad - browseW, y, browseW, editH, hwnd,
+            (HMENU)(UINT_PTR)2014, hi, NULL);
+        y += editH + S(16);
+
+        const int btnH = S(34);
+        const int saveW = Ai_MeasureButtonWidth(Ne_Ls(L"BTN_SAVE"));
+        const int cancelW = Ai_MeasureButtonWidth(Ne_Ls(L"BTN_CANCEL"));
+        int bx = (rc.right - saveW - cancelW - S(10)) / 2;
+        HWND hSave = CreateWindowExW(0, L"BUTTON", Ne_Ls(L"BTN_SAVE"),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+            bx, y, saveW, btnH, hwnd, (HMENU)(UINT_PTR)IDOK, hi, NULL);
+        HWND hCancel = CreateWindowExW(0, L"BUTTON", Ne_Ls(L"BTN_CANCEL"),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+            bx + saveW + S(10), y, cancelW, btnH, hwnd,
+            (HMENU)(UINT_PTR)IDCANCEL, hi, NULL);
+        for (HWND h : { hMethod, hCompiler, hPath, hBrowse, hSave, hCancel }) {
+            if (h && st->hFont) SendMessageW(h, WM_SETFONT,
+                                              (WPARAM)st->hFont, TRUE);
+        }
+        SetFocus(hMethod);
+        return 0;
+    }
+    case WM_COMMAND: {
+        int id = LOWORD(wParam);
+        if (id == 2014) {
+            wchar_t path[MAX_PATH] = {};
+            OPENFILENAMEW ofn = {};
+            ofn.lStructSize = sizeof(ofn);
+            ofn.hwndOwner = hwnd;
+            ofn.lpstrFile = path;
+            ofn.nMaxFile = MAX_PATH;
+            ofn.lpstrFilter = L"Executable (*.exe)\0*.exe\0All files (*.*)\0*.*\0";
+            ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+            if (GetOpenFileNameW(&ofn))
+                SetWindowTextW(GetDlgItem(hwnd, 2013), path);
+            return 0;
+        }
+        if (id == IDOK && st) {
+            int len = GetWindowTextLengthW(GetDlgItem(hwnd, 2011));
+            std::wstring method((size_t)std::max(0, len) + 1, L'\0');
+            GetWindowTextW(GetDlgItem(hwnd, 2011), &method[0], (int)method.size());
+            method.resize(wcslen(method.c_str()));
+            len = GetWindowTextLengthW(GetDlgItem(hwnd, 2012));
+            std::wstring compiler((size_t)std::max(0, len) + 1, L'\0');
+            GetWindowTextW(GetDlgItem(hwnd, 2012), &compiler[0], (int)compiler.size());
+            compiler.resize(wcslen(compiler.c_str()));
+            len = GetWindowTextLengthW(GetDlgItem(hwnd, 2013));
+            std::wstring compilerPath((size_t)std::max(0, len) + 1, L'\0');
+            GetWindowTextW(GetDlgItem(hwnd, 2013), &compilerPath[0], (int)compilerPath.size());
+            compilerPath.resize(wcslen(compilerPath.c_str()));
+
+            st->info.buildCommand = method;
+            st->info.compiler = compiler;
+            st->info.compilerPath = compilerPath;
+            if (method.empty()) st->info.buildMode = L"";
+            else if (_wcsicmp(method.c_str(), L"manual") == 0) st->info.buildMode = L"manual";
+            else if (method.find(L" ") != std::wstring::npos ||
+                     method.find(L".exe") != std::wstring::npos ||
+                     method.find(L"g++") != std::wstring::npos ||
+                     method.find(L"gcc") != std::wstring::npos ||
+                     method.find(L"clang") != std::wstring::npos ||
+                     method.find(L"cl ") != std::wstring::npos)
+                st->info.buildMode = L"command";
+            else
+                st->info.buildMode = L"script";
+            if (NeProjects_SetInfo(st->info)) {
+                AiNotes_SyncBuildSettings(st->info);
+                st->result = true;
+            }
+            DestroyWindow(hwnd);
+            return 0;
+        }
+        if (id == IDCANCEL) {
+            DestroyWindow(hwnd);
+            return 0;
+        }
+        break;
+    }
+    case WM_DRAWITEM: {
+        DRAWITEMSTRUCT* dis = (DRAWITEMSTRUCT*)lParam;
+        if (!dis) break;
+        AiDialogData temp = {};
+        temp.buttonCount = 1;
+        if (dis->CtlID == IDOK)
+            temp.buttons[0] = { IDOK, Ne_Ls(L"BTN_SAVE"), AiBtnTone::Blue,
+                                Ai_MeasureButtonWidth(Ne_Ls(L"BTN_SAVE")), true };
+        else if (dis->CtlID == IDCANCEL)
+            temp.buttons[0] = { IDCANCEL, Ne_Ls(L"BTN_CANCEL"), AiBtnTone::Red,
+                                Ai_MeasureButtonWidth(Ne_Ls(L"BTN_CANCEL")), true };
+        else if (dis->CtlID == 2014)
+            temp.buttons[0] = { 2014, Ne_Ls(L"AI_BUILD_SETTINGS_BROWSE"), AiBtnTone::Blue,
+                                Ai_MeasureButtonWidth(Ne_Ls(L"AI_BUILD_SETTINGS_BROWSE")), true };
+        else
+            break;
+        Ai_DrawButton(dis, &temp);
+        return TRUE;
+    }
+    case WM_CTLCOLORSTATIC:
+    case WM_CTLCOLOREDIT:
+        SetBkMode((HDC)wParam, TRANSPARENT);
+        return (INT_PTR)GetStockObject(WHITE_BRUSH);
+    case WM_CLOSE:
+        DestroyWindow(hwnd);
+        return 0;
+    case WM_NCDESTROY:
+        if (st && st->hFont) DeleteObject(st->hFont);
+        break;
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+static bool Ai_ShowBuildSettingsDialog(HWND parent)
+{
+    int64_t pid = NeProjects_GetActiveId();
+    if (!pid) return false;
+    NeProjectInfo info = {};
+    if (!NeProjects_GetInfo(pid, info))
+        return false;
+
+    HINSTANCE hi = GetModuleHandleW(NULL);
+    static bool registered = false;
+    if (!registered) {
+        WNDCLASSW wc = {};
+        wc.lpfnWndProc = Ai_BuildSettingsWndProc;
+        wc.hInstance = hi;
+        wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
+        wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
+        wc.lpszClassName = L"NSBEditAiBuildSettings";
+        RegisterClassW(&wc);
+        registered = true;
+    }
+
+    RECT pr = {}; GetWindowRect(parent, &pr);
+    RECT wr = { 0, 0, S(560), S(278) };
+    AdjustWindowRectEx(&wr, WS_POPUP | WS_CAPTION | WS_SYSMENU, FALSE,
+                       WS_EX_DLGMODALFRAME);
+    int winW = wr.right - wr.left;
+    int winH = wr.bottom - wr.top;
+    int x = pr.left + (pr.right - pr.left - winW) / 2;
+    int y = pr.top + (pr.bottom - pr.top - winH) / 2;
+
+    AiBuildSettingsState st = {};
+    st.info = info;
+    HWND dlg = CreateWindowExW(WS_EX_DLGMODALFRAME,
+        L"NSBEditAiBuildSettings", Ne_Ls(L"AI_BUILD_SETTINGS_TITLE"),
+        WS_POPUP | WS_CAPTION | WS_SYSMENU,
+        x, y, winW, winH, parent, NULL, hi, &st);
+    if (!dlg) return false;
+    EnableWindow(parent, FALSE);
+    ShowWindow(dlg, SW_SHOW);
+    SetForegroundWindow(dlg);
+    MSG m;
+    while (IsWindow(dlg) && GetMessageW(&m, NULL, 0, 0)) {
+        if (!IsDialogMessageW(dlg, &m)) {
+            TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
+    }
+    if (IsWindow(parent)) {
+        EnableWindow(parent, TRUE);
+        SetForegroundWindow(parent);
+    }
+    return st.result;
 }
 
 // ── Image helpers: clipboard image → PNG, base64/inline-RTF for the AI query ──
@@ -799,7 +1081,8 @@ static std::optional<AiAgentToolCall> Ai_ParseToolCall(const std::wstring& reply
             tool != kAiToolApplyEdit &&
             tool != kAiToolRunBuild &&
             tool != kAiToolGetErrors &&
-            tool != kAiToolUpdateNotes)
+            tool != kAiToolUpdateNotes &&
+            tool != kAiToolUpdateBuildSettings)
             return std::nullopt;
 
         AiAgentToolCall call;
@@ -3444,6 +3727,12 @@ static std::wstring Ai_AgentActivitySummary(const AiAgentToolCall& call,
         if (result.find(L"updated") != std::wstring::npos)
             return Ne_Ls(L"AI_NOTES_UPDATED");
         return Ne_Ls(L"AI_NOTES_UPDATE_FAILED");
+    }
+
+    if (call.tool == kAiToolUpdateBuildSettings) {
+        if (result.find(L"updated") != std::wstring::npos)
+            return Ne_Ls(L"AI_BUILD_SETTINGS_UPDATED");
+        return Ne_Ls(L"AI_BUILD_SETTINGS_UPDATE_FAILED");
     }
 
     if (call.tool == kAiToolReadFile) {
@@ -6458,16 +6747,19 @@ static std::wstring Ai_AgentGetBuildInfo(std::wstring& root,
         return L"[tool_error] active project not found";
     root = info.rootPath;
     command = info.buildCommand;
-    if (command.empty()) {
-        std::wstring makeit = root;
-        if (!makeit.empty() && makeit.back() != L'\\' && makeit.back() != L'/')
-            makeit += L'\\';
-        makeit += L"makeit.bat";
-        if (GetFileAttributesW(makeit.c_str()) != INVALID_FILE_ATTRIBUTES)
-            command = L"makeit.bat";
-    }
+    if (info.buildMode == L"manual")
+        return L"[tool_error] project build mode is manual; compiler commands must be supplied manually";
+    if (info.buildMode.empty())
+        return L"[tool_error] project build method is empty; ask the developer which build method to use";
+    if (info.buildMode == L"command" && info.compiler.empty() && info.compilerPath.empty())
+        return L"[tool_error] project compiler is empty; ask the developer for a compiler";
     if (root.empty() || command.empty())
         return L"[tool_error] active project has no build command";
+    if (info.buildMode == L"command" && !info.compilerPath.empty() &&
+        !info.compiler.empty()) {
+        if (command.find(info.compiler) == 0)
+            command = info.compilerPath + command.substr(info.compiler.size());
+    }
     return L"";
 }
 
@@ -6672,6 +6964,26 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
 
     std::optional<AiAgentToolCall> call = Ai_ParseToolCall(reply);
     if (!call) {
+        if (st->agentFixLoopActive) {
+            ++st->agentLoopIteration;
+            if (st->agentLoopIteration <= 12 &&
+                GetTickCount64() - st->agentLoopStartedMs <= 5 * 60 * 1000) {
+                std::wstring resend = st->agentLoopPrompt +
+                    L"\n\n[BUILD FIX CONTINUATION]\n"
+                    L"The build failed and this active fix loop requires a follow-up edit. "
+                    L"Do not stop at advice or a prose-only answer. Use get_errors if needed, "
+                    L"then emit exactly one complete apply_edit tool block that removes or "
+                    L"corrects the current build error.\n";
+                st->agentLoopPrompt = resend;
+                Ai_OperationLogAppend(hwnd,
+                    L"Fix loop: model reply lacked an edit tool; requesting apply_edit");
+                Ai_StartSendWorker(
+                    hwnd, resend, st->agentLoopOriginalPrompt,
+                    st->agentLoopModel, st->agentLoopFallback, 0,
+                    {}, {}, st->agentLoopImages, false, {}, {}, false);
+                return;
+            }
+        }
         if (st->agentCompileOncePending) {
             if (st->agentEditTransactionId > 0 &&
                 NsbAi_SaveAgentTransactionToDisk(st->agentEditTransactionId)) {
@@ -6818,6 +7130,8 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
             (path.empty() ? L"?" : path));
     } else if (call->tool == kAiToolUpdateNotes) {
         Ai_OperationLogAppend(hwnd, L"Action: Updating AI-notes.txt");
+    } else if (call->tool == kAiToolUpdateBuildSettings) {
+        Ai_OperationLogAppend(hwnd, L"Action: Updating project build settings");
     }
 
     std::wstring result;
@@ -6839,6 +7153,38 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
         result = AiNotes_Write(content)
             ? L"[update_notes] AI-notes.txt updated"
             : L"[tool_error] AI-notes.txt update failed or exceeded 32 KB";
+    }
+    else if (call->tool == kAiToolUpdateBuildSettings) {
+        int64_t pid = NeProjects_GetActiveId();
+        NeProjectInfo info = {};
+        if (!pid || !NeProjects_GetInfo(pid, info)) {
+            result = L"[tool_error] no active project";
+        } else {
+            std::wstring buildMode, buildCommand, compiler, compilerPath;
+            Ai_JsonFindStringField(call->argsJson, L"build_mode", buildMode);
+            Ai_JsonFindStringField(call->argsJson, L"build_command", buildCommand);
+            Ai_JsonFindStringField(call->argsJson, L"compiler", compiler);
+            Ai_JsonFindStringField(call->argsJson, L"compiler_path", compilerPath);
+            if (Ai_JsonFindStringField(call->argsJson, L"build_method", buildCommand) &&
+                buildCommand.empty() == false &&
+                buildMode.empty())
+                buildMode = (_wcsicmp(buildCommand.c_str(), L"manual") == 0)
+                    ? L"manual" : L"script";
+            if (!buildMode.empty()) info.buildMode = buildMode;
+            if (call->argsJson.find(L"\"build_command\"") != std::wstring::npos ||
+                call->argsJson.find(L"\"build_method\"") != std::wstring::npos)
+                info.buildCommand = buildCommand;
+            if (call->argsJson.find(L"\"compiler\"") != std::wstring::npos)
+                info.compiler = compiler;
+            if (call->argsJson.find(L"\"compiler_path\"") != std::wstring::npos)
+                info.compilerPath = compilerPath;
+            if (NeProjects_SetInfo(info)) {
+                AiNotes_SyncBuildSettings(info);
+                result = L"[update_build_settings] project build settings updated";
+            } else {
+                result = L"[tool_error] project build settings update failed";
+            }
+        }
     }
     else if (call->tool == kAiToolRunBuild) {
         st->agentCompileOncePending = false;
@@ -7497,14 +7843,18 @@ static LRESULT CALLBACK Ai_InputSubclassProc(HWND hwnd, UINT msg, WPARAM wParam,
             CHARRANGE before = {}; SendMessageW(hwnd, EM_EXGETSEL, 0, (LPARAM)&before);
             s_aiInputPasting = true;
             SendMessageW(hwnd, EM_REPLACESEL, TRUE, (LPARAM)clean.c_str());
+            SendMessageW(hwnd, EM_SETBKGNDCOLOR, 0, RGB(255,255,255));
             // Force the pasted run to solid black so text copied from a dark
             // source stays visible on the white input box.
             CHARRANGE after = {}; SendMessageW(hwnd, EM_EXGETSEL, 0, (LPARAM)&after);
             if (after.cpMax > before.cpMin) {
                 CHARFORMAT2W cf = {}; cf.cbSize = sizeof(cf);
-                cf.dwMask      = CFM_COLOR;
+                cf.dwMask      = CFM_COLOR | CFM_BACKCOLOR | CFM_FACE | CFM_SIZE | CFM_EFFECTS;
                 cf.dwEffects   = 0;
-                cf.crTextColor = RGB(0, 0, 0);
+                cf.crTextColor = RGB(30, 30, 30);
+                cf.crBackColor = RGB(255, 255, 255);
+                wcsncpy_s(cf.szFaceName, L"Segoe UI", LF_FACESIZE - 1);
+                cf.yHeight = 240;
                 CHARRANGE sel = { before.cpMin, after.cpMax };
                 SendMessageW(hwnd, EM_EXSETSEL, 0, (LPARAM)&sel);
                 SendMessageW(hwnd, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&cf);
@@ -8258,6 +8608,7 @@ static HMENU Ai_BuildMenu(const AiWindowState* st)
     Ai_AppendMenuOD(hMenu, MF_POPUP, (UINT_PTR)hModel, Ne_Ls(L"AI_MENU_MODEL"), true);
     Ai_AppendMenuOD(hMenu, MF_POPUP, (UINT_PTR)hCloud, Ne_Ls(L"AI_MENU_CLOUD"), true);
     Ai_AppendMenuOD(hMenu, MF_POPUP, (UINT_PTR)hProject, Ne_Ls(L"MENU_PROJECT"), true);
+    Ai_AppendMenuOD(hMenu, MF_STRING, IDM_AI_SETTINGS, Ne_Ls(L"AI_MENU_SETTINGS"), false);
     Ai_AppendMenuOD(hMenu, MF_POPUP, (UINT_PTR)hLog, Ne_Ls(L"AI_MENU_LOG"), true);
     Ai_AppendMenuOD(hMenu, MF_POPUP, (UINT_PTR)hHelp, Ne_Ls(L"AI_MENU_HELP"), true);
 
@@ -10092,17 +10443,19 @@ static void Ai_DoSend(HWND hwnd)
     AiChunkPlan chunkPlan = Ai_PlanBigFileChunks(prompt);
     st->chunkedActive = chunkPlan.chunked;
     std::wstring promptForModel;
+    std::wstring buildSettingsBlock = Ai_BuildSettingsPromptBlock();
     if (chunkPlan.chunked) {
         std::wstring notesText = AiNotes_Read();
         std::wstring notesBlock =
             L"[AI-NOTEBOOK: AI-notes.txt]\n"
             L"Use this durable developer context for every query. Keep notes concise and under 32 KB. "
             L"If the developer says remember, always, never, from now on, replace, or correct a convention, "
+            L"recognize the meaning in any language, including Norwegian and Greek, and "
             L"emit update_notes with complete concise AI-notes.txt content and remove superseded/stale notes.\n"
             L"[NOTEBOOK CONTENT]\n" +
             (notesText.empty() ? std::wstring(L"(empty)") : notesText) +
             L"\n[END NOTEBOOK CONTENT]\n\n";
-        promptForModel = notesBlock + webBlock + prompt;   // raw question; file context via batches
+        promptForModel = buildSettingsBlock + notesBlock + webBlock + prompt;
     } else {
         std::wstring projectCtx = Ai_BuildProjectContext(prompt, hwnd);
         std::wstring notesText = AiNotes_Read();
@@ -10113,6 +10466,7 @@ static void Ai_DoSend(HWND hwnd)
             L"Immediately remove notes that are obsolete, contradicted by the developer, superseded by a newer instruction, "
             L"or replaced by a developer correction. When the developer says to remember something, use \"we always...\", "
             L"\"from now on\", \"never do X\", \"always do Y\", or clearly replaces an old convention, update AI-notes.txt "
+            L"based on the meaning in any language, including Norwegian and Greek, "
             L"with the complete concise replacement and remove the superseded wording.\n"
             L"Use the exact tool name update_notes and the exact filename AI-notes.txt. "
             L"Send the complete new file content in the tool argument \"content\"; do not append duplicate entries.\n";
@@ -10121,7 +10475,7 @@ static void Ai_DoSend(HWND hwnd)
         else
             notesBlock += L"[NOTEBOOK CONTENT]\n" + notesText +
                           L"\n[END NOTEBOOK CONTENT]\n\n";
-        promptForModel = projectCtx + notesBlock + webBlock + prompt;
+        promptForModel = projectCtx + buildSettingsBlock + notesBlock + webBlock + prompt;
     }
 
     // Phase 1 Agent loop.  This public read-only role activates for local and
@@ -10138,10 +10492,16 @@ static void Ai_DoSend(HWND hwnd)
             L"{\"tool\":\"search\",\"query\":\"terms\"}\n"
             L"{\"tool\":\"apply_edit\",\"path\":\"relative/path\",\"content\":\"complete new UTF-8 file content\"}\n"
             L"{\"tool\":\"update_notes\",\"content\":\"complete concise UTF-8 AI-notes.txt content\"}\n"
+            L"{\"tool\":\"update_build_settings\",\"build_mode\":\"script|command|manual\",\"build_command\":\"script or exact command\",\"compiler\":\"compiler name\",\"compiler_path\":\"optional executable path\"}\n"
             L"Memory triggers: immediately update AI-notes.txt when the developer says to remember, always do this, "
             L"never do that, from now on, use this convention, replace this note, or corrects a previous convention. "
             L"When a developer query replaces or contradicts an existing note, remove the obsolete note and write the complete "
             L"replacement. Keep AI-notes.txt concise, eliminate duplicate/stale notes, and stay under 32 KB. "
+            L"Recognize memory triggers by meaning in every language, including Norwegian and Greek, not only English phrases. "
+            L"When the developer changes build method, compiler or compiler path, emit update_build_settings with the "
+            L"project values and update the matching Build settings section in AI-notes.txt. "
+            L"If build mode or build method is empty, ask the developer before compiling; if compiler is empty in "
+            L"manual or direct-command mode, ask for the compiler and never guess or silently fall back to makeit.bat.\n"
             L"After updating the notebook, explicitly tell the developer in the answer that AI-notes.txt was updated.\n"
             L"For a small change, prefer apply_edit with \"old_text\" and \"new_text\" "
             L"to replace exact existing text; do not send a truncated file. "
@@ -10504,6 +10864,17 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             WS_CHILD | WS_VISIBLE | ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL,
             S(10), S(438), S(640), S(24), hwnd, (HMENU)(UINT_PTR)IDC_AI_INPUT, GetModuleHandleW(NULL), NULL);
         if (hInput && st->hPaneFont) SendMessageW(hInput, WM_SETFONT, (WPARAM)st->hPaneFont, TRUE);
+        if (hInput) {
+            SendMessageW(hInput, EM_SETBKGNDCOLOR, 0, RGB(255,255,255));
+            CHARFORMAT2W cf = {};
+            cf.cbSize = sizeof(cf);
+            cf.dwMask = CFM_FACE | CFM_SIZE | CFM_COLOR;
+            cf.yHeight = 240;
+            wcsncpy_s(cf.szFaceName, L"Segoe UI", LF_FACESIZE - 1);
+            cf.crTextColor = RGB(30,30,30);
+            cf.dwEffects = 0;
+            SendMessageW(hInput, EM_SETCHARFORMAT, SCF_ALL, (LPARAM)&cf);
+        }
         if (hInput) Ai_SetWrapToWindow(hInput);
         // Allow very large prompts (whole files pasted for translation etc.).
         // RichEdit defaults to ~32K characters; raise it to the full 32-bit range
@@ -10885,6 +11256,12 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         case IDM_AI_SELECT_CLOUD_MODELS:
             Ai_ShowModelPickerDialog(hwnd, true);
             return 0;
+        case IDM_AI_SETTINGS:
+            if (Ai_ShowBuildSettingsDialog(hwnd)) {
+                Ai_RefreshUi(hwnd);
+                Ai_AppendLog(hwnd, Ne_Ls(L"AI_BUILD_SETTINGS_SAVED"));
+            }
+            return 0;
         case IDM_AI_LOG_CLEAR:
             if (st) {
                 // Confirm before wiping the conversation — but only when there is
@@ -11079,12 +11456,47 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
 
             if (st->agentCompileOncePending && result && !result->ok) {
                 st->agentCompileOncePending = false;
-                st->agentFixLoopActive = true;
-                st->agentFixLoopIteration = 0;
-                Ai_OperationLogAppend(hwnd,
-                    L"Fix loop: compile failed; awaiting approval for fixes");
+                std::wstring failedTitle = Ne_Ls(L"AI_BUILD_FAILED_TITLE");
+                std::wstring failedMessage = Ne_Ls(L"AI_BUILD_FAILED_MSG");
+                std::wstring repeatCommand;
+                bool buildChoice = NsbAi_ShowBuildApprovalDialog(
+                    hwnd, failedTitle, failedMessage,
+                    result->command, result->root, repeatCommand);
+                if (!buildChoice) {
+                    st->agentLoopActive = false;
+                    st->agentLoopStarted = false;
+                    st->agentFixLoopActive = false;
+                    Ai_StopThinkingTimer(hwnd);
+                    Ai_EndBusyState(hwnd);
+                    Ai_OperationLogAppend(hwnd, L"Build: cancelled after compile failure");
+                    if (result) delete result;
+                    return 0;
+                }
+                if (repeatCommand.rfind(L"__repeat__", 0) == 0) {
+                    st->agentFixLoopActive = true;
+                    st->agentFixLoopIteration = 0;
+                    Ai_OperationLogAppend(hwnd,
+                        L"Fix loop: compile failed; user chose compile and repeat");
+                } else {
+                    st->agentCompileOncePending = true;
+                    Ai_AgentStartBuild(hwnd, st, false);
+                    if (st->agentBuildRunning) {
+                        if (result) delete result;
+                        return 0;
+                    }
+                }
             } else if (st->agentCompileOncePending && result && result->ok) {
                 st->agentCompileOncePending = false;
+                Ai_StopThinkingTimer(hwnd);
+                Ai_StopLiveTypingTimer(hwnd);
+                Ai_EndBusyState(hwnd);
+                st->liveReply = L"Build succeeded.";
+                st->liveRawReply = st->liveReply;
+                st->liveTypingQueue.clear();
+                st->liveTypingDone = true;
+                Ai_CommitLiveReply(hwnd);
+                if (result) delete result;
+                return 0;
             }
 
             if (st->agentFixLoopActive) {

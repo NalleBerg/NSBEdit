@@ -756,7 +756,7 @@ void SpinnerDialog::LayoutLiveDetail()
     const int clientW = std::max(S(640), (int)rc.right);
     const int clientH = std::max(S(480), (int)rc.bottom);
     const int pad = S(20);
-    const int stripH = S(48);
+    const int stripH = S(36);
     const int headingH = S(44);
     const int stripY = clientH - stripH - S(6);
     const int detailY = pad + headingH + S(8);
@@ -771,7 +771,7 @@ void SpinnerDialog::LayoutLiveDetail()
                      clientW - pad * 2, detailH,
                      SWP_NOZORDER | SWP_NOACTIVATE);
 
-    const int spinnerSz = S(48);
+    const int spinnerSz = S(40);
     const int stopW = std::max(S(156),
         Spinner_MeasureTextWidth(m_hDialog, m_stopLabel) + S(32));
     const int stopH = S(34);
@@ -1216,8 +1216,7 @@ LRESULT CALLBACK SpinnerDialog::DialogProc(HWND hwnd, UINT uMsg, WPARAM wParam, 
             HDC hdcStatic = (HDC)wParam;
             HWND hStatic = (HWND)lParam;
             
-            SetBkMode(hdcStatic, OPAQUE);
-            SetBkColor(hdcStatic, RGB(255, 255, 255));
+            SetBkMode(hdcStatic, TRANSPARENT);
             
             // Make spinner blue
             if (pThis && (hStatic == pThis->m_hSpinnerCtrl ||

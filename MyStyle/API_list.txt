@@ -1297,6 +1297,15 @@
                                                 contradicted/stale entries and reports updates in the answer.
                                                 Remember/always/never/from-now-on/replacement/correction phrases
                                                 trigger notebook updates and replacement of old wording.
+                                                A localized Settings menu opens per-project build configuration:
+                                                build mode, build method/file/command, compiler name and optional
+                                                compiler executable/path. Empty values require explicit developer
+                                                choice and never silently fall back to makeit.bat. update_build_settings
+                                                mirrors these values in project storage and AI-notes.txt.
+                                                Repeat-build approval/save/rebuild behavior remains experimental
+                                                until second/third approval and compile stages pass runtime testing.
+                                                Spinner information-icon overlap and external/plain-text paste
+                                                formatting remain explicit runtime follow-ups.
                                                 Selecting entry N means undo transactions 1 through N in
                                                 reverse order. A detailed owner-draw Yes/Cancel dialog lists
                                                 the rollback range and affected files, and no undo writes to disk.

@@ -69,7 +69,10 @@ bool NeProjects_Init()
         "  modified      INTEGER NOT NULL DEFAULT 0,"
         "  type          TEXT    NOT NULL DEFAULT '',"
         "  build_command TEXT    NOT NULL DEFAULT '',"
-        "  run_command   TEXT    NOT NULL DEFAULT ''"
+        "  run_command   TEXT    NOT NULL DEFAULT '',"
+        "  build_mode    TEXT    NOT NULL DEFAULT '',"
+        "  compiler      TEXT    NOT NULL DEFAULT '',"
+        "  compiler_path TEXT    NOT NULL DEFAULT ''"
         ");";
     char* err = nullptr;
     if (sqlite3_exec(db, schema, NULL, NULL, &err) != SQLITE_OK) {
@@ -82,6 +85,9 @@ bool NeProjects_Init()
     Prj_AddColumnIfMissing(db, "projects", "type",          "TEXT NOT NULL DEFAULT ''");
     Prj_AddColumnIfMissing(db, "projects", "build_command", "TEXT NOT NULL DEFAULT ''");
     Prj_AddColumnIfMissing(db, "projects", "run_command",   "TEXT NOT NULL DEFAULT ''");
+    Prj_AddColumnIfMissing(db, "projects", "build_mode",    "TEXT NOT NULL DEFAULT ''");
+    Prj_AddColumnIfMissing(db, "projects", "compiler",      "TEXT NOT NULL DEFAULT ''");
+    Prj_AddColumnIfMissing(db, "projects", "compiler_path", "TEXT NOT NULL DEFAULT ''");
     // Seed build_command = "makeit.bat" for any existing project that still has
     // an unset build_command AND whose root actually contains a makeit.bat (that
     // is the NSBEdit project / any makeit-style project).  NULL/empty stays unset
@@ -107,7 +113,7 @@ bool NeProjects_Init()
             for (int64_t id : toSeed) {
                 sqlite3_stmt* up = nullptr;
                 if (sqlite3_prepare_v2(db,
-                    "UPDATE projects SET build_command='makeit.bat' WHERE id=?;",
+                    "UPDATE projects SET build_command='makeit.bat',build_mode='script' WHERE id=?;",
                     -1, &up, NULL) == SQLITE_OK) {
                     sqlite3_bind_int64(up, 1, id);
                     sqlite3_step(up);
@@ -239,7 +245,8 @@ bool NeProjects_GetInfo(int64_t id, NeProjectInfo& out)
     if (!db) return false;
     sqlite3_stmt* st = nullptr;
     if (sqlite3_prepare_v2(db,
-        "SELECT id,name,root_path,type,build_command,run_command "
+        "SELECT id,name,root_path,type,build_command,run_command,"
+        "       build_mode,compiler,compiler_path "
         "FROM projects WHERE id=?;", -1, &st, NULL) != SQLITE_OK)
         return false;
     sqlite3_bind_int64(st, 1, id);
@@ -251,6 +258,9 @@ bool NeProjects_GetInfo(int64_t id, NeProjectInfo& out)
         out.type         = Prj_U2W((const char*)sqlite3_column_text(st, 3));
         out.buildCommand = Prj_U2W((const char*)sqlite3_column_text(st, 4));
         out.runCommand   = Prj_U2W((const char*)sqlite3_column_text(st, 5));
+        out.buildMode    = Prj_U2W((const char*)sqlite3_column_text(st, 6));
+        out.compiler     = Prj_U2W((const char*)sqlite3_column_text(st, 7));
+        out.compilerPath = Prj_U2W((const char*)sqlite3_column_text(st, 8));
         found = true;
     }
     sqlite3_finalize(st);
@@ -263,14 +273,18 @@ bool NeProjects_SetInfo(const NeProjectInfo& in)
     if (!db) return false;
     sqlite3_stmt* st = nullptr;
     if (sqlite3_prepare_v2(db,
-        "UPDATE projects SET type=?,build_command=?,run_command=?,modified=? "
+        "UPDATE projects SET type=?,build_command=?,run_command=?,"
+        "build_mode=?,compiler=?,compiler_path=?,modified=? "
         "WHERE id=?;", -1, &st, NULL) != SQLITE_OK)
         return false;
     sqlite3_bind_text (st, 1, Prj_W2U(in.type).c_str(),         -1, SQLITE_TRANSIENT);
     sqlite3_bind_text (st, 2, Prj_W2U(in.buildCommand).c_str(), -1, SQLITE_TRANSIENT);
     sqlite3_bind_text (st, 3, Prj_W2U(in.runCommand).c_str(),   -1, SQLITE_TRANSIENT);
-    sqlite3_bind_int64(st, 4, (int64_t)time(NULL));
-    sqlite3_bind_int64(st, 5, in.id);
+    sqlite3_bind_text (st, 4, Prj_W2U(in.buildMode).c_str(),    -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text (st, 5, Prj_W2U(in.compiler).c_str(),     -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text (st, 6, Prj_W2U(in.compilerPath).c_str(),-1, SQLITE_TRANSIENT);
+    sqlite3_bind_int64(st, 7, (int64_t)time(NULL));
+    sqlite3_bind_int64(st, 8, in.id);
     bool ok = (sqlite3_step(st) == SQLITE_DONE);
     sqlite3_finalize(st);
     return ok;
