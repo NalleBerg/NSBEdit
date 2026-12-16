@@ -3,7 +3,7 @@
 
 # NSBEdit
 
-A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.15.12 — Experimental project build settings**
+A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.16.11 — Agent UI and repeat-build reliability work**
 
 
 ## Download
@@ -11,6 +11,8 @@ A lightweight, standalone RTF notepad and programming editor for Windows. **v202
 Just grab **[NSBEdit.exe](NSBEdit.exe)** — no installer, no extra files, no dependencies. Drop it anywhere and run it.
 
 ## Features
+
+- **Agent UI and repeat-build corrections** — live-spinner sizing reserves DPI-scaled strip height for both spinners, the elapsed timer uses buffered change-only repainting, and Agent file reads return the live open-editor buffer instead of stale disk text. Existing-file edits use exact `old_text`/`new_text` replacement; new files use full content. Very long edit loops stop after 40 turns or 15 minutes. Saving approved edits and two consecutive compile runs remain under runtime verification.
 
 - **Experimental Agent project build settings** — the AI window Settings menu opens a per-project build dialog for build method/file/command, compiler name and optional compiler executable/path. Project settings are the source of truth and are mirrored into `AI-notes.txt`. Empty values require explicit developer choices instead of guessing or silently reverting to `makeit.bat`. Repeat-build approval and multi-compile repair testing remains under runtime validation.
 

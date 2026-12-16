@@ -4497,7 +4497,8 @@ static bool NsbAi_PathMatch(const std::wstring& a, const std::wstring& b)
 
 bool NsbAi_GetInMemoryFileState(const std::wstring& fullPath,
                                 std::wstring& content,
-                                bool& wasOpen)
+                                bool& wasOpen,
+                                bool openOnly)
 {
     content.clear();
     wasOpen = false;
@@ -4524,6 +4525,7 @@ bool NsbAi_GetInMemoryFileState(const std::wstring& fullPath,
         }
         return true;
     }
+    if (openOnly) return false;
     FILE* f = nullptr;
     if (_wfopen_s(&f, fullPath.c_str(), L"rb") != 0 || !f) return false;
     fseek(f, 0, SEEK_END);

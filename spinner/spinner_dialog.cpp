@@ -316,6 +316,7 @@ void SpinnerDialog::CreateDialogWindow() {
             WS_CHILD | WS_VISIBLE | SS_ICON | SS_CENTERIMAGE,
             0, 0, 60, 60, m_hDialog, NULL, hInstance, NULL);
         SendMessageW(hIconCtrl, STM_SETICON, (WPARAM)hIcon, 0);
+        m_hIconCtrl = hIconCtrl;
     }
     
     // Add text label
@@ -334,7 +335,7 @@ void SpinnerDialog::CreateDialogWindow() {
         WS_CHILD | WS_VISIBLE | SS_CENTER,
         0, 0, 60, 52, m_hDialog, NULL, hInstance, NULL);
     
-    HFONT hSpinnerFont = Spinner_CreatePointFont(m_hDialog, 34, L"Segoe UI Symbol");
+    HFONT hSpinnerFont = Spinner_CreatePointFont(m_hDialog, 26, L"Segoe UI Symbol");
     SendMessageW(m_hSpinnerCtrl, WM_SETFONT, (WPARAM)hSpinnerFont, TRUE);
     SendMessageW(m_hSpinnerRightCtrl, WM_SETFONT, (WPARAM)hSpinnerFont, TRUE);
 
@@ -756,22 +757,27 @@ void SpinnerDialog::LayoutLiveDetail()
     const int clientW = std::max(S(640), (int)rc.right);
     const int clientH = std::max(S(480), (int)rc.bottom);
     const int pad = S(20);
-    const int stripH = S(36);
-    const int headingH = S(44);
+    const int spinnerSz = std::max(S(40),
+        Spinner_MeasureFontHeight(m_hDialog, 26, L"Segoe UI Symbol") + S(4));
+    const int stripH = std::max(S(36), spinnerSz);
+    const int headingH = S(56);
     const int stripY = clientH - stripH - S(6);
     const int detailY = pad + headingH + S(8);
     const int detailH = std::max(S(200), stripY - detailY - S(8));
 
+    if (m_hIconCtrl)
+        SetWindowPos(m_hIconCtrl, NULL, S(12), S(10),
+                     S(36), S(36),
+                     SWP_NOZORDER | SWP_NOACTIVATE);
     if (m_hTextCtrl)
-        SetWindowPos(m_hTextCtrl, NULL, pad, S(12),
-                     clientW - pad * 2, headingH,
+        SetWindowPos(m_hTextCtrl, NULL, S(54), S(10),
+                     clientW - S(54) - pad, headingH,
                      SWP_NOZORDER | SWP_NOACTIVATE);
     if (m_hDetail)
         SetWindowPos(m_hDetail, NULL, pad, detailY,
                      clientW - pad * 2, detailH,
                      SWP_NOZORDER | SWP_NOACTIVATE);
 
-    const int spinnerSz = S(40);
     const int stopW = std::max(S(156),
         Spinner_MeasureTextWidth(m_hDialog, m_stopLabel) + S(32));
     const int stopH = S(34);
@@ -817,8 +823,13 @@ void SpinnerDialog::LayoutCompletedDetail()
     const int detailY = pad + headingH + gap;
     const int buttonY = clientH - pad - buttonH;
 
+    if (m_hIconCtrl)
+        SetWindowPos(m_hIconCtrl, NULL, pad, pad,
+                     S(36), S(36),
+                     SWP_NOZORDER | SWP_NOACTIVATE);
     if (m_hTextCtrl)
-        SetWindowPos(m_hTextCtrl, NULL, pad, pad, clientW - pad * 2, headingH,
+        SetWindowPos(m_hTextCtrl, NULL, pad + S(44), pad,
+                     clientW - pad - (pad + S(44)), headingH,
                      SWP_NOZORDER | SWP_NOACTIVATE);
     if (m_hDetail)
         SetWindowPos(m_hDetail, NULL, pad, detailY, clientW - pad * 2,

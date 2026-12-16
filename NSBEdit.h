@@ -58,7 +58,8 @@ bool NsbAi_EditApprovalRequestedCompile();
 // in-memory editor tab and never write agent-proposed content to disk.
 bool NsbAi_GetInMemoryFileState(const std::wstring& fullPath,
                                 std::wstring& content,
-                                bool& wasOpen);
+                                bool& wasOpen,
+                                bool openOnly = false);
 bool NsbAi_ApplyInMemoryEdit(const std::wstring& fullPath,
                              const std::wstring& content);
 bool NsbAi_RestoreInMemoryFile(const std::wstring& fullPath,

@@ -405,6 +405,14 @@ A: The dialog auto-sizes to the text (measure-then-create), but a leading
    BMP ranges U+2190..U+2BFF, excluding the em-dash U+2014 and ellipsis U+2026).
    This over-sizes harmlessly so the full line always fits, in any language.
 
+Q: Live detail layout clips the spinners or lets the strip overlap the icon?
+A: Use LayoutLiveDetail() to reserve the strip's height from spinnerFontHeight
+   plus DPI-scaled padding, then place the icon at the heading area and the
+   Stop button centred in the bottom strip. Do not reuse the completed-detail
+   heading height for live content unless the strip and detail rectangles are
+   deliberately remeasured. The live strip pattern keeps both equal-sized
+   spinners outside the Stop button and clears the icon/text area.
+
 
 EXAMPLE PROJECT STRUCTURE
 --------------------------

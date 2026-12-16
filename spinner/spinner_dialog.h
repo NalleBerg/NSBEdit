@@ -86,6 +86,7 @@ private:
     HWND m_hDialog;
     HWND m_hSpinnerCtrl;
     HWND m_hSpinnerRightCtrl = NULL;
+    HWND m_hIconCtrl = NULL;
     HWND m_hTextCtrl;
     HWND m_hStopBtn = NULL;
     HFONT m_hStopFont = NULL;

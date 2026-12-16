@@ -4,6 +4,37 @@ Repository: NalleBerg/NSBEdit
 Branch: main
 
 TODAY'S STOP POINT
+- When work resumes tomorrow, first remind the developer to run the new-build
+  runtime test before continuing implementation.
+- Test the current build's save-and-compile behavior at runtime:
+  saving and compiling do not currently work as they should; especially,
+  multiple consecutive compile runs must be tested because saving and compiling
+  after the first run does not reliably complete the second compile.
+- The runtime test must verify the four-button edit approval appears, including
+  Reject, Copy, Compile and repeat, and Compile. It must also verify that
+  compile-repeat and compile-once save approved in-memory edits to disk and
+  perform the next build.
+- Before the first test after resume, start [NSBEdit.exe] from the project
+  workspace or installed location and exercise the SpinnerDialog live and
+  completed layouts, elapsed timer, approval dialog, save, and compile paths.
+
+- Tomorrow's implementation/release checklist:
+  1. Run NewVersion.ps1 and use the current time.
+  2. Read curver.txt and determine the publish/version values.
+  3. If the version has not changed since the last commit, add all changes
+     under the same existing version instead of creating a second version entry.
+  4. Manually update Changelog.html and CHANGELOG.md with the new version and
+     each tested change.
+  5. Update README.md for the changed behavior.
+  6. Check .\MyStyle\API_list.txt. For every listed file that changed, update
+     the matching INTERNALS/API documentation by editing MyStyle-owned files
+     only. These edits are cross-project documentation and follow the developer
+     from project to project; do not put project-specific documentation in
+     INTERNALS/API files.
+  7. Run makeit.bat with no parameters to build and package.
+  8. Commit and push to Git with a clear commit message that summarizes the
+     implemented and tested changes.
+
 - Pre-compile review is a planned improvement, not yet implemented:
   - Before compiling, the AI should perform a fast review of the exact changed
     diff and nearby source for syntax, includes, undefined symbols and obvious

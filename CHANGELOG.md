@@ -1,5 +1,13 @@
 # Changelog
 
+## v2026.12.16.11 (Agent UI and repeat-build reliability work) - 16.12.2026 11:20
+- **Live spinner sizing improved.** The live operation layout reserves enough strip height for the spinner controls and keeps the blue/white information icon clear of the waiting text and animation.
+- **Elapsed timer repaint corrected.** The timer text control now uses a buffered, change-only repaint path so elapsed-time updates do not blink or repaint unchanged text.
+- **Agent reads use the open editor buffer.** Read-file results for in-memory tabs now report the live editor text and no longer fall back to stale disk content.
+- **Existing-file patches use exact text replacement.** The Agent protocol now distinguishes existing-file `old_text`/`new_text` edits from full-content creation and includes the open-buffer state in read results.
+- **Agent recovery limits are explicit.** Very long Agent edit loops stop after 40 turns or 15 minutes with an incomplete-request result instead of presenting a successful-looking final answer.
+- **Known runtime test remains open.** Saving approved edits and starting a second consecutive compile has not yet been proven reliable. The save/compile and four-button repeat-build round trip must be retested before this behavior is considered complete.
+
 ## v2026.12.15.12 (Experimental project build settings) - 15.12.2026 12:00
 - **Project build settings are available.** The AI window now has a localized Settings menu entry with project build method/file/command, compiler name and optional compiler executable/path fields. The active project provides the source of truth, while AI-notes.txt mirrors the build values.
 - **Compile settings do not guess.** Empty build method, command/file or compiler values require explicit developer choice; existing projects do not silently fall back to makeit.bat.

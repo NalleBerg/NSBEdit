@@ -973,3 +973,25 @@ v2026.11.04.10 - MILESTONE: any model understands an image (vision OR describe-t
        when an approval dialog becomes visible. The loop remains silent for tool
        errors/rejected/no-change responses.
 
+  10) LIVE TIMER AND EDIT-BUFFER RELIABILITY - ollama_ai.cpp / NSBEdit.cpp
+     - The elapsed-time STATIC control is double-buffered with a dedicated
+       WM_ERASEBKGND/WM_PAINT subclass. Ai_SetThinkingStatusText compares the
+       displayed text before SetWindowTextW; unchanged text is not invalidated.
+       This pattern prevents visible blinking when the 1-second thinking timer
+       runs.
+     - Agent read_file is open-buffer-aware. It calls
+       NsbAi_GetInMemoryFileState(fullPath, content, wasOpen, true) before
+       falling back to disk. Open tabs therefore expose their live editor text,
+       and read_file labels such content as "(open editor buffer)".
+     - Agent apply_edit existing-file mode requires exact old_text/new_text.
+       Full content is accepted only when creating a missing file. NsbAi's
+       in-memory edit bridge is shared with approval/undo and never saves disk
+       automatically.
+     - Approved Agent loops are bounded to 40 turns and 15 minutes. Reaching
+       either limit ends the loop explicitly and reports that the request is
+       incomplete instead of presenting a success-shaped answer.
+     - Current unresolved runtime issue: save-to-disk followed by repeated
+       consecutive build runs has not been proven reliable. The test sequence
+       must verify both approved-edit disk save and a second compile after the
+       first build. The result is not claimed complete until runtime-tested.
+

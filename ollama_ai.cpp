@@ -879,6 +879,7 @@ struct AiWindowState {
     bool agentBuildRunning = false;
     bool agentFixLoopActive = false;
     int agentFixLoopIteration = 0;
+    bool agentFixVerificationActive = false;
     bool agentCompileOncePending = false;
     bool agentAppliedEdit = false;
     int64_t agentEditTransactionId = 0;
@@ -3603,13 +3604,59 @@ static std::wstring Ai_FormatThinkingStatusText(const AiWindowState* st)
     return std::wstring(Ne_Ls(L"AI_LAST_QUERY_USED")) + L" 00:00:00";
 }
 
+static LRESULT CALLBACK Ai_TimerStatusSubclassProc(HWND hwnd, UINT msg, WPARAM wParam,
+                                                   LPARAM lParam, UINT_PTR id, DWORD_PTR)
+{
+    if (msg == WM_ERASEBKGND) return 1;
+    if (msg == WM_PAINT) {
+        PAINTSTRUCT ps = {};
+        HDC dc = BeginPaint(hwnd, &ps);
+        RECT rc = {};
+        GetClientRect(hwnd, &rc);
+        int width = rc.right - rc.left;
+        int height = rc.bottom - rc.top;
+        if (width > 0 && height > 0) {
+            HDC buffer = CreateCompatibleDC(dc);
+            HBITMAP bitmap = buffer ? CreateCompatibleBitmap(dc, width, height) : NULL;
+            HGDIOBJ oldBitmap = bitmap ? SelectObject(buffer, bitmap) : NULL;
+            HDC target = bitmap ? buffer : dc;
+            FillRect(target, &rc, GetSysColorBrush(COLOR_WINDOW));
+            SetBkMode(target, TRANSPARENT);
+            SetTextColor(target, GetSysColor(COLOR_WINDOWTEXT));
+            HFONT font = (HFONT)SendMessageW(hwnd, WM_GETFONT, 0, 0);
+            HGDIOBJ oldFont = font ? SelectObject(target, font) : NULL;
+            int length = GetWindowTextLengthW(hwnd);
+            std::wstring text((size_t)length + 1, L'\0');
+            GetWindowTextW(hwnd, &text[0], length + 1);
+            DrawTextW(target, text.c_str(), -1, &rc, DT_RIGHT | DT_NOPREFIX);
+            if (oldFont) SelectObject(target, oldFont);
+            if (bitmap) {
+                BitBlt(dc, 0, 0, width, height, buffer, 0, 0, SRCCOPY);
+                SelectObject(buffer, oldBitmap);
+                DeleteObject(bitmap);
+            }
+            if (buffer) DeleteDC(buffer);
+        }
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+    if (msg == WM_NCDESTROY)
+        RemoveWindowSubclass(hwnd, Ai_TimerStatusSubclassProc, id);
+    return DefSubclassProc(hwnd, msg, wParam, lParam);
+}
+
 static void Ai_SetThinkingStatusText(HWND hwnd)
 {
     AiWindowState* st = (AiWindowState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     if (!st) return;
     HWND hStatus = st->hStatusTimer ? st->hStatusTimer : GetDlgItem(hwnd, IDC_AI_STATUS_TIMER);
     if (!hStatus) return;
-    SetWindowTextW(hStatus, Ai_FormatThinkingStatusText(st).c_str());
+    std::wstring text = Ai_FormatThinkingStatusText(st);
+    int length = GetWindowTextLengthW(hStatus);
+    std::wstring current((size_t)length + 1, L'\0');
+    GetWindowTextW(hStatus, &current[0], length + 1);
+    current.resize((size_t)length);
+    if (current != text) SetWindowTextW(hStatus, text.c_str());
 }
 
 // While the model is being queried (spinner visible, nothing streamed yet), show a
@@ -5597,6 +5644,8 @@ static bool Ai_TryDeterministicExactReplace(HWND hwnd, AiWindowState* st)
         st->agentLoopStarted = false;
         st->agentFixLoopActive = false;
         st->agentFixLoopIteration = 0;
+        st->agentFixVerificationActive = false;
+        st->agentFixVerificationActive = false;
         st->agentCompileOncePending = false;
         st->liveReply = Ne_Ls(result.find(L"rejected") != std::wstring::npos
             ? L"AI_EDIT_REJECTED_FINAL"
@@ -6952,6 +7001,29 @@ static bool Ai_PromptRequestsEdit(const std::wstring& prompt)
            lower.find(L"step 9b.") != std::wstring::npos;
 }
 
+static constexpr unsigned int kAiAgentMaxTurns = 40;
+static constexpr ULONGLONG kAiAgentMaxDurationMs = 15ULL * 60 * 1000;
+
+static void Ai_StopAgentLoopAtLimit(HWND hwnd, AiWindowState* st)
+{
+    st->agentLoopActive = false;
+    st->agentLoopStarted = false;
+    st->agentFixLoopActive = false;
+    st->agentFixVerificationActive = false;
+    st->agentCompileOncePending = false;
+    Ai_StopThinkingTimer(hwnd);
+    Ai_StopLiveTypingTimer(hwnd);
+    Ai_OperationLogAppend(hwnd, L"Agent stopped: iteration or time limit reached");
+    Ai_EndBusyState(hwnd);
+    Ai_SetThinkingStatusText(hwnd);
+    st->liveReply = Ne_Ls(L"AI_AGENT_LIMIT_INCOMPLETE");
+    st->liveRawReply = st->liveReply;
+    st->liveTypingQueue.clear();
+    st->liveTypingDone = true;
+    st->liveTypingFinalRendered = false;
+    Ai_CommitLiveReply(hwnd);
+}
+
 static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
                                 const std::wstring& reply)
 {
@@ -6964,16 +7036,34 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
 
     std::optional<AiAgentToolCall> call = Ai_ParseToolCall(reply);
     if (!call) {
+        if (st->agentFixVerificationActive) {
+            st->agentFixVerificationActive = false;
+            st->agentLoopActive = false;
+            st->agentLoopStarted = false;
+            Ai_StopThinkingTimer(hwnd);
+            Ai_StopLiveTypingTimer(hwnd);
+            Ai_EndBusyState(hwnd);
+            Ai_SetThinkingStatusText(hwnd);
+            st->liveReply = reply.empty() ? L"Build succeeded." : reply;
+            st->liveRawReply = st->liveReply;
+            st->liveTypingQueue.clear();
+            st->liveTypingDone = true;
+            Ai_CommitLiveReply(hwnd);
+            return;
+        }
         if (st->agentFixLoopActive) {
             ++st->agentLoopIteration;
-            if (st->agentLoopIteration <= 12 &&
-                GetTickCount64() - st->agentLoopStartedMs <= 5 * 60 * 1000) {
+            if (st->agentLoopIteration <= kAiAgentMaxTurns &&
+                GetTickCount64() - st->agentLoopStartedMs <= kAiAgentMaxDurationMs) {
                 std::wstring resend = st->agentLoopPrompt +
                     L"\n\n[BUILD FIX CONTINUATION]\n"
                     L"The build failed and this active fix loop requires a follow-up edit. "
                     L"Do not stop at advice or a prose-only answer. Use get_errors if needed, "
-                    L"then emit exactly one complete apply_edit tool block that removes or "
-                    L"corrects the current build error.\n";
+                    L"then emit exactly one patchwise apply_edit tool block that both removes or "
+                    L"corrects the current build error and advances the complete original request:\n" +
+                    st->agentLoopOriginalPrompt +
+                    L"\n"
+                    L"Do not stop after a partial compile fix. Read exact source ranges and use old_text/new_text.\n";
                 st->agentLoopPrompt = resend;
                 Ai_OperationLogAppend(hwnd,
                     L"Fix loop: model reply lacked an edit tool; requesting apply_edit");
@@ -6983,6 +7073,8 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
                     {}, {}, st->agentLoopImages, false, {}, {}, false);
                 return;
             }
+            Ai_StopAgentLoopAtLimit(hwnd, st);
+            return;
         }
         if (st->agentCompileOncePending) {
             if (st->agentEditTransactionId > 0 &&
@@ -7029,11 +7121,9 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
             return;
         if (Ai_PromptRequestsEdit(st->agentLoopOriginalPrompt)) {
             ++st->agentLoopIteration;
-            if (st->agentLoopIteration > 12 ||
-                GetTickCount64() - st->agentLoopStartedMs > 5 * 60 * 1000) {
-                st->agentLoopActive = false;
-                st->agentLoopStarted = false;
-                Ai_AppendLog(hwnd, L"[Agent] stopped: iteration or time limit reached");
+            if (st->agentLoopIteration > kAiAgentMaxTurns ||
+                GetTickCount64() - st->agentLoopStartedMs > kAiAgentMaxDurationMs) {
+                Ai_StopAgentLoopAtLimit(hwnd, st);
                 return;
             }
             std::wstring resend =
@@ -7066,11 +7156,9 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
     }
 
     ++st->agentLoopIteration;
-    if (st->agentLoopIteration > 12 ||
-        GetTickCount64() - st->agentLoopStartedMs > 5 * 60 * 1000) {
-        st->agentLoopActive = false;
-        st->agentLoopStarted = false;
-        Ai_AppendLog(hwnd, L"[Agent] stopped: iteration or time limit reached");
+    if (st->agentLoopIteration > kAiAgentMaxTurns ||
+        GetTickCount64() - st->agentLoopStartedMs > kAiAgentMaxDurationMs) {
+        Ai_StopAgentLoopAtLimit(hwnd, st);
         return;
     }
 
@@ -7084,24 +7172,6 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
     if (Ai_JsonFindStringField(call->argsJson, L"query", query))
         toolDetail += L" — query: " + query;
     Ai_OperationLogAppend(hwnd, toolDetail);
-
-    if (call->tool == kAiToolApplyEdit) {
-        std::wstring editPath;
-        Ai_JsonFindStringField(call->argsJson, L"path", editPath);
-        for (const std::wstring& completedPath : st->agentApprovedPaths) {
-            if (!editPath.empty() && editPath == completedPath) {
-                st->agentLoopActive = false;
-                st->agentLoopStarted = false;
-                Ai_StopThinkingTimer(hwnd);
-                Ai_OperationLogAppend(hwnd, std::wstring(L"Answer: ") +
-                    Ne_Ls(L"AI_EDIT_APPLIED_FINAL"));
-                Ai_OperationLogAppend(hwnd, L"100% - Complete");
-                Ai_EndBusyState(hwnd);
-                Ai_SetThinkingStatusText(hwnd);
-                return;
-            }
-        }
-    }
 
     if (call->tool == kAiToolReadFile) {
         std::wstring path;
@@ -7203,6 +7273,38 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
     Ai_OperationLogAppend(hwnd, L"Tool result: " + result);
 
     if (call->tool == kAiToolApplyEdit &&
+        result.find(L"[tool_error] old_text not found") != std::wstring::npos) {
+        std::wstring failedPath;
+        Ai_JsonFindStringField(call->argsJson, L"path", failedPath);
+        if (failedPath.empty()) failedPath = L"the target file";
+
+        st->agentTranscript.push_back({
+            AiAgentTranscriptKind::ToolResult, result
+        });
+        if (st->agentLoopIteration <= kAiAgentMaxTurns &&
+            GetTickCount64() - st->agentLoopStartedMs <= kAiAgentMaxDurationMs) {
+            std::wstring resend = st->agentLoopPrompt +
+                L"\n\n[OLD_TEXT RETRY RECOVERY]\n"
+                L"The previous apply_edit failed because old_text was not found. "
+                L"Do not repeat the same full-file or stale old_text. "
+                L"Call read_file for " + failedPath +
+                L" with a small exact line range around the section that must change, "
+                L"including the nearest stable context, then emit exactly one apply_edit "
+                L"using old_text/new_text copied exactly from that fresh read. "
+                L"If the requested change needs a line outside the first range, read "
+                L"the exact next range before editing. Never emit raw patch text.\n";
+            st->agentLoopPrompt = resend;
+            Ai_StartSendWorker(
+                hwnd, resend, st->agentLoopOriginalPrompt,
+                st->agentLoopModel, st->agentLoopFallback, 0,
+                {}, {}, st->agentLoopImages, false, {}, {}, false);
+            return;
+        }
+        Ai_StopAgentLoopAtLimit(hwnd, st);
+        return;
+    }
+
+    if (call->tool == kAiToolApplyEdit &&
         result.find(L"approved and applied") != std::wstring::npos &&
         st->agentFixLoopActive &&
         st->agentBuildRunning) {
@@ -7242,6 +7344,7 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
             st->agentFixLoopActive = false;
             st->agentFixLoopIteration = 0;
             st->agentCompileOncePending = false;
+            st->agentFixVerificationActive = false;
             st->agentLoopActive = false;
             st->agentLoopStarted = false;
             Ai_StopThinkingTimer(hwnd);
@@ -7275,8 +7378,8 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
         });
 
         ++st->agentLoopIteration;
-        if (st->agentLoopIteration > 12 ||
-            GetTickCount64() - st->agentLoopStartedMs > 5 * 60 * 1000) {
+        if (st->agentLoopIteration > kAiAgentMaxTurns ||
+            GetTickCount64() - st->agentLoopStartedMs > kAiAgentMaxDurationMs) {
             st->agentLoopActive = false;
             st->agentLoopStarted = false;
             Ai_StopThinkingTimer(hwnd);
@@ -9481,9 +9584,13 @@ static std::wstring Ai_AgentApplyEdit(HWND hwnd, AiWindowState* st,
 
     std::wstring content;
     if (Ai_JsonFindStringField(argsJson, L"content", content)) {
-        // Full-file replacement.
-        if (creatingFile)
+        if (creatingFile) {
             before.clear();
+        } else {
+            Ai_OperationLogAppend(hwnd,
+                L"Blocked: existing file apply_edit requires old_text/new_text");
+            return L"[tool_error] existing-file apply_edit requires old_text/new_text";
+        }
     } else {
         std::wstring oldText, newText;
         if (!Ai_JsonFindStringField(argsJson, L"old_text", oldText) ||
@@ -9596,6 +9703,7 @@ static std::wstring Ai_AgentApplyEdit(HWND hwnd, AiWindowState* st,
     if (NsbAi_EditApprovalRequestedContinue() && st) {
         st->agentFixLoopActive = true;
         st->agentFixLoopIteration = 0;
+        st->agentFixVerificationActive = false;
         Ai_OperationLogAppend(hwnd, L"Fix loop: compile and repeat until success");
     }
     if (NsbAi_EditApprovalRequestedCompile() && st)
@@ -9644,6 +9752,11 @@ static std::wstring Ai_AgentApplyEdit(HWND hwnd, AiWindowState* st,
         return L"[tool_error] could not record edit transaction";
     Ai_RefreshUndoHistory(hwnd);
 
+    if (st && st->agentFixVerificationActive) {
+        st->agentFixLoopActive = true;
+        st->agentFixLoopIteration = 0;
+    }
+
     if (st && st->agentFixLoopActive) {
         if (!NsbAi_SaveAgentTransactionToDisk(st->agentEditTransactionId)) {
             st->agentFixLoopActive = false;
@@ -9652,7 +9765,7 @@ static std::wstring Ai_AgentApplyEdit(HWND hwnd, AiWindowState* st,
         }
         Ai_AgentStartBuild(hwnd, st, false);
     }
-    return L"[apply_edit] approved and applied in memory (not saved to disk)";
+    return L"[apply_edit] approved and applied; compile choices save approved changes to disk before rebuilding";
 }
 
 static std::wstring Ai_AgentReadFile(const std::wstring& argsJson)
@@ -9675,8 +9788,12 @@ static std::wstring Ai_AgentReadFile(const std::wstring& argsJson)
         return L"[tool_error] file escapes active project";
 
     std::wstring content;
-    if (!NeProjects_ReadTextFile(full, content, 1024 * 1024))
+    bool wasOpen = false;
+    if (!NsbAi_GetInMemoryFileState(full, content, wasOpen, true) &&
+        !NeProjects_ReadTextFile(full, content, 1024 * 1024))
         return L"[tool_error] file could not be read as text";
+    if (content.size() > 1024 * 1024)
+        return L"[tool_error] file exceeds read limit";
 
     long long start = 1, end = 0;
     Ai_JsonFindIntField(argsJson, L"start", start);
@@ -9698,7 +9815,8 @@ static std::wstring Ai_AgentReadFile(const std::wstring& argsJson)
         pos = nl + 1;
     }
 
-    std::wstring out = L"[read_file] " + rel + L"\r\n";
+    std::wstring out = L"[read_file] " + rel +
+        (wasOpen ? L" (open editor buffer)\r\n" : L"\r\n");
     long long actualStart = start;
     long long actualEnd = std::min(end, (long long)lines.size());
     if (actualStart > actualEnd) return out + L"(empty range)\r\n";
@@ -10490,7 +10608,8 @@ static void Ai_DoSend(HWND hwnd)
             L"{\"tool\":\"list_dir\",\"path\":\"relative/path\"}\n"
             L"{\"tool\":\"read_file\",\"path\":\"relative/path\",\"start\":1,\"end\":200}\n"
             L"{\"tool\":\"search\",\"query\":\"terms\"}\n"
-            L"{\"tool\":\"apply_edit\",\"path\":\"relative/path\",\"content\":\"complete new UTF-8 file content\"}\n"
+            L"{\"tool\":\"apply_edit\",\"path\":\"relative/path\",\"old_text\":\"exact existing text\",\"new_text\":\"replacement text\"}\n"
+            L"{\"tool\":\"apply_edit\",\"path\":\"new/relative/path\",\"content\":\"complete new file content\"}\n"
             L"{\"tool\":\"update_notes\",\"content\":\"complete concise UTF-8 AI-notes.txt content\"}\n"
             L"{\"tool\":\"update_build_settings\",\"build_mode\":\"script|command|manual\",\"build_command\":\"script or exact command\",\"compiler\":\"compiler name\",\"compiler_path\":\"optional executable path\"}\n"
             L"Memory triggers: immediately update AI-notes.txt when the developer says to remember, always do this, "
@@ -10500,11 +10619,14 @@ static void Ai_DoSend(HWND hwnd)
             L"Recognize memory triggers by meaning in every language, including Norwegian and Greek, not only English phrases. "
             L"When the developer changes build method, compiler or compiler path, emit update_build_settings with the "
             L"project values and update the matching Build settings section in AI-notes.txt. "
+            L"In a compile-and-repeat request, complete the original feature request before stopping. "
+            L"Do not finish after only removing or correcting the compile error. Emit all required patchwise "
+            L"apply_edit changes for the original feature, approve/save each patch, and compile again.\n"
             L"If build mode or build method is empty, ask the developer before compiling; if compiler is empty in "
             L"manual or direct-command mode, ask for the compiler and never guess or silently fall back to makeit.bat.\n"
             L"After updating the notebook, explicitly tell the developer in the answer that AI-notes.txt was updated.\n"
-            L"For a small change, prefer apply_edit with \"old_text\" and \"new_text\" "
-            L"to replace exact existing text; do not send a truncated file. "
+            L"For an existing file, apply_edit requires \"old_text\" and \"new_text\" "
+            L"to replace exact current text from read_file; content is only for new files. "
             L"For a comment at the first line, replace the first existing line or header "
             L"prefix with the comment plus that exact text. You must perform the edit; "
             L"do not explain how the developer should edit it manually.\n"
@@ -10685,6 +10807,7 @@ static void Ai_StopSend(HWND hwnd)
     st->agentLoopIteration = 0;
     st->agentFixLoopActive = false;
     st->agentFixLoopIteration = 0;
+    st->agentFixVerificationActive = false;
     st->agentCompileOncePending = false;
     NeAiClient_RequestCancel();
 
@@ -10918,6 +11041,7 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             WS_CHILD | WS_VISIBLE | SS_RIGHT,
             S(10), S(470), S(240), S(22), hwnd, (HMENU)(UINT_PTR)IDC_AI_STATUS_TIMER, GetModuleHandleW(NULL), NULL);
         if (hStatusTimer && st->hFont) SendMessageW(hStatusTimer, WM_SETFONT, (WPARAM)st->hFont, TRUE);
+        if (hStatusTimer) SetWindowSubclass(hStatusTimer, Ai_TimerStatusSubclassProc, 1, 0);
 
         HWND hOperationLog = CreateWindowExW(0, L"BUTTON",
             Ne_Ls(L"AI_OPERATION_LOG_BTN"),
@@ -11505,16 +11629,26 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                         NeAgentEdits_SetBuildOk(st->agentEditTransactionId, true);
                     st->agentFixLoopActive = false;
                     st->agentFixLoopIteration = 0;
-                    Ai_OperationLogAppend(hwnd, L"Fix loop: build succeeded");
-                    Ai_StopThinkingTimer(hwnd);
-                    Ai_StopLiveTypingTimer(hwnd);
-                    Ai_EndBusyState(hwnd);
-                    Ai_SetThinkingStatusText(hwnd);
-                    st->liveReply = L"Build succeeded.";
-                    st->liveRawReply = st->liveReply;
-                    st->liveTypingQueue.clear();
-                    st->liveTypingDone = true;
-                    Ai_CommitLiveReply(hwnd);
+                    st->agentFixVerificationActive = true;
+                    Ai_OperationLogAppend(hwnd,
+                        L"Fix loop: build succeeded; verify the complete original developer request");
+                    st->agentTranscript.push_back({
+                        AiAgentTranscriptKind::ToolResult,
+                        L"[feature verification] build succeeded; verify the complete original developer request"
+                    });
+                    std::wstring verify =
+                        st->agentLoopPrompt +
+                        L"\n\n[FEATURE COMPLETION VERIFICATION]\n"
+                        L"The build succeeded. Now verify the complete original developer request, not only that the compiler error disappeared. "
+                        L"Original request:\n" + st->agentLoopOriginalPrompt + L"\n"
+                        L"If the requested feature is still missing or incomplete, emit exactly one patchwise apply_edit tool block now. "
+                        L"If the original request is fully implemented, return a normal final answer without any tool block.\n";
+                    st->agentLoopPrompt = verify;
+                    Ai_StartSendWorker(
+                        hwnd, verify, st->agentLoopOriginalPrompt,
+                        st->agentLoopModel, st->agentLoopFallback, 0,
+                        {}, {}, st->agentLoopImages,
+                        false, {}, {}, false);
                     return 0;
                 }
 
@@ -11632,6 +11766,10 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         }
         if (st && st->agentLoopActive && result && result->ok) {
             Ai_RunAgentLoopTurn(hwnd, st, result->reply);
+            if (!st->agentLoopActive && st->liveTypingFinalRendered) {
+                delete result;
+                return 0;
+            }
             if (st->agentLoopActive) {
                 delete result;
                 return 0;

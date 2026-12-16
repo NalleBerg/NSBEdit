@@ -1,6 +1,17 @@
 <h2 style="text-align: center; background-color: #e8f4f8; padding: 15px; border-radius: 5px; margin-bottom: 20px;"><span style="color: #0066cc;">&#x1F4DD; NSBEdit &mdash; Standalone RTF Notepad and Programming Editor</span></h2>
 <h3 style="text-align: center;">&nbsp;</h3>
-<p style="text-align: center; font-size: 14px; color: #666; margin-bottom: 30px;"><strong>Latest Update:</strong> 15 December 2026 &mdash; 15.12.2026 (12:00)<br />Lightweight portable RTF notepad and programming editor for Windows. Drop the exe anywhere and run.</p>
+<p style="text-align: center; font-size: 14px; color: #666; margin-bottom: 30px;"><strong>Latest Update:</strong> 16 December 2026 &mdash; 16.12.2026 (11:20)<br />Lightweight portable RTF notepad and programming editor for Windows. Drop the exe anywhere and run.</p>
+
+<h3 style="text-align: center;"><span style="color: #ff0000;">NSBEdit Version 2026.12.16.11 (Agent UI and repeat-build reliability work)</span></h3>
+<p><strong>Agent UI and edit-flow corrections (16.12.2026 11:20):</strong></p>
+<ul>
+<li><strong>Spinner layout corrected.</strong> The live strip reserves sufficient DPI-scaled height for both spinner controls and keeps the information icon clear of waiting text.</li>
+<li><strong>Elapsed timer no longer blinks.</strong> Timer text is repainted through a buffered change-only control path instead of visibly invalidating unchanged text.</li>
+<li><strong>Open-editor reads are authoritative.</strong> Agent read-file operations use the live in-memory buffer for open tabs, while unopen files are read from disk.</li>
+<li><strong>Patch protocol clarified.</strong> Existing files require exact <code>old_text</code>/<code>new_text</code> replacements; full content is reserved for new-file creation.</li>
+<li><strong>Long loops stop explicitly.</strong> Agent edit loops stop after 40 turns or 15 minutes instead of returning an incomplete result as success.</li>
+<li><strong>Runtime test remains open.</strong> Saving and compiling consecutive approved edits, including a second compile, still requires an installed/runtime round-trip test.</li>
+</ul>
 
 <h3 style="text-align: center;"><span style="color: #ff0000;">NSBEdit Version 2026.12.15.12 (Experimental project build settings)</span></h3>
 <p><strong>AI build-settings milestone (15.12.2026 12:00):</strong></p>
