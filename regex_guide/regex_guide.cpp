@@ -41,6 +41,7 @@ enum class GuideBtnTone {
 
 struct GuideState {
     HWND hWindow = nullptr;
+    HWND parent = nullptr;
     HWND hTitle = nullptr;
     HWND hLabel = nullptr;
     HWND hSearch = nullptr;
@@ -775,6 +776,7 @@ static LRESULT CALLBACK Guide_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
         st = new GuideState();
         st->hWindow = hwnd;
         if (cfg) {
+            st->parent = cfg->parent;
             st->postQuitOnDestroy = cfg->postQuitOnDestroy;
             st->titleText = cfg->title ? cfg->title : L"Regex Reference Guide";
             st->labelText = cfg->label ? cfg->label : L"Containing";
@@ -895,6 +897,7 @@ static LRESULT CALLBACK Guide_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
         break;
     case WM_DESTROY:
         if (st) {
+            HWND restoreParent = st->parent;
             if (st->hSearch) RemoveWindowSubclass(st->hSearch, Guide_SearchSubclass, 1);
             if (st->hButton) RemoveWindowSubclass(st->hButton, Guide_ClearBtnProc, 1);
             if (st->hView) RemoveWindowSubclass(st->hView, Guide_ViewSubclass, 1);
@@ -910,6 +913,9 @@ static LRESULT CALLBACK Guide_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
             }
             if (shouldQuit) {
                 PostQuitMessage(0);
+            }
+            if (restoreParent && IsWindow(restoreParent)) {
+                SetForegroundWindow(restoreParent);
             }
         }
         return 0;

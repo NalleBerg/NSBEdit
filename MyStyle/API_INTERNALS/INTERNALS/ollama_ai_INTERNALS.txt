@@ -183,6 +183,31 @@ FILES:
     Log Clear confirmations. When cleared with Yes, the caller restores AI-window
     focus explicitly and keeps the editor from receiving it as a side effect.
 
+  AI window Help menu and focus ownership:
+    - The AI Help popup deliberately mirrors the editor Help menu: Keyboard
+      Shortcuts, Regex Guide, separator, and About NSBEdit.
+    - Menu IDs from ollama_ai.cpp route through the main editor message pump with
+      the AI window HWND passed as lParam. The main editor must not become the
+      modal parent; use the AI window as parent for these three dialog opens.
+    - Dialog close/restoration must re-enable and foreground the AI window, not
+      the editor. Keep the AI window HWND in AiWindowState::hEditorParent (or
+      equivalent) and restore that exact window after modal loop/WM_DESTROY.
+    - Do not leave '&' accelerator characters in localized visible menu labels.
+      The ampersand may be used in internal GTK-style strings elsewhere, but
+      owner-draw menu text shown by the AI window must present the visible label
+      exactly as localized.
+
+  AI toolbar availability:
+    - The AI button is a normal toolbar mode control; its visibility is governed
+      only by the current rich/plain/code mode.
+    - Do not use a one-time Ollama responsiveness result to permanently hide the
+      control. The AI window owns its provider readiness handling and may show
+      setup/sign-in state after opening.
+    - Build approval actions are provider-neutral Continue choices. "Compile"
+      wording is not shown as the primary UI label; localize Continue once and
+      Continue and repeat/Continue and repeat build consistently in buttons,
+      explanations, tips and review messages.
+
   AI notebook memory:
     - AiNotes_GetPath() resolves AI-notes.txt under the active project root.
       If no project is active, it falls back beside NSBEdit.exe.

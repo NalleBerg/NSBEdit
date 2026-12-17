@@ -1,5 +1,15 @@
 # Changelog
 
+## v2026.12.17.12 (Edition 5 experimental — first alpha milestone) - 17.12.2026 12:21
+- **Edition 5 begins as an experimental alpha.** This is the first Edition 5 publication and should be considered an alpha release: Agent features are usable but remain under active runtime testing and may contain remaining edge cases.
+- **AI button remains available.** The editor no longer hides the AI toolbar control behind a single Ollama startup probe. It stays visible in supported rich-text, plain-text and code toolbar modes even when Ollama is slow or unavailable at startup.
+- **AI Help menu is complete.** The AI window Help menu now provides Keyboard Shortcuts, Regex Guide and About NSBEdit, matching the editor's Help menu structure.
+- **Help dialogs preserve AI focus.** Opening Keyboard Shortcuts, Regex Guide or About from the AI window keeps the AI window as the help dialog parent. Closing a dialog restores AI-window foreground focus instead of activating the editor.
+- **Visible Help labels have no stray ampersands.** Menu accelerator ampersands are removed from all 14 locale Help labels, while the editor menu behavior remains unchanged.
+- **Edition marker changed to Edition 5 experimental.** The About dialog now reports Edition 5, experimental in English and natural localized equivalents in every supported locale.
+- **Agent build actions use Continue wording.** Compile and Compile-and-repeat labels are renamed to Continue once and Continue and repeat build in English and localized equivalents, with matching approval, tooltip and status explanations.
+- **Quick regression build completed.** The Edition 5 experimental package was compiled and packaged for installed-version testing.
+
 ## v2026.12.16.11 (Agent UI and repeat-build reliability work) - 16.12.2026 11:20
 - **Live spinner sizing improved.** The live operation layout reserves enough strip height for the spinner controls and keeps the blue/white information icon clear of the waiting text and animation.
 - **Elapsed timer repaint corrected.** The timer text control now uses a buffered, change-only repaint path so elapsed-time updates do not blink or repaint unchanged text.

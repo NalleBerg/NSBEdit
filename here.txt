@@ -3,6 +3,22 @@ Written: 2026-12-15
 Repository: NalleBerg/NSBEdit
 Branch: main
 
+MILESTONE 2026-12-17
+- Edition 5 experimental/alpha milestone is complete for publication.
+- New version: 2026.12.17.12.
+- The AI button stays visible even if the Ollama startup check is temporarily
+  unavailable.
+- All 14 locales plus the fallback locale now use Continue instead of Compile
+  for the Agent build approval actions, with matching explanation/tooltip text.
+- The AI window Help menu now matches the editor Help menu: Keyboard Shortcuts,
+  Regex Guide and About NSBEdit.
+- Ampersand accelerator characters were removed from the visible menu labels.
+- Keyboard Shortcuts, Regex Guide and About open from the AI window without
+  transferring focus to the editor and restore AI-window focus when closed.
+- About -> Edition now says Edition 5, experimental in every locale.
+- The next publication step is to run makeit.bat, commit and push the completed
+  experimental milestone.
+
 TODAY'S STOP POINT
 - When work resumes tomorrow, first remind the developer to run the new-build
   runtime test before continuing implementation.

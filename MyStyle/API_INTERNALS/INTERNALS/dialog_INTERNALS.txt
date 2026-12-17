@@ -8,6 +8,14 @@ All modal yes/no and multi-choice dialogs in NSBEdit are custom Win32 popup
 windows (not DialogBoxParam). They use the custom button system (button.h) for
 i18n-correct labels and consistent visual style.
 
+Cross-window Help dialogs:
+  If a secondary top-level window opens the shared editor Help dialogs, pass
+  the secondary window as the dialog parent. Do not route the open to the main
+  editor HWND unless the editor itself owns the requested Help action.
+  On teardown, re-enable and foreground the actual secondary window. This
+  keeps AI -> Help -> close in the AI window and prevents the editor from
+  stealing foreground focus.
+
 This file describes the "measure-then-create" sizing pattern that makes dialogs
 resize automatically to fit any locale's text without hardcoded pixel heights.
 

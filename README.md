@@ -3,7 +3,7 @@
 
 # NSBEdit
 
-A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.16.11 — Agent UI and repeat-build reliability work**
+A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.17.12 — first Edition 5 experimental/alpha milestone**
 
 
 ## Download
@@ -11,6 +11,12 @@ A lightweight, standalone RTF notepad and programming editor for Windows. **v202
 Just grab **[NSBEdit.exe](NSBEdit.exe)** — no installer, no extra files, no dependencies. Drop it anywhere and run it.
 
 ## Features
+
+- **Edition 5 experimental/alpha milestone** — the first Edition 5 experimental release adds a complete Agent-mode work-in-progress and is published as an alpha for testing. About now identifies **Edition 5, experimental** in all interface locales.
+
+- **AI and Help focus corrected** — the AI toolbar button remains available even when Ollama is slow or unavailable at startup. The AI window now uses the same Help menu items as the editor, and Keyboard Shortcuts, Regex Guide and About restore AI-window focus after closing.
+
+- **AI button always available** - the editor keeps the AI toolbar button visible in rich-text, plain-text and code tabs, even if the local Ollama service is slow or unavailable at startup. No editor restart is needed to regain access to the AI window.
 
 - **Agent UI and repeat-build corrections** — live-spinner sizing reserves DPI-scaled strip height for both spinners, the elapsed timer uses buffered change-only repainting, and Agent file reads return the live open-editor buffer instead of stale disk text. Existing-file edits use exact `old_text`/`new_text` replacement; new files use full content. Very long edit loops stop after 40 turns or 15 minutes. Saving approved edits and two consecutive compile runs remain under runtime verification.
 

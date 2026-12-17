@@ -48,6 +48,9 @@
   Ne_ShowAiWindow(HWND parent)
 
   Opens the standalone AI window owned by the main NSBEdit window.
+  The AI window owns a matching Help popup (Keyboard Shortcuts, Regex Guide,
+  About) and passes itself as the parent for those shared dialogs so closing
+  Help restores AI-window focus instead of the editor.
   If the window already exists, it is shown and brought to the foreground
   instead of creating a duplicate.
 

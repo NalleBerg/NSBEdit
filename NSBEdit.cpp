@@ -222,7 +222,7 @@ enum class NeEncoding {
 #define IDC_NE_SAVE_FTP         264   // toolbar Save to FTP button
 #define IDC_NE_PREVIEW          265   // toolbar Preview online button
 #define IDC_NE_COMMENT          266   // Comment / Uncomment  (Scintilla only)
-#define IDC_NE_AI               268   // Scintilla-side AI button (shown only when Ollama answers)
+#define IDC_NE_AI               268   // AI toolbar button
 
 // ── AI window commands ───────────────────────────────────────────────────────
 #define IDM_AI_MODEL_DEFAULT      1901
@@ -360,7 +360,6 @@ static void Ne_DetachAllScrollbars()
     s_sbV.clear(); s_sbH.clear(); s_sciSbV.clear(); s_sciSbH.clear();
 }
 
-static bool s_aiOllamaReady = false;
 static ULONG_PTR s_gdiplusToken = 0;
 static bool s_gdiplusStarted = false;
 static HWND s_hwndAiWindow = NULL;
@@ -3559,6 +3558,7 @@ struct NsbAiEditApprovalState {
     bool continueFixLoop = false;
     bool compileCandidate = true;
     bool creatingFile = false;
+    std::wstring message;
     std::wstring fullDiff;
 };
 
@@ -3962,7 +3962,7 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
             if (hSmallHelp) DestroyIcon(hSmallHelp);
         }
         HWND hText = CreateWindowExW(0, L"STATIC",
-            Ls(L"AI_EDIT_APPROVE_MSG"), WS_CHILD | WS_VISIBLE | SS_LEFT,
+            st->message.c_str(), WS_CHILD | WS_VISIBLE | SS_LEFT,
             S(16), S(12), S(760), S(42), hwnd, NULL,
             GetModuleHandleW(NULL), NULL);
         if (hText && st->hFont)
@@ -4350,7 +4350,6 @@ bool NsbAi_ShowEditApprovalDialog(HWND parent,
 {
     g_nsbAiEditContinueRequested = false;
     g_nsbAiEditCompileRequested = false;
-    (void)message;
     HINSTANCE hi = GetModuleHandleW(NULL);
     WNDCLASSW wc = {};
     wc.lpfnWndProc = NsbAiEditApprovalWndProc;
@@ -4372,6 +4371,7 @@ bool NsbAi_ShowEditApprovalDialog(HWND parent,
     int y = pr.top + ((pr.bottom - pr.top) - winH) / 2;
 
     NsbAiEditApprovalState st = {};
+    st.message = message;
     st.fullDiff = diff;
     st.creatingFile = creatingFile;
     st.compileCandidate = compileCandidate;
@@ -11909,8 +11909,6 @@ static void Ne_ShowToolbarButtons(HWND hwnd, NeToolbarMode mode)
         if      (mode == NeToolbarMode::Rich) vis = !inList(richHide, allIds[i]);
         else if (mode == NeToolbarMode::Txt)  vis = inList(txtShow,   allIds[i]);
         else                                  vis = inList(progShow,  allIds[i]);
-        if (allIds[i] == IDC_NE_AI)
-            vis = s_aiOllamaReady;
         ShowWindow(h, vis ? SW_SHOWNA : SW_HIDE);
     }
 }
@@ -16701,9 +16699,6 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         if (NeProfiles_IsInstalled())
             SetTimer(hwnd, NE_TIMER_SESSION, 10000, NULL);
 
-        s_aiOllamaReady = NeAiClient_IsOllamaResponsive();
-        Ne_UpdateToolbarMode(hwnd);
-
         return 0;
     }
 
@@ -17247,8 +17242,8 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         }
         if (wmId == IDM_PREFS)     { Ne_ShowPrefsDialog(hwnd); return 0; }
         // ── Help menu ─────────────────────────────────────────────────────────
-        if (wmId == IDM_SHORTCUTS)   { Ne_ShowShortcuts(hwnd); return 0; }
-        if (wmId == IDM_REGEX_GUIDE) { RegexGuide_Show(hwnd, false,
+        if (wmId == IDM_SHORTCUTS)   { HWND helpParent = (LPARAM)lParam ? (HWND)lParam : hwnd; Ne_ShowShortcuts(helpParent); return 0; }
+        if (wmId == IDM_REGEX_GUIDE) { HWND helpParent = (LPARAM)lParam ? (HWND)lParam : hwnd; RegexGuide_Show(helpParent, false,
                          Ls(L"REGEX_GUIDE_TITLE"),
                          Ls(L"REGEX_GUIDE_LABEL"),
                          Ls(L"REGEX_GUIDE_NOTE"),
@@ -17256,7 +17251,7 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                          Ls(L"REGEX_GUIDE_SEARCH"),
                          Ls(L"REGEX_GUIDE_CLEAR"),
                          Ls(L"BTN_CLOSE")); return 0; }
-        if (wmId == IDM_ABOUT)       { ShowNsbAboutDialog(hwnd); return 0; }
+        if (wmId == IDM_ABOUT)       { HWND helpParent = (LPARAM)lParam ? (HWND)lParam : hwnd; ShowNsbAboutDialog(helpParent); return 0; }
         // ── Project menu ──────────────────────────────────────────────────────
         if (wmId == IDM_PROJECT_ADD) {
             std::wstring folder;

@@ -971,6 +971,9 @@
                                                 and answer panes, preference sync, prompt
                                                 send/receive logic, and layout for the
                                                 standalone AI window. If Cloud is selected
+                                                the AI Help popup mirrors the editor and uses
+                                                the AI window as dialog parent; all Help labels
+                                                are localized without visible ampersands.
                                                 Step 10 Agent build tools: run_build resolves the
                                                 active project's build_command/root, asks for
                                                 approval, runs asynchronously and streams output;
