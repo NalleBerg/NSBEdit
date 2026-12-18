@@ -3,7 +3,7 @@
 
 # NSBEdit
 
-A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.17.12 — first Edition 5 experimental/alpha milestone**
+A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.18.09 — live Ollama model inventory**
 
 
 ## Download
@@ -11,6 +11,8 @@ A lightweight, standalone RTF notepad and programming editor for Windows. **v202
 Just grab **[NSBEdit.exe](NSBEdit.exe)** — no installer, no extra files, no dependencies. Drop it anywhere and run it.
 
 ## Features
+
+- **Live, alphabetical AI model lists** — local and cloud model pickers now deduplicate entries and sort model names case-insensitively. Cloud models come from the live Ollama Cloud inventory, while local models come from the running daemon. Every AI prompt receives that exact inventory and is instructed to recommend only available model names instead of inventing alternatives.
 
 - **Edition 5 experimental/alpha milestone** — the first Edition 5 experimental release adds a complete Agent-mode work-in-progress and is published as an alpha for testing. About now identifies **Edition 5, experimental** in all interface locales.
 

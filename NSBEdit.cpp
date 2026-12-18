@@ -6,6 +6,9 @@
 #include "NSBEdit.h"
 #include "ne_agent_edits.h"
 #include "ne_version.h"
+#ifndef NE_UPDATE_CHANNEL
+#define NE_UPDATE_CHANNEL L"stable"
+#endif
 #include <windows.h>
 #include <windowsx.h>
 #include <dwmapi.h>
@@ -14,6 +17,8 @@
 #include <gdiplus.h>
 #include <commctrl.h>
 #include <shellapi.h>
+#include <winhttp.h>
+#include <thread>
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <string>
@@ -113,6 +118,7 @@
 #define IDM_CONV_TO_HTML5   127
 
 #define IDM_REGEX_GUIDE     141
+#define IDM_CHECK_UPDATE    142
 
 
 // For the Styles in the rtf-menu
@@ -4245,6 +4251,66 @@ static LRESULT CALLBACK NsbAiEditApprovalWndProc(HWND hwnd, UINT msg,
         return Ne_DlgCtlColor((HDC)wParam);
     }
     return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+void NsbAi_SyncOpenNotesTab(const std::wstring& content)
+{
+    HWND main = FindWindowW(L"NSBEditWnd", NULL);
+    if (!main || !IsWindow(main)) return;
+
+    int64_t projectId = NeProjects_GetActiveId();
+    NeProject project = {};
+    std::wstring notesPath;
+    if (projectId > 0 && NeProjects_GetById(projectId, project) &&
+        !project.rootPath.empty()) {
+        notesPath = project.rootPath;
+        while (!notesPath.empty() &&
+               (notesPath.back() == L'\\' || notesPath.back() == L'/'))
+            notesPath.pop_back();
+        notesPath += L"\\AI-notes.txt";
+    } else {
+        wchar_t exePath[MAX_PATH] = {};
+        GetModuleFileNameW(NULL, exePath, MAX_PATH);
+        notesPath = exePath;
+        size_t slash = notesPath.find_last_of(L"\\/");
+        if (slash != std::wstring::npos)
+            notesPath.erase(slash + 1);
+        notesPath += L"AI-notes.txt";
+    }
+
+    int count = NeTabs_GetCount(main);
+    for (int i = 0; i < count; ++i) {
+        NeTabDoc* doc = NeTabs_GetDocByIndex(main, i);
+        if (!doc || doc->path.empty())
+            continue;
+        wchar_t docFull[MAX_PATH] = {};
+        wchar_t notesFull[MAX_PATH] = {};
+        DWORD docLen = GetFullPathNameW(doc->path.c_str(), MAX_PATH, docFull, NULL);
+        DWORD notesLen = GetFullPathNameW(notesPath.c_str(), MAX_PATH, notesFull, NULL);
+        if (!docLen || docLen >= MAX_PATH || !notesLen || notesLen >= MAX_PATH ||
+            _wcsicmp(docFull, notesFull) != 0)
+            continue;
+
+        doc->suppressChange = true;
+        if (doc->hSci && IsWindow(doc->hSci)) {
+            int utfLen = WideCharToMultiByte(CP_UTF8, 0, content.c_str(),
+                                             (int)content.size(), NULL, 0, NULL, NULL);
+            std::string utf8((size_t)std::max(0, utfLen), '\0');
+            if (utfLen > 0)
+                WideCharToMultiByte(CP_UTF8, 0, content.c_str(),
+                                    (int)content.size(), utf8.data(), utfLen, NULL, NULL);
+            SendMessageA(doc->hSci, SCI_SETTEXT, 0, (LPARAM)utf8.c_str());
+        } else if (doc->hEdit && IsWindow(doc->hEdit)) {
+            SetWindowTextW(doc->hEdit, content.c_str());
+        }
+        doc->modified = false;
+        doc->suppressChange = false;
+        Ne_RememberDiskStamp(doc);
+        NeTabs_UpdateTabTitle(main, i);
+        Ne_UpdateTitle(main);
+        Ne_UpdateStatusText(main);
+        return;
+    }
 }
 
 void NsbAi_OpenNotesInEditor(HWND aiWindow)
@@ -9863,6 +9929,217 @@ static void Ne_OpenUrlInBrowser(const std::wstring& url)
     ShellExecuteW(NULL, L"open", u.c_str(), NULL, NULL, SW_SHOWNORMAL);
 }
 
+static std::wstring Ne_FormatEditionText(const wchar_t* key, int edition)
+{
+    std::wstring text = Ls(key);
+    if (edition <= 0) return text;
+    size_t pos = text.find(L"%s");
+    if (pos != std::wstring::npos)
+        text.replace(pos, 2, std::to_wstring(edition));
+    return text;
+}
+
+static const UINT NE_WM_UPDATE_RESULT = WM_APP + 20;
+
+struct NeUpdateCheckResult {
+    bool success = false;
+    bool manual = false;
+    std::wstring latest;
+    std::wstring fileName;
+    std::wstring kind;
+    int edition = 0;
+};
+
+static std::wstring Ne_WideFromUtf8(const std::string& utf8)
+{
+    if (utf8.empty()) return L"";
+    int len = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                  utf8.c_str(), (int)utf8.size(), NULL, 0);
+    if (len <= 0) return L"";
+    std::wstring out(len, L'\0');
+    MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                        utf8.c_str(), (int)utf8.size(), out.data(), len);
+    return out;
+}
+
+static bool Ne_VersionGreater(const std::wstring& a, const std::wstring& b)
+{
+    std::wregex parts(LR"((\d{4})\.(\d{2})\.(\d{2})\.(\d{2}))");
+    std::wsmatch ma, mb;
+    if (!std::regex_search(a, ma, parts) || !std::regex_search(b, mb, parts))
+        return a > b;
+    for (size_t i = 1; i <= 4; ++i) {
+        int va = _wtoi(ma[i].str().c_str());
+        int vb = _wtoi(mb[i].str().c_str());
+        if (va != vb) return va > vb;
+    }
+    return false;
+}
+
+enum class NeUpdateChannel {
+    Stable,
+    Beta,
+    Rc,
+    Experimental
+};
+
+static std::wstring Ne_LowerWide(std::wstring value)
+{
+    for (wchar_t& c : value)
+        c = (wchar_t)towlower(c);
+    return value;
+}
+
+static NeUpdateChannel Ne_CurrentUpdateChannel()
+{
+    std::wstring channel = Ne_LowerWide(std::wstring(NE_UPDATE_CHANNEL));
+    if (channel.find(L"experimental") != std::wstring::npos ||
+        channel.find(L"experiment") != std::wstring::npos)
+        return NeUpdateChannel::Experimental;
+    if (channel.find(L"beta") != std::wstring::npos ||
+        channel.find(L"\u00df") != std::wstring::npos)
+        return NeUpdateChannel::Beta;
+    if (channel.find(L"rc") != std::wstring::npos)
+        return NeUpdateChannel::Rc;
+    return NeUpdateChannel::Stable;
+}
+
+static NeUpdateChannel Ne_FileUpdateChannel(const std::wstring& fileName)
+{
+    std::wstring name = Ne_LowerWide(fileName);
+    if (name.find(L"_exe") != std::wstring::npos ||
+        name.find(L"_ex") != std::wstring::npos ||
+        name.find(L"experimental") != std::wstring::npos)
+        return NeUpdateChannel::Experimental;
+    if (name.find(L"beta") != std::wstring::npos ||
+        name.find(L"\u00df") != std::wstring::npos)
+        return NeUpdateChannel::Beta;
+    if (name.find(L"-rc") != std::wstring::npos ||
+        name.find(L"_rc") != std::wstring::npos ||
+        name.find(L".rc") != std::wstring::npos)
+        return NeUpdateChannel::Rc;
+    return NeUpdateChannel::Stable;
+}
+
+static NeUpdateCheckResult Ne_FetchLatestUpdate(bool manual)
+{
+    NeUpdateCheckResult result;
+    result.manual = manual;
+
+    HINTERNET session = WinHttpOpen(L"NSBEdit-UpdateCheck/1.0",
+                                    WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                                    WINHTTP_NO_PROXY_NAME,
+                                    WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!session) return result;
+    WinHttpSetTimeouts(session, 1500, 1500, 2500, 2500);
+
+    HINTERNET connect = WinHttpConnect(session, L"nsbedit.nalle.no", INTERNET_DEFAULT_HTTPS_PORT, 0);
+    if (!connect) {
+        WinHttpCloseHandle(session);
+        return result;
+    }
+    HINTERNET request = WinHttpOpenRequest(connect, L"GET", L"/apps/",
+                                            NULL, WINHTTP_NO_REFERER,
+                                            WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                            WINHTTP_FLAG_SECURE);
+    if (!request) {
+        WinHttpCloseHandle(connect);
+        WinHttpCloseHandle(session);
+        return result;
+    }
+
+    bool ok = WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
+                                 WINHTTP_NO_REQUEST_DATA, 0, 0, 0);
+    if (ok) ok = WinHttpReceiveResponse(request, NULL);
+
+    std::string html;
+    if (ok) {
+        DWORD status = 0, statusSize = sizeof(status);
+        if (!WinHttpQueryHeaders(request,
+                                 WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                                 WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize,
+                                 WINHTTP_NO_HEADER_INDEX) || status != 200)
+            ok = false;
+    }
+    while (ok) {
+        DWORD available = 0;
+        if (!WinHttpQueryDataAvailable(request, &available)) {
+            ok = false;
+            break;
+        }
+        if (available == 0) break;
+        std::string chunk(available, '\0');
+        DWORD got = 0;
+        if (!WinHttpReadData(request, chunk.data(), available, &got)) {
+            ok = false;
+            break;
+        }
+        if (got == 0) break;
+        chunk.resize(got);
+        html += chunk;
+    }
+
+    WinHttpCloseHandle(request);
+    WinHttpCloseHandle(connect);
+    WinHttpCloseHandle(session);
+    if (!ok || html.empty()) return result;
+
+    std::wstring page = Ne_WideFromUtf8(html);
+    std::wregex zipName(L"(NSBEdit[^\"<>\r\n ]*v[0-9]{4}\\.[0-9]{2}\\.[0-9]{2}\\.[0-9]{2}[^\"<>\r\n ]*\\.zip)",
+                        std::regex_constants::icase);
+    std::wsmatch match;
+    std::wstring latestFile;
+    std::wstring latestVersion;
+    NeUpdateChannel currentChannel = Ne_CurrentUpdateChannel();
+    for (std::wsregex_iterator it(page.begin(), page.end(), zipName), end; it != end; ++it) {
+        std::wstring file = (*it)[1].str();
+        if (Ne_FileUpdateChannel(file) != currentChannel)
+            continue;
+        std::wsmatch vm;
+        std::wregex version(L"(20[0-9]{2}\\.[0-9]{2}\\.[0-9]{2}\\.[0-9]{2})");
+        if (!std::regex_search(file, vm, version)) continue;
+        std::wstring versionText = vm[1].str();
+        if (latestVersion.empty() || Ne_VersionGreater(versionText, latestVersion)) {
+            latestVersion = versionText;
+            latestFile = file;
+        }
+    }
+    if (latestVersion.empty()) return result;
+
+    result.success = true;
+    result.latest = latestVersion;
+    result.fileName = latestFile;
+    std::wsmatch editionMatch;
+    std::wregex editionRegex(L"(?:_?[Ee]x[Ee]|[_-]?[Ee]dition[_-]?)([0-9]+)", std::regex_constants::icase);
+    if (std::regex_search(latestFile, editionMatch, editionRegex))
+        result.edition = _wtoi(editionMatch[1].str().c_str());
+    switch (Ne_FileUpdateChannel(latestFile)) {
+    case NeUpdateChannel::Experimental:
+        result.kind = L"experimental";
+        break;
+    case NeUpdateChannel::Beta:
+        result.kind = L"beta";
+        break;
+    case NeUpdateChannel::Rc:
+        result.kind = L"rc";
+        break;
+    default:
+        result.kind = L"";
+        break;
+    }
+    return result;
+}
+
+static void Ne_StartUpdateCheck(HWND hwnd, bool manual)
+{
+    std::thread([hwnd, manual]() {
+        NeUpdateCheckResult* result = new NeUpdateCheckResult(
+            Ne_FetchLatestUpdate(manual));
+        PostMessageW(hwnd, NE_WM_UPDATE_RESULT, manual ? 1 : 0,
+                     (LPARAM)result);
+    }).detach();
+}
+
 // Custom message posted by the WM_CHAR '\r' handler to clear inherited HR paragraph
 // format AFTER RichEdit has fully committed the paragraph split.  EM_SETPARAFORMAT
 // called mid-WM_CHAR gets overwritten by RichEdit's internal state machine; calling it
@@ -12343,6 +12620,8 @@ static void Ne_BuildMainMenu(HWND hwnd)
     HMENU hHelp = CreatePopupMenu();
     Ne_AppendMenuOD(hHelp, MF_STRING,    IDM_SHORTCUTS, Ls(L"MENU_SHORTCUTS"));
     Ne_AppendMenuOD(hHelp, MF_STRING,    IDM_REGEX_GUIDE, Ls(L"MENU_REGEX_GUIDE"));
+    Ne_AppendMenuOD(hHelp, MF_SEPARATOR, 0,             NULL);
+    Ne_AppendMenuOD(hHelp, MF_STRING,    IDM_CHECK_UPDATE, Ls(L"MENU_CHECK_UPDATE"));
     Ne_AppendMenuOD(hHelp, MF_SEPARATOR, 0,             NULL);
     Ne_AppendMenuOD(hHelp, MF_STRING,    IDM_ABOUT,     Ls(L"MENU_ABOUT"));
     Ne_AppendMenuOD(hMenu, MF_POPUP, (UINT_PTR)hHelp, Ls(L"MENU_HELP"), true);
@@ -16311,6 +16590,98 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
 {
     switch (msg)
     {
+    case WM_APP + 20: {
+        auto* result = reinterpret_cast<NeUpdateCheckResult*>(lParam);
+        if (!result) return 0;
+
+        if (!result->success) {
+            if (result->manual) {
+                NeDialogButtonSpec btn = { IDOK, Ls(L"BTN_OK"), NeBtnTone::Blue, IDI_INFORMATION,
+                                           0 };
+                Ne_ShowChoiceDialog(hwnd, Ls(L"UPDATE_TITLE"), Ls(L"UPDATE_UNAVAILABLE"),
+                                    &btn, 1, IDOK);
+            }
+            delete result;
+            return 0;
+        }
+
+        bool isNewer = Ne_VersionGreater(result->latest, NE_VERSION);
+        if (!isNewer) {
+            if (result->manual) {
+                std::wstring message = Ls(L"UPDATE_CURRENT");
+                std::wstring marker = L"%s";
+                size_t pos = message.find(marker);
+                if (pos != std::wstring::npos)
+                    message.replace(pos, marker.size(), NE_VERSION);
+                if (result->kind == L"experimental")
+                    message += L"\r\n" + (result->edition > 0
+                        ? Ne_FormatEditionText(L"UPDATE_KIND_EXPERIMENTAL_EDITION", result->edition)
+                        : Ls(L"UPDATE_KIND_EXPERIMENTAL"));
+                else if (result->kind == L"beta")
+                    message += L"\r\n" + (result->edition > 0
+                        ? Ne_FormatEditionText(L"UPDATE_KIND_BETA_EDITION", result->edition)
+                        : Ls(L"UPDATE_KIND_BETA"));
+                else if (result->kind == L"rc")
+                    message += L"\r\n" + (result->edition > 0
+                        ? Ne_FormatEditionText(L"UPDATE_KIND_RC_EDITION", result->edition)
+                        : Ls(L"UPDATE_KIND_RC"));
+                NeDialogButtonSpec btn = { IDOK, Ls(L"BTN_OK"), NeBtnTone::Blue,
+                                           IDI_INFORMATION, 0 };
+                Ne_ShowChoiceDialog(hwnd, Ls(L"UPDATE_TITLE"), message, &btn, 1, IDOK);
+            }
+            delete result;
+            return 0;
+        }
+
+        std::string latestUtf8;
+        int len = WideCharToMultiByte(CP_UTF8, 0, result->latest.c_str(),
+                                      (int)result->latest.size(), NULL, 0, NULL, NULL);
+        if (len > 0) {
+            latestUtf8.resize(len);
+            WideCharToMultiByte(CP_UTF8, 0, result->latest.c_str(),
+                                (int)result->latest.size(), latestUtf8.data(), len, NULL, NULL);
+        }
+        std::string announced;
+        NeProfiles_GetStrSetting("update_last_announced", "", announced);
+        if (!result->manual && announced == latestUtf8)
+            { delete result; return 0; }
+        if (!result->manual)
+            NeProfiles_SetStrSetting("update_last_announced", latestUtf8);
+
+        std::wstring message = Ls(L"UPDATE_AVAILABLE");
+        if (result->kind == L"experimental")
+            message += L"\r\n" + (result->edition > 0
+                ? Ne_FormatEditionText(L"UPDATE_KIND_EXPERIMENTAL_EDITION", result->edition)
+                : Ls(L"UPDATE_KIND_EXPERIMENTAL"));
+        else if (result->kind == L"beta")
+            message += L"\r\n" + (result->edition > 0
+                ? Ne_FormatEditionText(L"UPDATE_KIND_BETA_EDITION", result->edition)
+                : Ls(L"UPDATE_KIND_BETA"));
+        else if (result->kind == L"rc")
+            message += L"\r\n" + (result->edition > 0
+                ? Ne_FormatEditionText(L"UPDATE_KIND_RC_EDITION", result->edition)
+                : Ls(L"UPDATE_KIND_RC"));
+        std::wstring currentLabel = Ls(L"UPDATE_CURRENT_LINE");
+        std::wstring latestLabel = Ls(L"UPDATE_LATEST_LINE");
+        size_t pos = currentLabel.find(L"%s");
+        if (pos != std::wstring::npos) currentLabel.replace(pos, 2, NE_VERSION);
+        pos = latestLabel.find(L"%s");
+        if (pos != std::wstring::npos) latestLabel.replace(pos, 2, result->latest);
+        message += L"\r\n\r\n" + currentLabel + L"\r\n" + latestLabel;
+
+        NeDialogButtonSpec buttons[2] = {
+            { 2001, Ls(L"UPDATE_OPEN_DOWNLOAD"), NeBtnTone::Green, IDI_INFORMATION, 0 },
+            { IDNO, Ls(L"BTN_CLOSE"), NeBtnTone::Red, IDI_ERROR, 0 }
+        };
+        int choice = Ne_ShowChoiceDialog(hwnd, Ls(L"UPDATE_TITLE"), message,
+                                         buttons, 2, IDNO);
+        if (choice == 2001) {
+            std::wstring url = L"https://nsbedit.nalle.no/apps/" + result->fileName;
+            Ne_OpenUrlInBrowser(url);
+        }
+        delete result;
+        return 0;
+    }
     // ── WM_CREATE ─────────────────────────────────────────────────────────────
     case WM_CREATE: {
         CREATESTRUCTW* cs    = (CREATESTRUCTW*)lParam;
@@ -17242,6 +17613,7 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         }
         if (wmId == IDM_PREFS)     { Ne_ShowPrefsDialog(hwnd); return 0; }
         // ── Help menu ─────────────────────────────────────────────────────────
+        if (wmId == IDM_CHECK_UPDATE) { Ne_StartUpdateCheck(hwnd, true); return 0; }
         if (wmId == IDM_SHORTCUTS)   { HWND helpParent = (LPARAM)lParam ? (HWND)lParam : hwnd; Ne_ShowShortcuts(helpParent); return 0; }
         if (wmId == IDM_REGEX_GUIDE) { HWND helpParent = (LPARAM)lParam ? (HWND)lParam : hwnd; RegexGuide_Show(helpParent, false,
                          Ls(L"REGEX_GUIDE_TITLE"),
@@ -18929,6 +19301,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR lpCmdLine, int nCmdShow)
     s_mainGeometryReady = true;   // from now on, size/move changes are persisted
     Ne_ApplyDarkFrame(s_hwndMain);
     UpdateWindow(s_hwndMain);
+    Ne_StartUpdateCheck(s_hwndMain, false);
 
     // ── Restore last session ─────────────────────────────────────────────────
     // The session DB is a crash guard: ALWAYS restore every previously-open tab

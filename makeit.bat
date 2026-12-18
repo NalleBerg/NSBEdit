@@ -30,7 +30,7 @@ echo [STEP 1/6] Prepare  --  version header
 :: Clean stale build logs so they don't pile up or mislead the AI's project scan
 :: (makeit.log is preserved -- it is the current run's log).
 del /q build*.txt build*.log output.txt makeit_fresh.log 2>nul
-powershell -NoProfile -Command "& { $l = gc 'curver.txt'; $p = ($l -match '^Published: ')[0] -replace '^Published: ',''; $v = ($l -match '^Version: ')[0] -replace '^Version: ',''; $q = [char]34; [IO.File]::WriteAllText([IO.Path]::GetFullPath('ne_version.h'), '#pragma once' + [char]10 + '#define NE_PUBLISHED L' + $q + $p + $q + [char]10 + '#define NE_VERSION   L' + $q + $v + $q, [Text.Encoding]::UTF8) }"
+powershell -NoProfile -Command "& { $l = gc 'curver.txt'; $p = ($l -match '^Published: ')[0] -replace '^Published: ',''; $v = ($l -match '^Version: ')[0] -replace '^Version: ',''; $c = ($l -match '^Channel: ')[0] -replace '^Channel: ',''; if ([string]::IsNullOrWhiteSpace($c)) { $c = 'stable' }; $q = [char]34; [IO.File]::WriteAllText([IO.Path]::GetFullPath('ne_version.h'), '#pragma once' + [char]10 + '#define NE_PUBLISHED L' + $q + $p + $q + [char]10 + '#define NE_VERSION   L' + $q + $v + $q + [char]10 + '#define NE_UPDATE_CHANNEL L' + $q + $c + $q, [Text.Encoding]::UTF8) }"
 @if !ERRORLEVEL! neq 0 ( echo [ERROR] ne_version.h generation FAILED & exit /b 1 )
 echo   ne_version.h  OK
 echo [STEP_DONE 1/6]

@@ -9,6 +9,8 @@
 #include <vector>
 #include <mutex>
 #include <map>
+#include <algorithm>
+#include <cwchar>
 
 // Set when the user presses Stop; the streaming write callback aborts the
 // transfer and the worker skips any retry.  Lives at file scope so both the
@@ -351,6 +353,30 @@ static std::wstring Ai_Utf8ToWide(const std::string& s)
     return out;
 }
 
+static void Ai_NormalizeAndSortModelList(std::vector<std::wstring>& models)
+{
+    std::vector<std::wstring> unique;
+    for (std::wstring model : models) {
+        while (!model.empty() && iswspace(model.back())) model.pop_back();
+        if (model.empty()) continue;
+
+        bool present = false;
+        for (const std::wstring& existing : unique) {
+            if (_wcsicmp(existing.c_str(), model.c_str()) == 0) {
+                present = true;
+                break;
+            }
+        }
+        if (!present) unique.push_back(std::move(model));
+    }
+    std::sort(unique.begin(), unique.end(),
+        [](const std::wstring& a, const std::wstring& b) {
+            int order = _wcsicmp(a.c_str(), b.c_str());
+            return order != 0 ? order < 0 : a < b;
+        });
+    models = std::move(unique);
+}
+
 static std::wstring Ai_FormatWinHttpErrorAt(const wchar_t* prefix, const wchar_t* stage)
 {
     DWORD error = GetLastError();
@@ -530,6 +556,7 @@ bool NeAiClient_ListOllamaModels(std::vector<std::wstring>& outModels)
                         if (Ai_FindJsonArrayStringFields(response, "name", models)) {
                             outModels = std::move(models);
                         }
+                        Ai_NormalizeAndSortModelList(outModels);
                         ok = true;
                     }
                 }
@@ -806,6 +833,7 @@ bool NeAiClient_ListCloudModels(std::vector<std::wstring>& outModels)
                         std::vector<std::wstring> models;
                         if (Ai_FindJsonArrayStringFields(response, "name", models))
                             outModels = std::move(models);
+                        Ai_NormalizeAndSortModelList(outModels);
                         ok = true;
                     }
                 }

@@ -1,5 +1,13 @@
 # Changelog
 
+## v2026.12.18.09 (Live Ollama model inventory and alphabetical pickers) - 18.12.2026 09:46
+- **Model pickers are alphabetical.** Local and cloud model dialogs deduplicate entries and sort them case-insensitively by model name, making the available list predictable.
+- **Live cloud models are authoritative.** The cloud dialog fetches the current Ollama Cloud `/api/tags` inventory and removes unavailable or retired models instead of showing stale recommendations.
+- **AI recommendations use the live inventory.** Every AI request receives the exact installed local and currently available cloud model names. The prompt requires recommendations to come only from those lists, so the model cannot invent unavailable alternatives.
+- **Local models are complete.** The local inventory comes directly from the running Ollama daemon's `/api/tags` response and includes newly installed or removed models on the next send.
+- **Shared model normalization.** API-tag parsing normalizes and sorts model names; the AI window also normalizes cloud suffixes and deduplicates entries before display.
+- **Runtime verification passed.** The installed app now shows the available cloud models alphabetically and the AI model answer matches the live local/cloud inventory.
+
 ## v2026.12.17.12 (Edition 5 experimental — first alpha milestone) - 17.12.2026 12:21
 - **Edition 5 begins as an experimental alpha.** This is the first Edition 5 publication and should be considered an alpha release: Agent features are usable but remain under active runtime testing and may contain remaining edge cases.
 - **AI button remains available.** The editor no longer hides the AI toolbar control behind a single Ollama startup probe. It stays visible in supported rich-text, plain-text and code toolbar modes even when Ollama is slow or unavailable at startup.

@@ -3,6 +3,22 @@ Written: 2026-12-15
 Repository: NalleBerg/NSBEdit
 Branch: main
 
+CURRENT ACHIEVEMENT 2026-12-18
+- Release version: 2026.12.18.09 (experimental).
+- Live local/cloud Ollama model inventories are now the source of truth for
+  model pickers and AI recommendations.
+- Model picker entries are deduplicated and sorted case-insensitively by name.
+- Local and cloud lists no longer mix in the wrong dialog.
+- Every AI request now receives a live model-inventory block that contains
+  exact installed-local and available-cloud model names and forbids inventing
+  recommendations outside those lists.
+- ne_ai_client.cpp normalizes and alphabetically sorts both API-tag responses;
+  ollama_ai.cpp normalizes cloud suffixes, deduplicates entries, sorts dialogs,
+  and refreshes the live cloud inventory at send time.
+- Build 2026.12.18.09 was packaged successfully.
+- Runtime test passed for the model picker and recommendations; stop point is
+  publication handoff: release docs, final build, commit and push.
+
 MILESTONE 2026-12-17
 - Edition 5 experimental/alpha milestone is complete for publication.
 - New version: 2026.12.17.12.
@@ -20,6 +36,9 @@ MILESTONE 2026-12-17
   experimental milestone.
 
 TODAY'S STOP POINT
+- This earlier stop point is superseded by CURRENT ACHIEVEMENT 2026-12-18.
+- The model-list sorting and live-recommendation achievement passed the user's
+  runtime test. The remaining release work is documentation, build and push.
 - When work resumes tomorrow, first remind the developer to run the new-build
   runtime test before continuing implementation.
 - Test the current build's save-and-compile behavior at runtime:

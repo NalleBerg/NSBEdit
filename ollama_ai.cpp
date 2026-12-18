@@ -84,9 +84,11 @@
 #define IDM_AI_CODE_COPY          1934
 #define IDM_AI_SHORTCUTS          1935
 #define IDM_AI_REGEX_GUIDE        1936
+#define IDM_AI_CHECK_UPDATE       1937
 #define IDM_NE_ABOUT              107
 #define IDM_NE_SHORTCUTS          109
 #define IDM_NE_REGEX_GUIDE        141
+#define IDM_NE_CHECK_UPDATE       142
 #define IDM_AI_PROJECT_NONE       2400
 #define IDM_AI_PROJECT_ADD        2401
 #define IDM_AI_PROJECT_BASE       2500   // project switch entries 2500..2599
@@ -900,6 +902,8 @@ struct AiWindowState {
     std::wstring agentLoopFallback;
     std::wstring agentLoopOriginalPrompt;
     std::wstring agentLoopPrompt;
+    std::wstring notesWriteContent;
+    bool notesWriteUpdated = false;
     std::vector<std::string> agentLoopImages;
     std::vector<std::wstring> agentRejectedPaths;
     std::vector<std::wstring> agentApprovedPaths;
@@ -1265,6 +1269,8 @@ struct AiSendWorkItem {
     std::wstring prompt;
     std::wstring visionQuery;
     int answerStart = 0;
+    std::vector<std::wstring> cloudModels;
+    bool cloudSignedIn = false;
     // Base64-encoded PNG images attached to this query (multimodal send).
     std::vector<std::string> images;
     // When mapChunks is non-empty the worker runs a chunked map-reduce over a
@@ -2102,39 +2108,27 @@ static std::vector<std::wstring> s_cloudModelsLive;
 
 static std::vector<std::wstring> Ai_CloudModelCandidates()
 {
-    // Prefer the LIVE list fetched from ollama.com/api/tags: retired models are
-    // already gone from it and newly-released ones are present. Fall back to the
-    // curated list below when no API key is set / the fetch has not completed.
-    if (!s_cloudModelsLive.empty()) {
-        std::vector<std::wstring> live;
-        for (std::wstring m : s_cloudModelsLive) {
-            // The app routes cloud models by the "-cloud" suffix; normalise so
-            // both the menu and the send path agree on the name.
-            if (m.find(L"-cloud") == std::wstring::npos) m += L"-cloud";
-            bool present = false;
-            for (const std::wstring& e : live) { if (e == m) { present = true; break; } }
-            if (!present) live.push_back(m);
-        }
-        if (!live.empty()) return live;
-    }
+    std::vector<std::wstring> live;
+    for (std::wstring model : s_cloudModelsLive) {
+        while (!model.empty() && iswspace(model.back())) model.pop_back();
+        if (model.empty()) continue;
+        if (model.find(L"-cloud") == std::wstring::npos) model += L"-cloud";
 
-    std::vector<std::wstring> models = {
-        L"qwen3-coder:480b-cloud",
-        L"gpt-oss:120b-cloud",
-        L"gpt-oss:20b-cloud",
-        L"deepseek-v3.1:671b-cloud",
-    };
-    // Merge in any cloud models the local Ollama already knows about.
-    std::vector<std::wstring> installed;
-    if (NeAiClient_ListOllamaModels(installed)) {
-        for (const std::wstring& m : installed) {
-            if (m.find(L"cloud") == std::wstring::npos) continue;
-            bool present = false;
-            for (const std::wstring& e : models) { if (e == m) { present = true; break; } }
-            if (!present) models.push_back(m);
+        bool present = false;
+        for (const std::wstring& existing : live) {
+            if (_wcsicmp(existing.c_str(), model.c_str()) == 0) {
+                present = true;
+                break;
+            }
         }
+        if (!present) live.push_back(std::move(model));
     }
-    return models;
+    std::sort(live.begin(), live.end(),
+        [](const std::wstring& a, const std::wstring& b) {
+            int order = _wcsicmp(a.c_str(), b.c_str());
+            return order != 0 ? order < 0 : a < b;
+        });
+    return live;
 }
 
 // Fetch the current cloud model list in the background and, when it differs from
@@ -2145,11 +2139,11 @@ static void Ai_RefreshCloudModelsAsync(HWND hwnd)
     if (!hwnd) return;
     std::thread([hwnd]() {
         std::vector<std::wstring> models;
-        if (NeAiClient_ListCloudModels(models) && !models.empty()) {
-            if (IsWindow(hwnd))
-                PostMessageW(hwnd, WM_AI_CLOUDMODELS_READY, 0,
-                             (LPARAM)new std::vector<std::wstring>(std::move(models)));
-        }
+        bool ok = NeAiClient_ListCloudModels(models);
+        if (!ok) models.clear();
+        if (IsWindow(hwnd))
+            PostMessageW(hwnd, WM_AI_CLOUDMODELS_READY, 0,
+                         (LPARAM)new std::vector<std::wstring>(std::move(models)));
     }).detach();
 }
 
@@ -4090,6 +4084,8 @@ static void Ai_StartOperationLog(HWND hwnd, const std::wstring& prompt)
 {
     AiWindowState* st = (AiWindowState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     if (!st) return;
+    st->notesWriteContent.clear();
+    st->notesWriteUpdated = false;
     std::wstring formattedPrompt = prompt;
     for (size_t i = 0; i < formattedPrompt.size(); ++i) {
         if (formattedPrompt[i] == L'\r' && i + 1 < formattedPrompt.size() &&
@@ -5211,9 +5207,86 @@ static void Ai_StartSendWorker(HWND hwnd, std::wstring prompt, std::wstring visi
     work.visionModel = std::move(visionModel);
     work.visionCandidates = std::move(visionCandidates);
     work.installVision = installVision;
+    AiWindowState* state = (AiWindowState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    work.cloudSignedIn = state && state->signedIn;
 
     std::thread([work = std::move(work)]() mutable {
         auto* result = new AiSendResult();
+
+        std::vector<std::wstring> localModels;
+        bool localKnown = NeAiClient_ListOllamaModels(localModels);
+        if (work.cloudSignedIn) {
+            NeAiClient_ListCloudModels(work.cloudModels);
+            std::vector<std::wstring> cloudUnique;
+            for (std::wstring model : work.cloudModels) {
+                while (!model.empty() && iswspace(model.back())) model.pop_back();
+                if (model.empty()) continue;
+                if (model.find(L"-cloud") == std::wstring::npos) model += L"-cloud";
+                bool present = false;
+                for (const std::wstring& existing : cloudUnique) {
+                    if (_wcsicmp(existing.c_str(), model.c_str()) == 0) {
+                        present = true;
+                        break;
+                    }
+                }
+                if (!present) cloudUnique.push_back(std::move(model));
+            }
+            std::sort(cloudUnique.begin(), cloudUnique.end(),
+                [](const std::wstring& a, const std::wstring& b) {
+                    int order = _wcsicmp(a.c_str(), b.c_str());
+                    return order != 0 ? order < 0 : a < b;
+                });
+            work.cloudModels = std::move(cloudUnique);
+        }
+        std::wstring modelContext =
+            L"[NSBEDIT MODEL LIST]\r\n"
+            L"Use this live NSBEdit model inventory for every model recommendation. "
+            L"Recommend only exact names shown below. Never name a model that is not "
+            L"in the applicable local or cloud list. Never merge duplicate entries. "
+            L"If the user asks for a recommendation, choose from the list matching the "
+            L"current mode and explain why briefly. Distinguish installed local models "
+            L"from cloud models. If no suitable model is listed, say that explicitly "
+            L"instead of inventing one.\r\n";
+        modelContext += L"Installed local models:\r\n";
+        if (!localKnown) {
+            modelContext += L"(Could not retrieve the local model list.)\r\n";
+        } else {
+            bool found = false;
+            std::vector<std::wstring> localUnique;
+            for (std::wstring model : localModels) {
+                Ai_NormalizeModelNameLocal(model);
+                if (model.find(L"-cloud") != std::wstring::npos) continue;
+                bool present = false;
+                for (const std::wstring& existing : localUnique) {
+                    if (_wcsicmp(existing.c_str(), model.c_str()) == 0) {
+                        present = true;
+                        break;
+                    }
+                }
+                if (!present) localUnique.push_back(std::move(model));
+            }
+            std::sort(localUnique.begin(), localUnique.end(),
+                [](const std::wstring& a, const std::wstring& b) {
+                    int order = _wcsicmp(a.c_str(), b.c_str());
+                    return order != 0 ? order < 0 : a < b;
+                });
+            for (const std::wstring& model : localUnique) {
+                modelContext += L"- " + model + L"\r\n";
+                found = true;
+            }
+            if (!found) modelContext += L"(None.)\r\n";
+        }
+        modelContext += L"Cloud models:\r\n";
+        if (!work.cloudSignedIn)
+            modelContext += L"(Not signed in.)\r\n";
+        else if (work.cloudModels.empty())
+            modelContext += L"(Cloud model list unavailable or not yet loaded.)\r\n";
+        else
+            for (const std::wstring& model : work.cloudModels)
+                modelContext += L"- " + model + L"\r\n";
+        modelContext += L"[END NSBEDIT MODEL LIST]\r\n\r\n";
+        for (std::wstring& chunk : work.mapChunks)
+            chunk = modelContext + chunk;
 
         // ── Chunked map-reduce path for large files ──────────────────────────
         if (!work.mapChunks.empty()) {
@@ -5285,7 +5358,7 @@ static void Ai_StartSendWorker(HWND hwnd, std::wstring prompt, std::wstring visi
 
             postProgress(std::wstring(Ne_Ls(L"AI_PROGRESS_SYNTH")) + L"\r\n(95%)");
 
-            std::wstring reducePrompt = work.reduceHeader;
+            std::wstring reducePrompt = modelContext + work.reduceHeader;
             reducePrompt += L"Notes extracted from the file batches:\r\n";
             reducePrompt += notes.empty() ? L"(no relevant notes were found)\r\n" : notes;
             reducePrompt += L"\r\nUser question: " + work.prompt + L"\r\n";
@@ -5435,7 +5508,7 @@ static void Ai_StartSendWorker(HWND hwnd, std::wstring prompt, std::wstring visi
                 L"If you include code, keep it readable and do not add extra markup around it.\r\n\r\n";
         }
         formattedPrompt += L"Keep the response concise unless the task needs detail.\r\n\r\n";
-        formattedPrompt += work.prompt;
+        formattedPrompt += modelContext + work.prompt;
 
         AiStreamChunk chunkInfo = {};
         chunkInfo.hwnd = work.hwnd;
@@ -7301,9 +7374,17 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
         Ai_JsonFindStringField(call->argsJson, L"content", content);
         if (content.empty())
             content = L"";
-        result = AiNotes_Write(content)
-            ? L"[update_notes] AI-notes.txt updated"
-            : L"[tool_error] AI-notes.txt update failed or exceeded 32 KB";
+        if (AiNotes_Write(content)) {
+            st->notesWriteContent = content;
+            st->notesWriteUpdated = true;
+            NsbAi_SyncOpenNotesTab(content);
+            Ai_OperationLogAppend(hwnd,
+                L"Memory write: AI-notes.txt updated\r\n" +
+                (content.empty() ? L"(empty file)" : content));
+            result = L"[update_notes] AI-notes.txt updated";
+        } else {
+            result = L"[tool_error] AI-notes.txt update failed or exceeded 32 KB";
+        }
     }
     else if (call->tool == kAiToolUpdateBuildSettings) {
         int64_t pid = NeProjects_GetActiveId();
@@ -7647,16 +7728,8 @@ static std::vector<std::wstring> Ai_GetModelCandidates()
         return models;
     }
 
-    // Daemon unreachable: fall back to the known default + fallback so the menu
-    // is never empty while Ollama is offline.
-    std::wstring primary = Ai_DefaultModelName();
-    std::wstring secondary = Ai_FallbackModelName();
-    Ai_NormalizeModelNameLocal(primary);
-    Ai_NormalizeModelNameLocal(secondary);
-    Ai_AddUniqueModel(models, primary);
-    Ai_AddUniqueModel(models, secondary);
-
-    return models;
+    // Daemon unreachable: the local dynamic list is empty while Ollama is offline.
+    return {};
 }
 
 static std::wstring Ai_CurrentModeLabel(const AiWindowState* st)
@@ -8406,7 +8479,7 @@ static LRESULT CALLBACK Ai_ModelPickerWndProc(HWND hwnd, UINT msg, WPARAM wParam
             pad, S(44), lvNeededW, S(280), hwnd,
             (HMENU)(UINT_PTR)100, GetModuleHandleW(NULL), NULL);
         SendMessageW(st->hList, LVM_SETEXTENDEDLISTVIEWSTYLE, 0,
-                     LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES | LVS_EX_TRACKSELECT);
+                     LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES);
         if (st->hFont)
             SendMessageW(st->hList, WM_SETFONT, (WPARAM)st->hFont, TRUE);
         st->hScroll = msb_attach(st->hList, MSB_VERTICAL);
@@ -8522,6 +8595,15 @@ static LRESULT CALLBACK Ai_ModelPickerWndProc(HWND hwnd, UINT msg, WPARAM wParam
         if (hdr && hdr->idFrom == 100 &&
             hdr->code == NM_CLICK) {
             NMITEMACTIVATE* act = (NMITEMACTIVATE*)lParam;
+            if (act && act->iItem >= 0 &&
+                act->iItem < (int)st->entries.size() &&
+                st->entries[act->iItem].enabled) {
+                st->draftIndex = act->iItem;
+                Ai_ModelPickerRefreshTicks(st);
+                ListView_SetItemState(st->hList, act->iItem,
+                                      LVIS_SELECTED | LVIS_FOCUSED,
+                                      LVIS_SELECTED | LVIS_FOCUSED);
+            }
             if (act && act->iSubItem == 2 &&
                 act->iItem >= 0 &&
                 act->iItem < (int)st->entries.size()) {
@@ -8561,15 +8643,7 @@ static LRESULT CALLBACK Ai_ModelPickerWndProc(HWND hwnd, UINT msg, WPARAM wParam
         }
         if (hdr && hdr->idFrom == 100 &&
             hdr->code == LVN_ITEMCHANGED) {
-            NMLISTVIEW* lv = (NMLISTVIEW*)lParam;
-            if (lv->uNewState & LVIS_SELECTED) {
-                int idx = lv->iItem;
-                if (idx >= 0 && idx < (int)st->entries.size() &&
-                    st->entries[idx].enabled) {
-                    st->draftIndex = idx;
-                    Ai_ModelPickerRefreshTicks(st);
-                }
-            }
+            break;
         }
         break;
     }
@@ -8671,17 +8745,47 @@ static void Ai_ShowModelPickerDialog(HWND parent, bool cloudOnly)
     auto* st = new AiModelPickerState();
     st->parent = parent;
     if (!cloudOnly) {
-        for (const std::wstring& model : Ai_GetModelCandidates()) {
-            if (model.find(L"-cloud") != std::wstring::npos) continue;
-            st->entries.push_back({model, false, true});
+        std::vector<std::wstring> freshLocal;
+        if (NeAiClient_ListOllamaModels(freshLocal)) {
+            for (std::wstring model : freshLocal) {
+                Ai_NormalizeModelNameLocal(model);
+                if (model.find(L"-cloud") == std::wstring::npos)
+                    st->entries.push_back({model, false, true});
+            }
         }
     } else {
         bool cloudEnabled = parentState->signedIn;
-        for (const std::wstring& model : Ai_CloudModelCandidates()) {
-            if (model.find(L"-cloud") == std::wstring::npos) continue;
-            st->entries.push_back({model, true, cloudEnabled});
+        std::vector<std::wstring> freshCloud;
+        if (cloudEnabled && NeAiClient_ListCloudModels(freshCloud)) {
+            s_cloudModelsLive = freshCloud;
+            for (std::wstring model : freshCloud) {
+                if (model.find(L"-cloud") == std::wstring::npos)
+                    model += L"-cloud";
+                st->entries.push_back({model, true, true});
+            }
+        } else {
+            s_cloudModelsLive.clear();
         }
     }
+
+    std::vector<AiModelPickerEntry> uniqueEntries;
+    for (const AiModelPickerEntry& entry : st->entries) {
+        bool present = false;
+        for (const AiModelPickerEntry& existing : uniqueEntries) {
+            if (existing.isCloud == entry.isCloud &&
+                _wcsicmp(existing.name.c_str(), entry.name.c_str()) == 0) {
+                present = true;
+                break;
+            }
+        }
+        if (!present) uniqueEntries.push_back(entry);
+    }
+    st->entries = std::move(uniqueEntries);
+    std::sort(st->entries.begin(), st->entries.end(),
+        [](const AiModelPickerEntry& a, const AiModelPickerEntry& b) {
+            int order = _wcsicmp(a.name.c_str(), b.name.c_str());
+            return order != 0 ? order < 0 : a.name < b.name;
+        });
 
     HINSTANCE hi = GetModuleHandleW(NULL);
     WNDCLASSW wc = {};
@@ -8782,6 +8886,8 @@ static HMENU Ai_BuildMenu(const AiWindowState* st)
 
     Ai_AppendMenuOD(hHelp, MF_STRING, IDM_AI_SHORTCUTS, Ne_Ls(L"MENU_SHORTCUTS"), false);
     Ai_AppendMenuOD(hHelp, MF_STRING, IDM_AI_REGEX_GUIDE, Ne_Ls(L"MENU_REGEX_GUIDE"), false);
+    Ai_AppendMenuOD(hHelp, MF_SEPARATOR, 0, NULL, false);
+    Ai_AppendMenuOD(hHelp, MF_STRING, IDM_AI_CHECK_UPDATE, Ne_Ls(L"MENU_CHECK_UPDATE"), false);
     Ai_AppendMenuOD(hHelp, MF_SEPARATOR, 0, NULL, false);
     Ai_AppendMenuOD(hHelp, MF_STRING, IDM_AI_ABOUT, Ne_Ls(L"MENU_ABOUT"), false);
 
@@ -10693,6 +10799,7 @@ static void Ai_DoSend(HWND hwnd)
             L"If the developer says remember, always, never, from now on, replace, or correct a convention, "
             L"recognize the meaning in any language, including Norwegian and Greek, and "
             L"emit update_notes with complete concise AI-notes.txt content and remove superseded/stale notes.\n"
+            L"Remove any remembered project rule that is no longer relevant to the developer's current work.\n"
             L"[NOTEBOOK CONTENT]\n" +
             (notesText.empty() ? std::wstring(L"(empty)") : notesText) +
             L"\n[END NOTEBOOK CONTENT]\n\n";
@@ -11596,6 +11703,10 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             if (st && st->hEditorParent && IsWindow(st->hEditorParent))
                 SendMessageW(st->hEditorParent, WM_COMMAND, IDM_NE_REGEX_GUIDE, (LPARAM)hwnd);
             return 0;
+        case IDM_AI_CHECK_UPDATE:
+            if (st && st->hEditorParent && IsWindow(st->hEditorParent))
+                SendMessageW(st->hEditorParent, WM_COMMAND, IDM_NE_CHECK_UPDATE, (LPARAM)hwnd);
+            return 0;
         }
         break;
     case WM_CLOSE:
@@ -11670,8 +11781,26 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         // menu if it changed so retired models disappear and new ones show up.
         auto* list = (std::vector<std::wstring>*)lParam;
         if (list) {
-            if (*list != s_cloudModelsLive) {
-                s_cloudModelsLive = std::move(*list);
+            std::vector<std::wstring> normalized;
+            for (std::wstring model : *list) {
+                while (!model.empty() && iswspace(model.back())) model.pop_back();
+                if (model.empty()) continue;
+                bool present = false;
+                for (const std::wstring& existing : normalized) {
+                    if (_wcsicmp(existing.c_str(), model.c_str()) == 0) {
+                        present = true;
+                        break;
+                    }
+                }
+                if (!present) normalized.push_back(std::move(model));
+            }
+            std::sort(normalized.begin(), normalized.end(),
+                [](const std::wstring& a, const std::wstring& b) {
+                    int order = _wcsicmp(a.c_str(), b.c_str());
+                    return order != 0 ? order < 0 : a < b;
+                });
+            if (normalized != s_cloudModelsLive) {
+                s_cloudModelsLive = std::move(normalized);
                 if (st) Ai_RefreshUi(hwnd);   // rebuilds the menu from the new list
             }
             delete list;
@@ -11945,6 +12074,17 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                         result->reply.find(L"[tool_error]") == std::wstring::npos &&
                         result->reply.find(L"tool_error") == std::wstring::npos)
                         st->liveReply = result->reply;
+                    if (st->notesWriteUpdated) {
+                        std::wstring header = Ne_Ls(L"AI_NOTES_UPDATED_HEADER");
+                        std::wstring notesSection = L"\r\n\r\n" + header + L"\r\n" +
+                            (st->notesWriteContent.empty()
+                                ? L"(empty file)"
+                                : st->notesWriteContent);
+                        if (st->liveReply.find(header) == std::wstring::npos &&
+                                (st->notesWriteContent.empty() ||
+                                 st->liveReply.find(st->notesWriteContent) == std::wstring::npos))
+                            st->liveReply += notesSection;
+                    }
                     st->liveTypingQueue.clear();
                     Ai_StopLiveTypingTimer(hwnd);
                 }

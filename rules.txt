@@ -15,3 +15,14 @@ PROJECT RULES
 - Every time an _INTERNALS.txt/_API.txt is made API.list.txt must be updated.
 - Check API_list for custom ways of doing things often when coding.
 - You have GNU coreutils to use when you need it
+UPDATE CHECK RULE
+-----------------
+- NSBEdit checks https://nsbedit.nalle.no/apps/ for newer ZIP releases.
+- The update check uses NE_UPDATE_CHANNEL (stable, beta, rc, experimental) and the numeric version in the ZIP filename.
+- An app only considers filenames from its own release channel:
+  stable ZIPs have no channel marker, beta ZIPs contain beta or ß, rc ZIPs contain rc, and experimental ZIPs contain ExE5, ExE6 or later ExE markers (or experimental).
+- Startup update notices are persisted once per latest announced version: one startup notice per version, but manual Check for update always reports.
+- No network response or network error produces a startup warning.
+- Manual checks always answer with available-update, latest-version, or unavailable-network information.
+- Experimental, beta or rc dialogs identify the release kind; stable updates need no extra kind label.
+- ZIP versions use yyyy.mm.dd.hh for normal small updates. Editions mark major/big changes and appear in channel labels as Edition N for experimental, beta or rc updates.

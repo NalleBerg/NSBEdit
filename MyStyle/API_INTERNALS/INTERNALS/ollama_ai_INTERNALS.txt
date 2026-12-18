@@ -366,17 +366,28 @@ FILES:
     cloud model after an external signout.
 
   CLOUD MODE (how it works)
-    Ollama cloud models are served through the SAME local endpoint
-    (localhost:11434 /api/generate) once the user has run `ollama signin`; the
-    local daemon proxies `-cloud` models to Ollama's cloud.  So cloud mode is
-    NOT a separate transport: Ai_DoSend routes cloud sends through the normal
-    Ai_BeginBusyState + Ai_StartSendWorker path using st->cloudModel, which is
-    why the Stop button and the spinner work identically to local.  No local
-    fallback model is used in cloud mode (a cloud error is surfaced instead).
-    The Model menu lists a curated set of cloud models plus any "cloud" models
-    the local daemon reports (Ai_CloudModelCandidates), greyed until signedIn,
-    under greyed "Local:" / "Cloud" section headers (AI_MENU_LOCAL_HEADER /
-    AI_MENU_CLOUD_HEADER).
+    Ollama cloud model availability comes from the live Ollama Cloud
+    /api/tags response when an API key is configured.  Fresh names are
+    normalised to include the NSBEdit routing suffix "-cloud", deduplicated
+    case-insensitively and sorted alphabetically before they reach the cloud
+    picker.  The old curated cloud fallback is deliberately not used, because
+    a stale/retired model must not appear as available.
+    Ai_DoSend routes cloud sends through the cloud transport using
+    st->cloudModel.  No local fallback model is used in cloud mode (a cloud
+    error is surfaced instead).
+
+  LIVE MODEL INVENTORY (model-picker and AI-recommendation source)
+    NeAiClient_ListOllamaModels() and NeAiClient_ListCloudModels() return
+    deduplicated, whitespace-normalized and case-insensitive-sorted /api/tags
+    names.  The model-picker dialog repeats this normalization as a UI guard
+    and sorts both local and cloud entries before inserting ListView rows.
+    At send time Ai_StartSendWorker() fetches the daemon inventory again and,
+    when signed in, fetches the live cloud inventory again.  It builds a
+    "[NSBEDIT MODEL LIST]" prompt block containing exact installed-local names
+    and exact available-cloud names.  The block explicitly forbids recommending
+    names outside the applicable live list, which prevents models from
+    inventing unavailable alternatives.  This rule applies to normal,
+    chunked-map-reduce and Agent prompt paths.
 
   REASONING MODELS / DOUBLING
     Cloud reasoning models (qwen3-coder, gpt-oss, deepseek) stream a `thinking`

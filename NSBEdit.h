@@ -73,3 +73,4 @@ bool NsbAi_ShowUndoConfirmationDialog(HWND parent,
 // Open the active project's AI-notes.txt in the main editor and give focus to
 // it. Implemented in NSBEdit.cpp.
 void NsbAi_OpenNotesInEditor(HWND aiWindow);
+void NsbAi_SyncOpenNotesTab(const std::wstring& content);

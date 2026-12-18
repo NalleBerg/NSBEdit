@@ -767,6 +767,10 @@
                                                 Ollama request path used by the AI shell
                                                 to decide whether local Ollama is
                                                 responsive and to stream reply chunks.
+                                                /api/tags model inventory responses for
+                                                both localhost and cloud are deduplicated,
+                                                whitespace-normalized and sorted case-
+                                                insensitively before callers receive them.
                                                 Cloud and local /api/generate requests
                                                 enable reasoning capture with think=true
                                                 and return separate outThinking output
@@ -971,6 +975,9 @@
                                                 and answer panes, preference sync, prompt
                                                 send/receive logic, and layout for the
                                                 standalone AI window. If Cloud is selected
+                                                live cloud names and installed-local names
+                                                are normalized, deduplicated and sorted for
+                                                both model dialogs and AI prompt context.
                                                 the AI Help popup mirrors the editor and uses
                                                 the AI window as dialog parent; all Help labels
                                                 are localized without visible ampersands.
