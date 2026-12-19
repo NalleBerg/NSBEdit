@@ -107,6 +107,8 @@
 #define WM_AI_AGENT_LOOP_DONE     (WM_APP + 82)  // Agent loop: final answer or cancelled/error completion
 #define WM_AI_BUILD_APPEND        (WM_APP + 84)
 #define WM_AI_BUILD_DONE          (WM_APP + 85)
+#define WM_AI_CHECK_UPDATES_DONE  (WM_APP + 86)
+#define WM_AI_VISION_DESCRIPTION  (WM_APP + 87)
 
 // Step 1 groundwork: these names are protocol constants only.  They are not
 // registered or executed until the read-only Agent parser and loop are added.
@@ -119,6 +121,10 @@ static constexpr wchar_t kAiToolRunBuild[] = L"run_build";
 static constexpr wchar_t kAiToolGetErrors[] = L"get_errors";
 static constexpr wchar_t kAiToolUpdateNotes[] = L"update_notes";
 static constexpr wchar_t kAiToolUpdateBuildSettings[] = L"update_build_settings";
+static constexpr wchar_t kAiToolGitPush[] = L"git_push";
+static constexpr wchar_t kAiToolRunScript[] = L"run_script";
+static constexpr wchar_t kAiToolInstallToolchain[] = L"install_toolchain";
+static constexpr wchar_t kAiToolCheckUpdates[] = L"check_updates";
 
 static constexpr UINT_PTR kAiLiveTypingTimerId = 0xA11E;
 static constexpr UINT_PTR kAiLiveTypingStartDelayTimerId = 0xA11F;
@@ -241,6 +247,10 @@ static void AiNotes_SyncBuildSettings(const NeProjectInfo& info)
         (info.compiler.empty() ? L"unset" : info.compiler) + L"\r\n";
     text += L"Compiler path: " +
         (info.compilerPath.empty() ? L"unset" : info.compilerPath) + L"\r\n";
+    text += L"Git remote: " +
+        (info.gitRemoteUrl.empty() ? L"unset" : info.gitRemoteUrl) + L"\r\n";
+    text += L"Git push policy: " +
+        (info.gitPushPolicy.empty() ? L"ask" : info.gitPushPolicy) + L"\r\n";
     text += markerEnd + L"\r\n";
     AiNotes_Write(text);
 }
@@ -259,6 +269,10 @@ static std::wstring Ai_BuildSettingsPromptBlock()
         L"Compiler: " + (info.compiler.empty() ? L"unset" : info.compiler) + L"\n"
         L"Compiler path: " +
         (info.compilerPath.empty() ? L"unset" : info.compilerPath) + L"\n"
+        L"Git remote: " +
+        (info.gitRemoteUrl.empty() ? L"unset" : info.gitRemoteUrl) + L"\n"
+        L"Git push policy: " +
+        (info.gitPushPolicy.empty() ? L"ask" : info.gitPushPolicy) + L"\n"
         L"If build mode or build method is empty, ask the developer which build method "
         L"to use before compiling. If compiler is empty in command/manual mode, ask for "
         L"a compiler. Never guess or silently fall back to makeit.bat.\n"
@@ -329,6 +343,37 @@ static LRESULT CALLBACK Ai_BuildSettingsWndProc(HWND hwnd, UINT msg,
             (HMENU)(UINT_PTR)2014, hi, NULL);
         y += editH + S(16);
 
+        CreateWindowExW(0, L"STATIC", Ne_Ls(L"AI_GIT_REMOTE_LABEL"),
+            WS_CHILD | WS_VISIBLE | SS_LEFT, pad, y,
+            rc.right - 2 * pad, labelH, hwnd, NULL, hi, NULL);
+        y += labelH;
+        HWND hGitRemote = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT",
+            st->info.gitRemoteUrl.c_str(),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL,
+            pad, y, rc.right - 2 * pad, editH, hwnd,
+            (HMENU)(UINT_PTR)2015, hi, NULL);
+        y += editH + S(10);
+        CreateWindowExW(0, L"STATIC", Ne_Ls(L"AI_GIT_POLICY_LABEL"),
+            WS_CHILD | WS_VISIBLE | SS_LEFT, pad, y,
+            rc.right - 2 * pad, labelH, hwnd, NULL, hi, NULL);
+        y += labelH;
+        HWND hGitPolicy = CreateWindowExW(WS_EX_CLIENTEDGE, WC_COMBOBOXW, L"",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST,
+            pad, y, rc.right - 2 * pad, editH, hwnd,
+            (HMENU)(UINT_PTR)2016, hi, NULL);
+        SendMessageW(hGitPolicy, CB_ADDSTRING, 0, (LPARAM)Ne_Ls(L"AI_GIT_POLICY_NEVER"));
+        SendMessageW(hGitPolicy, CB_ADDSTRING, 0, (LPARAM)Ne_Ls(L"AI_GIT_POLICY_ASK"));
+        SendMessageW(hGitPolicy, CB_ADDSTRING, 0, (LPARAM)Ne_Ls(L"AI_GIT_POLICY_AUTO"));
+        int policyIndex = 1;
+        if (st->info.gitPushPolicy == L"never") policyIndex = 0;
+        else if (st->info.gitPushPolicy == L"auto") policyIndex = 2;
+        SendMessageW(hGitPolicy, CB_SETCURSEL, policyIndex, 0);
+        y += editH + S(6);
+        CreateWindowExW(0, L"STATIC", Ne_Ls(L"AI_GIT_POLICY_HINT"),
+            WS_CHILD | WS_VISIBLE | SS_LEFTNOWORDWRAP,
+            pad, y, rc.right - 2 * pad, labelH * 2, hwnd, NULL, hi, NULL);
+        y += labelH * 2 + S(10);
+
         const int btnH = S(34);
         const int saveW = Ai_MeasureButtonWidth(Ne_Ls(L"BTN_SAVE"));
         const int cancelW = Ai_MeasureButtonWidth(Ne_Ls(L"BTN_CANCEL"));
@@ -340,7 +385,7 @@ static LRESULT CALLBACK Ai_BuildSettingsWndProc(HWND hwnd, UINT msg,
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
             bx + saveW + S(10), y, cancelW, btnH, hwnd,
             (HMENU)(UINT_PTR)IDCANCEL, hi, NULL);
-        for (HWND h : { hMethod, hCompiler, hPath, hBrowse, hSave, hCancel }) {
+        for (HWND h : { hMethod, hCompiler, hPath, hBrowse, hGitRemote, hGitPolicy, hSave, hCancel }) {
             if (h && st->hFont) SendMessageW(h, WM_SETFONT,
                                               (WPARAM)st->hFont, TRUE);
         }
@@ -375,10 +420,19 @@ static LRESULT CALLBACK Ai_BuildSettingsWndProc(HWND hwnd, UINT msg,
             std::wstring compilerPath((size_t)std::max(0, len) + 1, L'\0');
             GetWindowTextW(GetDlgItem(hwnd, 2013), &compilerPath[0], (int)compilerPath.size());
             compilerPath.resize(wcslen(compilerPath.c_str()));
+            len = GetWindowTextLengthW(GetDlgItem(hwnd, 2015));
+            std::wstring gitRemote((size_t)std::max(0, len) + 1, L'\0');
+            GetWindowTextW(GetDlgItem(hwnd, 2015), &gitRemote[0], (int)gitRemote.size());
+            gitRemote.resize(wcslen(gitRemote.c_str()));
+            int policyIndex = (int)SendMessageW(GetDlgItem(hwnd, 2016), CB_GETCURSEL, 0, 0);
 
             st->info.buildCommand = method;
             st->info.compiler = compiler;
             st->info.compilerPath = compilerPath;
+            st->info.gitRemoteUrl = gitRemote;
+            st->info.gitPushPolicy = policyIndex == 0 ? L"never"
+                                   : policyIndex == 2 ? L"auto"
+                                   : L"ask";
             if (method.empty()) st->info.buildMode = L"";
             else if (_wcsicmp(method.c_str(), L"manual") == 0) st->info.buildMode = L"manual";
             else if (method.find(L" ") != std::wstring::npos ||
@@ -458,7 +512,7 @@ static bool Ai_ShowBuildSettingsDialog(HWND parent)
     }
 
     RECT pr = {}; GetWindowRect(parent, &pr);
-    RECT wr = { 0, 0, S(560), S(278) };
+    RECT wr = { 0, 0, S(560), S(390) };
     AdjustWindowRectEx(&wr, WS_POPUP | WS_CAPTION | WS_SYSMENU, FALSE,
                        WS_EX_DLGMODALFRAME);
     int winW = wr.right - wr.left;
@@ -808,6 +862,11 @@ struct AiAgentToolCall {
     std::wstring argsJson;
 };
 
+struct AiCheckUpdatesAsyncResult {
+    std::wstring argsJson;
+    std::wstring result;
+};
+
 struct AiBuildResult {
     bool ok = false;
     DWORD exitCode = 0;
@@ -889,6 +948,7 @@ struct AiWindowState {
     bool agentFixLoopActive = false;
     int agentFixLoopIteration = 0;
     bool agentFixLoopReviewPending = false;
+    bool agentBatchContinueActive = false;
     bool agentFixVerificationActive = false;
     bool agentFixVerificationReadDone = false;
     bool agentCompileOncePending = false;
@@ -907,6 +967,7 @@ struct AiWindowState {
     std::vector<std::string> agentLoopImages;
     std::vector<std::wstring> agentRejectedPaths;
     std::vector<std::wstring> agentApprovedPaths;
+    std::wstring agentLastImageDescriptions;
     std::wstring lastPrompt;      // raw prompt of the in-flight send, restored on Stop
     std::vector<std::string> pendingImages; // base64 PNG images pasted into the current input
     std::vector<std::string> lastImages;    // images of the in-flight send, restored on Stop
@@ -1097,7 +1158,11 @@ static std::optional<AiAgentToolCall> Ai_ParseToolCall(const std::wstring& reply
             tool != kAiToolRunBuild &&
             tool != kAiToolGetErrors &&
             tool != kAiToolUpdateNotes &&
-            tool != kAiToolUpdateBuildSettings)
+            tool != kAiToolUpdateBuildSettings &&
+            tool != kAiToolGitPush &&
+            tool != kAiToolRunScript &&
+            tool != kAiToolInstallToolchain &&
+            tool != kAiToolCheckUpdates)
             return std::nullopt;
 
         AiAgentToolCall call;
@@ -2002,6 +2067,851 @@ static std::wstring Ai_CloudVisionOverride()
     if (NeProfiles_GetStrSetting("ai.vision_model_cloud", "", v) && !v.empty())
         return Ai_Utf8ToWide(v);
     return L"";
+}
+
+static std::wstring Ai_GitQuoteArg(const std::wstring& arg)
+{
+    std::wstring out = L"\"";
+    for (wchar_t c : arg) {
+        if (c == L'"') out += L"\\\"";
+        else out += c;
+    }
+    out += L"\"";
+    return out;
+}
+
+static std::wstring Ai_CleanCommitTaskText(std::wstring text)
+{
+    const wchar_t* replacements[][2] = {
+        {L"[IMG]", L""},
+        {L"[img]", L""},
+        {L"<IMG>", L""},
+        {L"<img>", L""},
+        {L"img1", L""},
+        {L"Look at  - ", L""},
+        {L"Look at - ", L""},
+        {L"Look at  :", L""},
+        {L"Look at :", L""},
+        {L"loke", L"look"},
+        {L"Noe ", L"Now "},
+        {L" s bit ", L" a bit "},
+        {L"doewn", L"down"},
+        {L" to cool", L" too cool"},
+    };
+    for (const auto& replacement : replacements) {
+        std::wstring from = replacement[0];
+        std::wstring to = replacement[1];
+        if (from.empty()) continue;
+        size_t pos = 0;
+        while ((pos = text.find(from, pos)) != std::wstring::npos) {
+            text.replace(pos, from.size(), to);
+            pos += to.size();
+        }
+    }
+    text.erase(0, text.find_first_not_of(L" \t\r\n"));
+    text.erase(text.find_last_not_of(L" \t\r\n") + 1);
+    while (!text.empty() &&
+           (text.front() == L'-' || text.front() == L'*')) {
+        text.erase(0, 1);
+        text.erase(0, text.find_first_not_of(L" \t"));
+    }
+    while (!text.empty() &&
+           (text.back() == L'\r' || text.back() == L'\n'))
+        text.pop_back();
+    return text;
+}
+
+
+static bool Ai_RunGitCommand(const std::wstring& root,
+                             const std::wstring& args,
+                             std::wstring& outText,
+                             DWORD* outExitCode)
+{
+    outText.clear();
+    if (outExitCode) *outExitCode = 0;
+
+    SECURITY_ATTRIBUTES sa = {};
+    sa.nLength = sizeof(sa);
+    sa.bInheritHandle = TRUE;
+    HANDLE hRead = NULL;
+    HANDLE hWrite = NULL;
+    if (!CreatePipe(&hRead, &hWrite, &sa, 65536)) return false;
+    SetHandleInformation(hRead, HANDLE_FLAG_INHERIT, 0);
+
+    STARTUPINFOW si = {};
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = NULL;
+    si.hStdOutput = hWrite;
+    si.hStdError = hWrite;
+    PROCESS_INFORMATION pi = {};
+
+    std::wstring cmdLine = L"git.exe -C " + Ai_GitQuoteArg(root) + L" " + args;
+    std::vector<wchar_t> mutableCmd(cmdLine.begin(), cmdLine.end());
+    mutableCmd.push_back(L'\0');
+
+    BOOL started = CreateProcessW(NULL, mutableCmd.data(), NULL, NULL, TRUE,
+                                  CREATE_NO_WINDOW, NULL, root.c_str(), &si, &pi);
+    CloseHandle(hWrite);
+    if (!started) {
+        CloseHandle(hRead);
+        return false;
+    }
+
+    char buffer[4096];
+    for (;;) {
+        DWORD got = 0;
+        if (!ReadFile(hRead, buffer, sizeof(buffer), &got, NULL) || got == 0) break;
+        int n = MultiByteToWideChar(CP_UTF8, 0, buffer, (int)got, NULL, 0);
+        if (n <= 0) n = MultiByteToWideChar(CP_ACP, 0, buffer, (int)got, NULL, 0);
+        if (n > 0) {
+            std::wstring text((size_t)n, L'\0');
+            if (MultiByteToWideChar(CP_UTF8, 0, buffer, (int)got, &text[0], n) <= 0)
+                MultiByteToWideChar(CP_ACP, 0, buffer, (int)got, &text[0], n);
+            outText += text;
+        }
+    }
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD exitCode = 0;
+    GetExitCodeProcess(pi.hProcess, &exitCode);
+    if (outExitCode) *outExitCode = exitCode;
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    CloseHandle(hRead);
+    return true;
+}
+
+static std::wstring Ai_AgentGitPush(HWND hwnd,
+                                    NeProjectInfo& info,
+                                    std::wstring commitMessage)
+{
+    if (info.rootPath.empty())
+        return L"[git_push] [tool_error] project root is empty";
+    if (info.gitRemoteUrl.empty()) {
+        if (!Ai_ShowBuildSettingsDialog(hwnd))
+            return L"[git_push] [tool_error] Git remote URL was not configured";
+        int64_t pid = NeProjects_GetActiveId();
+        if (!pid || !NeProjects_GetInfo(pid, info))
+            return L"[git_push] [tool_error] active project could not be reloaded";
+        if (info.gitRemoteUrl.empty())
+            return L"[git_push] [tool_error] Git remote URL is empty";
+    }
+
+    if (info.gitPushPolicy == L"never")
+        return L"[git_push] [tool_error] Git push is disabled by project policy";
+
+    std::wstring statusOutput;
+    DWORD statusExit = 0;
+    if (!Ai_RunGitCommand(info.rootPath, L"status --porcelain=v1", statusOutput, &statusExit))
+        return L"[git_push] [tool_error] could not inspect git status";
+
+    std::wstring diffOutput;
+    DWORD diffExit = 0;
+    if (!Ai_RunGitCommand(info.rootPath, L"diff --stat", diffOutput, &diffExit))
+        return L"[git_push] [tool_error] could not inspect git diff";
+
+    std::wstring stagedOutput;
+    DWORD stagedExit = 0;
+    if (!Ai_RunGitCommand(info.rootPath, L"diff --cached --stat", stagedOutput, &stagedExit))
+        return L"[git_push] [tool_error] could not inspect staged diff";
+
+    std::wstring headOutput;
+    DWORD headExit = 0;
+    Ai_RunGitCommand(info.rootPath,
+                     L"log -1 --format=\"%H%n%s\"", headOutput, &headExit);
+
+    std::wstring output;
+    DWORD exitCode = 0;
+    if (!Ai_RunGitCommand(info.rootPath, L"remote get-url origin", output, &exitCode))
+        return L"[git_push] [tool_error] could not start git";
+    std::wstring remoteArgs = exitCode == 0
+        ? L"remote set-url origin " + Ai_GitQuoteArg(info.gitRemoteUrl)
+        : L"remote add origin " + Ai_GitQuoteArg(info.gitRemoteUrl);
+    if (!Ai_RunGitCommand(info.rootPath, remoteArgs, output, &exitCode) || exitCode != 0)
+        return L"[git_push] [tool_error] could not configure origin";
+
+    DWORD fetchExit = 0;
+    if (!Ai_RunGitCommand(info.rootPath, L"fetch --prune origin", output, &fetchExit))
+        return L"[git_push] [tool_error] could not fetch origin";
+
+    std::wstring branchOutput;
+    DWORD branchExit = 0;
+    if (!Ai_RunGitCommand(info.rootPath, L"rev-parse --abbrev-ref HEAD",
+                          branchOutput, &branchExit) || branchExit != 0)
+        return L"[git_push] [tool_error] could not determine current branch";
+    while (!branchOutput.empty() &&
+           (branchOutput.back() == L'\r' || branchOutput.back() == L'\n'))
+        branchOutput.pop_back();
+    std::wstring branch = branchOutput;
+
+    std::wstring localOutput;
+    DWORD localExit = 0;
+    if (!Ai_RunGitCommand(info.rootPath, L"rev-parse HEAD", localOutput, &localExit))
+        return L"[git_push] [tool_error] could not determine local HEAD";
+    while (!localOutput.empty() &&
+           (localOutput.back() == L'\r' || localOutput.back() == L'\n'))
+        localOutput.pop_back();
+
+    std::wstring remoteOutput;
+    DWORD remoteExit = 0;
+    std::wstring remoteRef = L"rev-parse origin/" + branch;
+    if (!Ai_RunGitCommand(info.rootPath, remoteRef, remoteOutput, &remoteExit) ||
+        remoteExit != 0)
+        remoteOutput.clear();
+    while (!remoteOutput.empty() &&
+           (remoteOutput.back() == L'\r' || remoteOutput.back() == L'\n'))
+        remoteOutput.pop_back();
+
+    bool clean = statusOutput.empty() &&
+                 diffOutput.empty() &&
+                 stagedOutput.empty();
+    if (clean && !remoteOutput.empty() && localOutput == remoteOutput) {
+        std::wstring commitOutput;
+        DWORD commitExit = 0;
+        Ai_RunGitCommand(info.rootPath,
+                         L"log -1 --format=\"%H%n%s\"", commitOutput, &commitExit);
+        return L"[git_push] no changes; local and origin are synchronized\r\n"
+               L"no commit created\r\nno push needed\r\n"
+               L"branch=" + branch +
+               L"\r\nlocal and remote HEAD=" + localOutput +
+               L"\r\nlast commit:\r\n" +
+               (commitOutput.empty() ? L"(unknown)" : commitOutput);
+    }
+
+    bool createdCommit = false;
+    int64_t lastTaskId = 0;
+    std::wstring taskWarning;
+
+    bool hasWorkingChanges = !statusOutput.empty() ||
+                             !diffOutput.empty() ||
+                             !stagedOutput.empty();
+    if (hasWorkingChanges) {
+        SYSTEMTIME lt = {};
+        GetLocalTime(&lt);
+        wchar_t timestamp[64] = {};
+        swprintf_s(timestamp, L"%02d.%02d.%04d %02d:%02d:%02d",
+                   lt.wDay, lt.wMonth, lt.wYear,
+                   lt.wHour, lt.wMinute, lt.wSecond);
+        std::wstring editedMessage = timestamp;
+        std::vector<std::wstring> followUps;
+        std::wstring imageDescription;
+        std::vector<std::wstring> updatedFiles;
+        if (info.id > 0) {
+            std::vector<NeProjectTask> tasks;
+            if (!NeProjects_CollectTasks(info.id, tasks, 0))
+                return L"[git_push] [tool_error] could not read project task ledger";
+            for (const NeProjectTask& task : tasks) {
+                if (task.id > lastTaskId) lastTaskId = task.id;
+                std::wstring summary = Ai_CleanCommitTaskText(task.title);
+                if (summary.empty()) continue;
+                bool duplicate = false;
+                for (const std::wstring& existing : followUps) {
+                    if (_wcsicmp(existing.c_str(), summary.c_str()) == 0) {
+                        duplicate = true;
+                        break;
+                    }
+                }
+                if (!duplicate) {
+                    followUps.push_back(summary);
+                }
+
+                const std::wstring descriptionPrefix = L"Image description:";
+                size_t descriptionPos = task.body.find(descriptionPrefix);
+                if (descriptionPos != std::wstring::npos && imageDescription.empty()) {
+                    const std::wstring updatedPrefix = L"Updated ";
+                    size_t updatedPos = task.body.find(updatedPrefix, descriptionPos);
+                    std::wstring description = updatedPos == std::wstring::npos
+                        ? task.body.substr(descriptionPos + descriptionPrefix.size())
+                        : task.body.substr(descriptionPos + descriptionPrefix.size(),
+                                           updatedPos - descriptionPos - descriptionPrefix.size());
+                    description.erase(0, description.find_first_not_of(L" \t\r\n"));
+                    description.erase(description.find_last_not_of(L" \t\r\n") + 1);
+                    imageDescription = description;
+                }
+
+                const std::wstring updatedPrefix = L"Updated ";
+                size_t updatedPos = task.body.find(updatedPrefix);
+                if (updatedPos != std::wstring::npos) {
+                    std::wstring file = task.body.substr(updatedPos + updatedPrefix.size());
+                    file.erase(0, file.find_first_not_of(L" \t\r\n"));
+                    file.erase(file.find_last_not_of(L" \t\r\n") + 1);
+                    size_t newline = file.find_first_of(L"\r\n");
+                    if (newline != std::wstring::npos) file.resize(newline);
+                    if (!file.empty()) {
+                        bool duplicateFile = false;
+                        for (const std::wstring& existing : updatedFiles) {
+                            if (_wcsicmp(existing.c_str(), file.c_str()) == 0) {
+                                duplicateFile = true;
+                                break;
+                            }
+                        }
+                        if (!duplicateFile) updatedFiles.push_back(file);
+                    }
+                }
+            }
+        }
+        if (followUps.empty())
+            followUps.push_back(commitMessage.empty()
+                ? L"Update project with NSBEdit Agent" : commitMessage);
+
+        if (!imageDescription.empty()) {
+            editedMessage += L"\r\n\r\n" +
+                             std::wstring(Ne_Ls(L"GIT_COMMIT_IMAGE_DESCRIPTION")) + L":";
+            editedMessage += L"\r\n" + imageDescription;
+        }
+        if (!updatedFiles.empty()) {
+            editedMessage += L"\r\n\r\n" +
+                             std::wstring(Ne_Ls(L"GIT_COMMIT_UPDATED_FILE")) + L":";
+            for (const std::wstring& file : updatedFiles)
+                editedMessage += L"\r\n- " + file;
+        }
+        editedMessage += L"\r\n\r\n" +
+                         std::wstring(Ne_Ls(L"GIT_COMMIT_FOLLOW_UP_REQUESTS")) + L":";
+        for (const std::wstring& followUp : followUps)
+            editedMessage += L"\r\n- " + followUp;
+        if (!Ne_ShowInputDialog(hwnd,
+                                Ne_Ls(L"GIT_COMMIT_TITLE"),
+                                Ne_Ls(L"GIT_COMMIT_PROMPT"),
+                                editedMessage,
+                                editedMessage,
+                                false,
+                                true))
+            return L"[git_push] cancelled by user";
+        editedMessage.erase(0, editedMessage.find_first_not_of(L" \t\r\n"));
+        editedMessage.erase(editedMessage.find_last_not_of(L" \t\r\n") + 1);
+        if (editedMessage.empty())
+            return L"[git_push] [tool_error] commit message is empty";
+        commitMessage = editedMessage;
+    }
+
+    if (!Ai_RunGitCommand(info.rootPath, L"add -A", output, &exitCode) || exitCode != 0)
+        return L"[git_push] [tool_error] git add failed" +
+               (output.empty() ? L"" : L"\r\n" + output);
+
+    if (!Ai_RunGitCommand(info.rootPath, L"diff --cached --quiet", output, &exitCode))
+        return L"[git_push] [tool_error] could not inspect staged changes";
+    if (exitCode != 0) {
+        createdCommit = true;
+        std::wstring message = commitMessage.empty()
+            ? L"Update project with NSBEdit Agent"
+            : commitMessage;
+        std::wstring commitArgs =
+            L"commit -m " + Ai_GitQuoteArg(message) +
+            L" -m " + Ai_GitQuoteArg(L"Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>");
+        if (!Ai_RunGitCommand(info.rootPath, commitArgs, output, &exitCode) || exitCode != 0)
+            return L"[git_push] [tool_error] git commit failed" +
+                   (output.empty() ? L"" : L"\r\n" + output);
+        if (lastTaskId > 0 && !NeProjects_ClearTasks(info.id, lastTaskId))
+            taskWarning = L"\r\n[warning] could not clear committed project tasks";
+    }
+
+    if (!Ai_RunGitCommand(info.rootPath, L"push origin HEAD", output, &exitCode) || exitCode != 0)
+        return L"[git_push] [tool_error] git push failed" +
+               (output.empty() ? L"" : L"\r\n" + output) + taskWarning;
+    std::wstring commitOutput;
+    DWORD commitExit = 0;
+    Ai_RunGitCommand(info.rootPath,
+                     L"log -1 --format=\"%H%n%s\"", commitOutput, &commitExit);
+    std::wstring pushSummary = createdCommit
+        ? L"[git_push] commit created and pushed"
+        : L"[git_push] existing commits pushed";
+    std::wstring state =
+        pushSummary +
+        L" project to " + info.gitRemoteUrl +
+        L"\r\nbranch=" + branch +
+        L"\r\nstatus before commit:\r\n" +
+        (statusOutput.empty() ? L"(clean)" : statusOutput) +
+        L"\r\nunstaged diff before commit:\r\n" +
+        (diffOutput.empty() ? L"(none)" : diffOutput) +
+        L"\r\nstaged diff before commit:\r\n" +
+        (stagedOutput.empty() ? L"(none)" : stagedOutput) +
+        L"\r\nlast commit:\r\n" +
+        (commitOutput.empty() ? L"(unknown)" : commitOutput) + taskWarning;
+    return state;
+}
+
+static std::wstring Ai_AgentRunScript(HWND hwnd, AiWindowState* st,
+                                      const std::wstring& argsJson)
+{
+    std::wstring fullPath, relPath;
+    if (!Ai_AgentResolveEditPath(argsJson, fullPath, relPath))
+        return L"[run_script] [tool_error] invalid script path";
+
+    std::wstring low = fullPath;
+    for (wchar_t& c : low) c = (wchar_t)towlower(c);
+    bool supported = low.size() >= 3 &&
+        (low.rfind(L".py") == low.size() - 3 ||
+         low.rfind(L".bat") == low.size() - 4 ||
+         low.rfind(L".ps1") == low.size() - 4);
+    if (!supported)
+        return L"[run_script] [tool_error] only .py, .bat and .ps1 scripts are allowed";
+
+    std::wstring root;
+    if (!Ai_AgentGetProjectRoot(root))
+        return L"[run_script] [tool_error] no active project";
+    if (!NeProjects_IsPathInRoot(root, fullPath))
+        return L"[run_script] [tool_error] script is outside the project root";
+    if (GetFileAttributesW(fullPath.c_str()) == INVALID_FILE_ATTRIBUTES)
+        return L"[run_script] [tool_error] script file not found";
+
+    bool automatic = st && (st->agentFixLoopActive ||
+                            st->agentCompileOncePending ||
+                            st->agentFixVerificationActive);
+    if (!automatic &&
+        !Ne_ShowConfirmDialog(hwnd,
+            Ne_Ls(L"AI_SCRIPT_APPROVE_TITLE"),
+            Ne_Ls(L"AI_SCRIPT_APPROVE_MSG"),
+            false))
+        return L"[run_script] rejected by user";
+
+    std::wstring cmdLine;
+    if (low.rfind(L".py") == low.size() - 3) {
+        wchar_t found[MAX_PATH] = {};
+        if (!SearchPathW(NULL, L"python.exe", NULL, MAX_PATH, found, NULL) &&
+            !SearchPathW(NULL, L"py.exe", NULL, MAX_PATH, found, NULL))
+            return L"[run_script] [tool_error] Python is missing; use install_toolchain with Python.Python.3.12";
+        cmdLine = L"python.exe " + Ai_GitQuoteArg(fullPath);
+    } else if (low.rfind(L".ps1") == low.size() - 4) {
+        wchar_t found[MAX_PATH] = {};
+        if (!SearchPathW(NULL, L"powershell.exe", NULL, MAX_PATH, found, NULL) &&
+            !SearchPathW(NULL, L"pwsh.exe", NULL, MAX_PATH, found, NULL))
+            return L"[run_script] [tool_error] PowerShell is missing; use install_toolchain with Microsoft.PowerShell";
+        cmdLine = L"powershell.exe -NoProfile -ExecutionPolicy Bypass -File " + Ai_GitQuoteArg(fullPath);
+    } else
+        cmdLine = L"cmd.exe /d /c " + Ai_GitQuoteArg(fullPath);
+
+    SECURITY_ATTRIBUTES sa = {};
+    sa.nLength = sizeof(sa);
+    sa.bInheritHandle = TRUE;
+    HANDLE hRead = NULL, hWrite = NULL;
+    if (!CreatePipe(&hRead, &hWrite, &sa, 65536))
+        return L"[run_script] [tool_error] could not create script output pipe";
+    SetHandleInformation(hRead, HANDLE_FLAG_INHERIT, 0);
+
+    STARTUPINFOW si = {};
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = NULL;
+    si.hStdOutput = hWrite;
+    si.hStdError = hWrite;
+    PROCESS_INFORMATION pi = {};
+    std::vector<wchar_t> mutableCmd(cmdLine.begin(), cmdLine.end());
+    mutableCmd.push_back(L'\0');
+
+    BOOL started = CreateProcessW(NULL, mutableCmd.data(), NULL, NULL, TRUE,
+                                  CREATE_NO_WINDOW, NULL, root.c_str(), &si, &pi);
+    CloseHandle(hWrite);
+    std::wstring output;
+    if (started) {
+        char buffer[4096];
+        for (;;) {
+            DWORD got = 0;
+            if (!ReadFile(hRead, buffer, sizeof(buffer), &got, NULL) || got == 0) break;
+            int n = MultiByteToWideChar(CP_UTF8, 0, buffer, (int)got, NULL, 0);
+            if (n <= 0) n = MultiByteToWideChar(CP_ACP, 0, buffer, (int)got, NULL, 0);
+            if (n > 0) {
+                std::wstring text((size_t)n, L'\0');
+                if (MultiByteToWideChar(CP_UTF8, 0, buffer, (int)got, &text[0], n) <= 0)
+                    MultiByteToWideChar(CP_ACP, 0, buffer, (int)got, &text[0], n);
+                output += text;
+            }
+        }
+        WaitForSingleObject(pi.hProcess, INFINITE);
+        DWORD exitCode = 0;
+        GetExitCodeProcess(pi.hProcess, &exitCode);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        CloseHandle(hRead);
+        DeleteFileW(fullPath.c_str());
+        std::wstring result = L"[run_script] exit_code=" + std::to_wstring((unsigned long)exitCode) +
+                              L"\r\nscript=" + relPath +
+                              L"\r\ncleaned=true";
+        if (!output.empty()) result += L"\r\noutput:\r\n" + output;
+        return result;
+    }
+
+    CloseHandle(hRead);
+    DeleteFileW(fullPath.c_str());
+    return L"[run_script] [tool_error] could not start script; cleaned=true";
+}
+
+static void Ai_RefreshProcessPathFromRegistry()
+{
+    std::wstring machine;
+    std::wstring user;
+    HKEY hKey = NULL;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE,
+            L"SYSTEM\\ControlSet001\\Control\\Session Manager\\Environment",
+            0, KEY_READ, &hKey) == ERROR_SUCCESS) {
+        wchar_t value[32768] = {};
+        DWORD size = sizeof(value);
+        DWORD type = 0;
+        if (RegQueryValueExW(hKey, L"Path", NULL, &type,
+                             (LPBYTE)value, &size) == ERROR_SUCCESS)
+            machine.assign(value);
+        RegCloseKey(hKey);
+    }
+    hKey = NULL;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Environment", 0,
+                      KEY_READ, &hKey) == ERROR_SUCCESS) {
+        wchar_t value[32768] = {};
+        DWORD size = sizeof(value);
+        DWORD type = 0;
+        if (RegQueryValueExW(hKey, L"Path", NULL, &type,
+                             (LPBYTE)value, &size) == ERROR_SUCCESS)
+            user.assign(value);
+        RegCloseKey(hKey);
+    }
+    wchar_t machineExpanded[32768] = {};
+    wchar_t userExpanded[32768] = {};
+    ExpandEnvironmentStringsW(machine.c_str(), machineExpanded, 32768);
+    ExpandEnvironmentStringsW(user.c_str(), userExpanded, 32768);
+    std::wstring path = machineExpanded;
+    if (!path.empty() && userExpanded[0] != L'\0') path += L";";
+    path += userExpanded;
+    if (!path.empty()) SetEnvironmentVariableW(L"PATH", path.c_str());
+    SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0,
+                        (LPARAM)L"Environment", SMTO_ABORTIFHUNG, 500, NULL);
+}
+
+static std::wstring Ai_AgentInstallToolchain(HWND hwnd, AiWindowState* st,
+                                             const std::wstring& argsJson)
+{
+    std::wstring name, wingetId;
+    Ai_JsonFindStringField(argsJson, L"name", name);
+    Ai_JsonFindStringField(argsJson, L"winget_id", wingetId);
+    if (name.empty()) name = wingetId;
+    if (wingetId.empty() && name.empty())
+        return L"[install_toolchain] [tool_error] name or winget_id is required";
+    wchar_t wingetFound[MAX_PATH] = {};
+    if (!SearchPathW(NULL, L"winget.exe", NULL, MAX_PATH, wingetFound, NULL))
+        return L"[install_toolchain] [tool_error] Winget/App Installer is missing";
+
+    if (wingetId.empty()) {
+        for (wchar_t& c : name) {
+            if (c == L'"' || c == L';' || c == L'&' || c == L'|' ||
+                c == L'<' || c == L'>') c = L' ';
+        }
+        std::wstring searchLine = L"winget.exe search " + Ai_GitQuoteArg(name);
+        std::vector<wchar_t> searchCmd(searchLine.begin(), searchLine.end());
+        searchCmd.push_back(L'\0');
+        SECURITY_ATTRIBUTES sa = {};
+        sa.nLength = sizeof(sa);
+        sa.bInheritHandle = TRUE;
+        HANDLE hRead = NULL, hWrite = NULL;
+        if (!CreatePipe(&hRead, &hWrite, &sa, 65536))
+            return L"[install_toolchain] [tool_error] could not start Winget search";
+        SetHandleInformation(hRead, HANDLE_FLAG_INHERIT, 0);
+        STARTUPINFOW si = {};
+        si.cb = sizeof(si);
+        si.dwFlags = STARTF_USESTDHANDLES;
+        si.hStdInput = NULL;
+        si.hStdOutput = hWrite;
+        si.hStdError = hWrite;
+        PROCESS_INFORMATION pi = {};
+        BOOL started = CreateProcessW(NULL, searchCmd.data(), NULL, NULL, TRUE,
+                                      CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
+        CloseHandle(hWrite);
+        std::wstring output;
+        if (started) {
+            char buffer[4096];
+            for (;;) {
+                DWORD got = 0;
+                if (!ReadFile(hRead, buffer, sizeof(buffer), &got, NULL) || got == 0) break;
+                int n = MultiByteToWideChar(CP_UTF8, 0, buffer, (int)got, NULL, 0);
+                if (n <= 0) n = MultiByteToWideChar(CP_ACP, 0, buffer, (int)got, NULL, 0);
+                if (n > 0) {
+                    std::wstring text((size_t)n, L'\0');
+                    if (MultiByteToWideChar(CP_UTF8, 0, buffer, (int)got, &text[0], n) <= 0)
+                        MultiByteToWideChar(CP_ACP, 0, buffer, (int)got, &text[0], n);
+                    output += text;
+                }
+            }
+            WaitForSingleObject(pi.hProcess, INFINITE);
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+        }
+        CloseHandle(hRead);
+        if (!started)
+            return L"[install_toolchain] [tool_error] winget.exe could not be started";
+        return L"[install_toolchain] search results for " + name +
+               L"\r\n" + (output.empty() ? L"(no results)" : output);
+    }
+
+    if (wingetId.find(L".") == std::wstring::npos ||
+        wingetId.find_first_of(L" \t\r\n\"';&|<>") != std::wstring::npos)
+        return L"[install_toolchain] [tool_error] invalid Winget package id";
+
+    bool automatic = st && (st->agentFixLoopActive ||
+                            st->agentCompileOncePending ||
+                            st->agentFixVerificationActive);
+    if (!automatic &&
+        !Ne_ShowConfirmDialog(hwnd,
+            Ne_Ls(L"AI_TOOLCHAIN_APPROVE_TITLE"),
+            Ne_Ls(L"AI_TOOLCHAIN_APPROVE_MSG"),
+            false))
+        return L"[install_toolchain] rejected by user";
+
+    wchar_t tempPath[MAX_PATH] = {};
+    GetTempPathW(MAX_PATH, tempPath);
+    wchar_t ps1Path[MAX_PATH] = {};
+    wchar_t launcherPath[MAX_PATH] = {};
+    ULONGLONG stamp = (unsigned long long)GetTickCount64();
+    swprintf_s(ps1Path, L"%sNSBEdit-toolchain-%llu.ps1", tempPath, stamp);
+    swprintf_s(launcherPath, L"%sNSBEdit-toolchain-%llu.bat", tempPath, stamp);
+    std::wstring ps1 =
+        L"$winget = '" + std::wstring(wingetFound) + L"'\r\n"
+        L"& $winget install --id '" + wingetId +
+        L"' --exact --accept-package-agreements --accept-source-agreements --silent\r\n"
+        L"exit $LASTEXITCODE\r\n";
+    HANDLE hPs1 = CreateFileW(ps1Path, GENERIC_WRITE, 0, NULL,
+                              CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY, NULL);
+    if (hPs1 == INVALID_HANDLE_VALUE)
+        return L"[install_toolchain] [tool_error] could not create temporary PowerShell script";
+    int ps1Len = WideCharToMultiByte(CP_UTF8, 0, ps1.c_str(), (int)ps1.size(),
+                                     NULL, 0, NULL, NULL);
+    std::string ps1Utf8((size_t)std::max(0, ps1Len), '\0');
+    if (ps1Len > 0)
+        WideCharToMultiByte(CP_UTF8, 0, ps1.c_str(), (int)ps1.size(),
+                            ps1Utf8.data(), ps1Len, NULL, NULL);
+    DWORD ps1Written = 0;
+    WriteFile(hPs1, ps1Utf8.data(), (DWORD)ps1Utf8.size(), &ps1Written, NULL);
+    CloseHandle(hPs1);
+
+    std::wstring bat =
+        L"@echo off\r\n"
+        L"powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "
+        L"\"Start-Process -FilePath 'powershell.exe' -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','" +
+        std::wstring(ps1Path) +
+        L"' -Verb RunAs -Wait\"\r\n"
+        L"set \"RC=%errorlevel%\"\r\n"
+        L"del /q \"" + std::wstring(ps1Path) + L"\" >nul 2>&1\r\n"
+        L"del /q \"%~f0\" >nul 2>&1\r\n"
+        L"exit /b %RC%\r\n";
+    HANDLE hBat = CreateFileW(launcherPath, GENERIC_WRITE, 0, NULL,
+                              CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY, NULL);
+    if (hBat == INVALID_HANDLE_VALUE)
+        return L"[install_toolchain] [tool_error] could not create elevated installer launcher";
+    int len = WideCharToMultiByte(CP_UTF8, 0, bat.c_str(), (int)bat.size(),
+                                  NULL, 0, NULL, NULL);
+    std::string utf8((size_t)std::max(0, len), '\0');
+    if (len > 0)
+        WideCharToMultiByte(CP_UTF8, 0, bat.c_str(), (int)bat.size(),
+                            utf8.data(), len, NULL, NULL);
+    DWORD written = 0;
+    WriteFile(hBat, utf8.data(), (DWORD)utf8.size(), &written, NULL);
+    CloseHandle(hBat);
+
+    std::wstring cmdLine = L"cmd.exe /d /c " + Ai_GitQuoteArg(launcherPath);
+    std::vector<wchar_t> mutableCmd(cmdLine.begin(), cmdLine.end());
+    mutableCmd.push_back(L'\0');
+
+    SECURITY_ATTRIBUTES sa = {};
+    sa.nLength = sizeof(sa);
+    sa.bInheritHandle = TRUE;
+    HANDLE hRead = NULL, hWrite = NULL;
+    if (!CreatePipe(&hRead, &hWrite, &sa, 65536)) {
+        DeleteFileW(ps1Path);
+        DeleteFileW(launcherPath);
+        return L"[install_toolchain] [tool_error] could not create installer output pipe";
+    }
+    SetHandleInformation(hRead, HANDLE_FLAG_INHERIT, 0);
+    STARTUPINFOW si = {};
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = NULL;
+    si.hStdOutput = hWrite;
+    si.hStdError = hWrite;
+    PROCESS_INFORMATION pi = {};
+    BOOL started = CreateProcessW(NULL, mutableCmd.data(), NULL, NULL, TRUE,
+                                  CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
+    CloseHandle(hWrite);
+    std::wstring output;
+    if (started) {
+        char buffer[4096];
+        for (;;) {
+            DWORD got = 0;
+            if (!ReadFile(hRead, buffer, sizeof(buffer), &got, NULL) || got == 0) break;
+            int n = MultiByteToWideChar(CP_UTF8, 0, buffer, (int)got, NULL, 0);
+            if (n <= 0) n = MultiByteToWideChar(CP_ACP, 0, buffer, (int)got, NULL, 0);
+            if (n > 0) {
+                std::wstring text((size_t)n, L'\0');
+                if (MultiByteToWideChar(CP_UTF8, 0, buffer, (int)got, &text[0], n) <= 0)
+                    MultiByteToWideChar(CP_ACP, 0, buffer, (int)got, &text[0], n);
+                output += text;
+            }
+        }
+        WaitForSingleObject(pi.hProcess, INFINITE);
+        DWORD exitCode = 0;
+        GetExitCodeProcess(pi.hProcess, &exitCode);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        CloseHandle(hRead);
+        Ai_RefreshProcessPathFromRegistry();
+        DeleteFileW(ps1Path);
+        DeleteFileW(launcherPath);
+        std::wstring result = L"[install_toolchain] name=" + name +
+                              L"\r\nexit_code=" + std::to_wstring((unsigned long)exitCode);
+        if (!output.empty()) result += L"\r\noutput:\r\n" + output;
+        return result;
+    }
+    CloseHandle(hRead);
+    DeleteFileW(ps1Path);
+    DeleteFileW(launcherPath);
+    return L"[install_toolchain] [tool_error] winget.exe could not be started";
+}
+
+static std::wstring Ai_RunCheckCommand(const std::wstring& cmdLine)
+{
+    SECURITY_ATTRIBUTES sa = {};
+    sa.nLength = sizeof(sa);
+    sa.bInheritHandle = TRUE;
+    HANDLE hRead = NULL, hWrite = NULL;
+    if (!CreatePipe(&hRead, &hWrite, &sa, 65536)) return L"";
+    SetHandleInformation(hRead, HANDLE_FLAG_INHERIT, 0);
+    STARTUPINFOW si = {};
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = NULL;
+    si.hStdOutput = hWrite;
+    si.hStdError = hWrite;
+    PROCESS_INFORMATION pi = {};
+    std::vector<wchar_t> mutableCmd(cmdLine.begin(), cmdLine.end());
+    mutableCmd.push_back(L'\0');
+    BOOL started = CreateProcessW(NULL, mutableCmd.data(), NULL, NULL, TRUE,
+                                  CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
+    CloseHandle(hWrite);
+    std::wstring output;
+    if (started) {
+        char buffer[4096];
+        for (;;) {
+            DWORD got = 0;
+            if (!ReadFile(hRead, buffer, sizeof(buffer), &got, NULL) || got == 0) break;
+            int n = MultiByteToWideChar(CP_UTF8, 0, buffer, (int)got, NULL, 0);
+            if (n <= 0) n = MultiByteToWideChar(CP_ACP, 0, buffer, (int)got, NULL, 0);
+            if (n > 0) {
+                std::wstring text((size_t)n, L'\0');
+                if (MultiByteToWideChar(CP_UTF8, 0, buffer, (int)got, &text[0], n) <= 0)
+                    MultiByteToWideChar(CP_ACP, 0, buffer, (int)got, &text[0], n);
+                output += text;
+            }
+        }
+        WaitForSingleObject(pi.hProcess, INFINITE);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+    CloseHandle(hRead);
+    return started ? output : L"";
+}
+
+static std::wstring Ai_AgentCheckUpdates(const std::wstring& argsJson)
+{
+    std::wstring name;
+    Ai_JsonFindStringField(argsJson, L"name", name);
+    std::wstring projectRoot;
+    Ai_JsonFindStringField(argsJson, L"project_root", projectRoot);
+
+    std::wstring report =
+        L"[check_updates]\r\n"
+        L"Scope: app-wide toolchains and active-workspace tools, not only the active project.\r\n";
+
+    wchar_t path[MAX_PATH] = {};
+    struct CheckItem {
+        const wchar_t* label;
+        const wchar_t* exe;
+        const wchar_t* args;
+    };
+    const CheckItem items[] = {
+        { L"Python", L"python.exe", L"--version" },
+        { L"PowerShell", L"powershell.exe", L"-NoProfile -Command \"$PSVersionTable.PSVersion.ToString()\"" },
+        { L"pwsh", L"pwsh.exe", L"-NoProfile -Command \"$PSVersionTable.PSVersion.ToString()\"" },
+        { L"Node.js", L"node.exe", L"--version" },
+        { L"Go", L"go.exe", L"version" },
+        { L"Rust", L"rustc.exe", L"--version" },
+        { L"Cargo", L"cargo.exe", L"--version" },
+        { L".NET", L"dotnet.exe", L"--version" },
+        { L"Java", L"java.exe", L"-version" },
+        { L"Javac", L"javac.exe", L"-version" },
+        { L"Gradle", L"gradle.bat", L"--version" },
+        { L"TypeScript", L"tsc.exe", L"--version" },
+        { L"Swift", L"swift.exe", L"--version" },
+        { L"Clang", L"clang.exe", L"--version" },
+        { L"GCC", L"gcc.exe", L"--version" },
+        { L"G++", L"g++.exe", L"--version" },
+        { L"Windres", L"windres.exe", L"--version" },
+        { L"CMake", L"cmake.exe", L"--version" },
+        { L"Ninja", L"ninja.exe", L"--version" },
+        { L"Meson", L"meson.exe", L"--version" },
+        { L"Qt", L"qmake.exe", L"--version" },
+        { L"Git", L"git.exe", L"--version" },
+        { L"Fortran", L"gfortran.exe", L"--version" },
+        { L"NASM", L"nasm.exe", L"-v" },
+        { L"Ruby", L"ruby.exe", L"--version" },
+        { L"Perl", L"perl.exe", L"-v" },
+        { L"Lua", L"lua.exe", L"-v" },
+        { L"Dart", L"dart.exe", L"--version" },
+        { L"R", L"Rscript.exe", L"--version" },
+        { L"Bash", L"bash.exe", L"--version" },
+        { L"PHP", L"php.exe", L"--version" },
+        { L"ImageMagick", L"magick.exe", L"-version" },
+        { L"OpenSCAD", L"openscad.exe", L"--version" }
+    };
+
+    bool filtered = !name.empty();
+    std::wstring lowName = name;
+    for (wchar_t& c : lowName) c = (wchar_t)towlower(c);
+    for (const CheckItem& item : items) {
+        std::wstring lowLabel = item.label;
+        for (wchar_t& c : lowLabel) c = (wchar_t)towlower(c);
+        if (filtered && lowLabel.find(lowName) == std::wstring::npos &&
+            lowName.find(lowLabel) == std::wstring::npos)
+            continue;
+        if (SearchPathW(NULL, item.exe, NULL, MAX_PATH, path, NULL)) {
+            std::wstring cmd = Ai_GitQuoteArg(path);
+            cmd += L" " + std::wstring(item.args);
+            std::wstring output = Ai_RunCheckCommand(cmd);
+            report += std::wstring(L"- ") + item.label + L": installed";
+            if (!output.empty()) {
+                size_t end = output.find_first_of(L"\r\n");
+                std::wstring first = output.substr(0, end);
+                if (first.size() > 160) first.resize(160);
+                report += L" — " + first;
+            }
+            report += L"\r\n";
+        } else {
+            report += std::wstring(L"- ") + item.label + L": not found in PATH\r\n";
+        }
+    }
+
+    if (!projectRoot.empty()) {
+        std::wstring bundled = projectRoot;
+        if (bundled.back() != L'\\' && bundled.back() != L'/') bundled += L'\\';
+        bundled += L"magick\\magick.exe";
+        if (GetFileAttributesW(bundled.c_str()) != INVALID_FILE_ATTRIBUTES) {
+            std::wstring output = Ai_RunCheckCommand(Ai_GitQuoteArg(bundled) + L" -version");
+            report += L"- ImageMagick bundled in active project: installed";
+            if (!output.empty()) {
+                size_t end = output.find_first_of(L"\r\n");
+                std::wstring first = output.substr(0, end);
+                if (first.size() > 160) first.resize(160);
+                report += L" — " + first;
+            }
+            report += L"\r\n";
+        }
+    }
+
+    wchar_t winget[MAX_PATH] = {};
+    if (SearchPathW(NULL, L"winget.exe", NULL, MAX_PATH, winget, NULL)) {
+        std::wstring wingetOutput =
+            Ai_RunCheckCommand(Ai_GitQuoteArg(winget) +
+                               L" upgrade --include-unknown --accept-source-agreements");
+        report += L"\r\nWinget upgrades:\r\n";
+        report += wingetOutput.empty() ? L"(no upgrade data returned)\r\n"
+                                       : wingetOutput;
+    } else {
+        report += L"\r\nWinget: not found\r\n";
+    }
+    return report;
 }
 
 // Auto-discover a vision-capable DESCRIBER from the given cloud model candidates
@@ -3373,7 +4283,29 @@ static bool Ai_CopyAnswerText(HWND hwndLog)
 {
     if (!hwndLog) return false;
     AiWindowState* st = (AiWindowState*)GetWindowLongPtrW(GetParent(hwndLog), GWLP_USERDATA);
-    if (!st || st->answerCopyText.empty()) return false;
+    if (!st) return false;
+    GETTEXTLENGTHEX lengthRequest = {};
+    lengthRequest.flags = GTL_NUMCHARS;
+    lengthRequest.codepage = 1200;
+    int length = (int)SendMessageW(hwndLog, EM_GETTEXTLENGTHEX,
+                                   (WPARAM)&lengthRequest, 0);
+    if (length > 0) {
+        std::wstring text((size_t)length + 1, L'\0');
+        GETTEXTEX textRequest = {};
+        textRequest.cb = (DWORD)(text.size() * sizeof(wchar_t));
+        textRequest.codepage = 1200;
+        textRequest.lpDefaultChar = NULL;
+        textRequest.lpUsedDefChar = NULL;
+        int copied = (int)SendMessageW(hwndLog, EM_GETTEXTEX,
+                                       (WPARAM)&textRequest,
+                                       (LPARAM)text.data());
+        if (copied > 0) {
+            text.resize((size_t)copied);
+            Ai_CopyTextToClipboard(hwndLog, text);
+            return true;
+        }
+    }
+    if (st->answerCopyText.empty()) return false;
     Ai_CopyTextToClipboard(hwndLog, st->answerCopyText);
     return true;
 }
@@ -3591,21 +4523,21 @@ static std::wstring Ai_FormatElapsedTimeText(ULONGLONG elapsedMs)
 static std::wstring Ai_FormatThinkingStatusText(const AiWindowState* st)
 {
     if (!st) {
-        return std::wstring(Ne_Ls(L"AI_LAST_QUERY_USED")) + L" 00:00:00";
+        return L"Last query used: 00:00:00";
     }
 
     if (st->thinkingTimerRunning && st->thinkingStartMs != 0) {
         ULONGLONG elapsed = st->thinkingAccumulatedMs +
             (GetTickCount64() - st->thinkingStartMs);
-        return std::wstring(Ne_Ls(L"AI_TIME_USED")) + L" " +
+        return L"Time used: " +
             Ai_FormatElapsedTimeText(elapsed);
     }
 
     if (!st->lastThinkingElapsedText.empty()) {
-        return std::wstring(Ne_Ls(L"AI_LAST_QUERY_USED")) + L" " + st->lastThinkingElapsedText;
+        return L"Last query used: " + st->lastThinkingElapsedText;
     }
 
-    return std::wstring(Ne_Ls(L"AI_LAST_QUERY_USED")) + L" 00:00:00";
+    return L"Last query used: 00:00:00";
 }
 
 static LRESULT CALLBACK Ai_TimerStatusSubclassProc(HWND hwnd, UINT msg, WPARAM wParam,
@@ -3678,7 +4610,8 @@ static void Ai_UpdateSpinnerProgress(HWND hwnd)
     int pct = (int)((95ULL * e) / (e + 25ULL));
     if (pct < 1)  pct = 1;
     if (pct > 95) pct = 95;
-    std::wstring t = std::wstring(Ne_Ls(L"AI_WAKING_OLLAMA")) + L"\r\n(" + std::to_wstring(pct) + L"%)";
+    std::wstring t = L"Asking Ollama, please wait!\r\n(" +
+                     std::to_wstring(pct) + L"%)";
     st->spinner->SetText(t);
 }
 
@@ -3743,15 +4676,6 @@ static void Ai_SearchStatus(HWND hwnd, const std::wstring& text)
         Ai_OperationLogAppend(hwnd, text);
 }
 
-// Two-argument "%s … %s" formatter (Ai_FormatLocaleText only fills one).
-static std::wstring Ai_Format2(const wchar_t* fmt, const std::wstring& a, const std::wstring& b)
-{
-    std::wstring s = fmt ? fmt : L"";
-    size_t p = s.find(L"%s"); if (p != std::wstring::npos) s.replace(p, 2, a);
-    p = s.find(L"%s"); if (p != std::wstring::npos) s.replace(p, 2, b);
-    return s;
-}
-
 static std::wstring Ai_AgentActivitySummary(const AiAgentToolCall& call,
                                             const std::wstring& result)
 {
@@ -3760,7 +4684,7 @@ static std::wstring Ai_AgentActivitySummary(const AiAgentToolCall& call,
         if (detail.find(L"[tool_error]") == 0) detail.erase(0, 13);
         while (!detail.empty() && (detail.front() == L' ' || detail.front() == L'\t'))
             detail.erase(detail.begin());
-        return Ai_FormatLocaleText(Ne_Ls(L"AI_AGENT_TOOL_ERROR"), detail);
+        return L"Tool error: " + detail;
     }
 
     if (call.tool == kAiToolApplyEdit) {
@@ -3768,22 +4692,45 @@ static std::wstring Ai_AgentActivitySummary(const AiAgentToolCall& call,
         Ai_JsonFindStringField(call.argsJson, L"path", path);
         if (path.empty()) path = L"?";
         if (result.find(L"rejected") != std::wstring::npos)
-            return Ai_FormatLocaleText(Ne_Ls(L"AI_AGENT_TOOL_EDIT_REJECTED"), path);
+            return L"Rejected edit: " + path;
         if (result.find(L"no changes") != std::wstring::npos)
-            return Ai_FormatLocaleText(Ne_Ls(L"AI_AGENT_TOOL_EDIT_NOCHANGE"), path);
-        return Ai_FormatLocaleText(Ne_Ls(L"AI_AGENT_TOOL_EDIT_APPLIED"), path);
+            return L"No changes needed: " + path;
+        return L"Applied edit: " + path;
     }
 
     if (call.tool == kAiToolUpdateNotes) {
         if (result.find(L"updated") != std::wstring::npos)
-            return Ne_Ls(L"AI_NOTES_UPDATED");
-        return Ne_Ls(L"AI_NOTES_UPDATE_FAILED");
+            return L"AI-notes.txt updated";
+        return L"AI-notes.txt update failed";
     }
 
     if (call.tool == kAiToolUpdateBuildSettings) {
         if (result.find(L"updated") != std::wstring::npos)
-            return Ne_Ls(L"AI_BUILD_SETTINGS_UPDATED");
-        return Ne_Ls(L"AI_BUILD_SETTINGS_UPDATE_FAILED");
+            return L"Project build settings updated";
+        return L"Project build settings update failed";
+    }
+
+    if (call.tool == kAiToolRunScript) {
+        std::wstring path;
+        Ai_JsonFindStringField(call.argsJson, L"path", path);
+        return L"Script: " + (path.empty() ? L"?" : path) +
+               (result.find(L"cleaned=true") != std::wstring::npos
+                    ? L" — executed and cleaned up"
+                    : L" — script result");
+    }
+
+    if (call.tool == kAiToolInstallToolchain) {
+        std::wstring name;
+        Ai_JsonFindStringField(call.argsJson, L"name", name);
+        return L"Toolchain: " + (name.empty() ? L"install" : name);
+    }
+
+    if (call.tool == kAiToolCheckUpdates) {
+        std::wstring name;
+        Ai_JsonFindStringField(call.argsJson, L"name", name);
+        return name.empty()
+            ? L"Checked app-wide and workspace tool updates"
+            : L"Checked updates for " + name;
     }
 
     if (call.tool == kAiToolReadFile) {
@@ -3794,11 +4741,10 @@ static std::wstring Ai_AgentActivitySummary(const AiAgentToolCall& call,
         Ai_JsonFindIntField(call.argsJson, L"start", start);
         Ai_JsonFindIntField(call.argsJson, L"end", end);
         if (end < start) end = start;
-        std::wstring summary = Ai_FormatLocaleText(Ne_Ls(L"AI_AGENT_TOOL_READ"), path);
+        std::wstring summary = L"Read " + path;
         if (start > 0 && end >= start) {
-            summary += L" \u2014 " + Ai_Format2(Ne_Ls(L"AI_AGENT_TOOL_LINES"),
-                                                std::to_wstring(start),
-                                                std::to_wstring(end));
+            summary += L" — lines " + std::to_wstring(start) +
+                       L"-" + std::to_wstring(end);
         }
         return summary;
     }
@@ -3821,9 +4767,8 @@ static std::wstring Ai_AgentActivitySummary(const AiAgentToolCall& call,
                 ++entries;
             pos = end == result.size() ? result.size() : end + 2;
         }
-        std::wstring summary = Ai_FormatLocaleText(Ne_Ls(L"AI_AGENT_TOOL_LIST"), path);
-        summary += L" \u2014 " + Ai_FormatLocaleText(
-            Ne_Ls(L"AI_AGENT_TOOL_ENTRIES"), std::to_wstring(entries));
+        std::wstring summary = L"Listed " + path +
+                               L" — " + std::to_wstring(entries) + L" entries";
         return summary;
     }
 
@@ -3838,9 +4783,8 @@ static std::wstring Ai_AgentActivitySummary(const AiAgentToolCall& call,
             pos += 4;
         }
     }
-    std::wstring summary = Ai_FormatLocaleText(Ne_Ls(L"AI_AGENT_TOOL_SEARCH"), query);
-    summary += L" \u2014 " + Ai_FormatLocaleText(
-        Ne_Ls(L"AI_AGENT_TOOL_HITS"), std::to_wstring(hits));
+    std::wstring summary = L"Searched for \"" + query +
+                           L"\" — " + std::to_wstring(hits) + L" hits";
     return summary;
 }
 
@@ -3888,7 +4832,7 @@ static void Ai_BeginBusyState(HWND hwnd)
     }
     if (st->spinner) {
         // Mirror the window's Stop button inside the spinner, below the animation.
-        st->spinner->SetTitle(Ne_Ls(L"AI_WAIT_TITLE"));
+        st->spinner->SetTitle(Ne_Ls(L"AI_WAKING_OLLAMA"));
         st->spinner->SetStatusText(
             Ne_Ls(L"AI_OPERATION_IN_PROGRESS"),
             Ne_Ls(L"AI_OPERATION_LOG_TITLE"));
@@ -4112,10 +5056,10 @@ static void Ai_ShowOperationLog(HWND hwnd)
         st->spinner = NULL;
     }
     SpinnerDialog* dialog = new SpinnerDialog(hwnd);
-    dialog->SetTitle(Ne_Ls(L"AI_OPERATION_LOG_TITLE"));
+    dialog->SetTitle(L"Operation log");
     dialog->SetStatusText(
-        Ne_Ls(L"AI_OPERATION_IN_PROGRESS"),
-        Ne_Ls(L"AI_OPERATION_LOG_TITLE"));
+        L"Operation in progress",
+        L"Operation log");
     dialog->SetCompletionButtons(
         Ne_Ls(L"BTN_COPY"),
         Ne_Ls(L"BTN_DISMISS"));
@@ -5386,23 +6330,16 @@ static void Ai_StartSendWorker(HWND hwnd, std::wstring prompt, std::wstring visi
         }
 
         // ── Vision describe-then-answer (auto-detect, no hardcoded models) ───
-        // When image(s) are attached, auto-detect whether the ANSWER model can
-        // see images (via /api/show):
-        //   • vision model            → send the image DIRECTLY (fast path).
-        //   • non-vision/undetermined → a vision DESCRIBER turns each image into
-        //     text that is injected and sent text-only, so a text model can never
-        //     hallucinate from an image it cannot see.  The describer is the user
-        //     override if set, else auto-discovered from the user's cloud models.
-        // If no describer is available or describing fails, surface a clear ERROR
-        // instead of sending the raw image to a blind model.
+        // Every attached image is described before the answer model runs.  This
+        // supplies both the factual image description and the follow-up request
+        // to the project task ledger, even when the answer model has vision.
+        // The description is injected as text and the raw image is not sent twice.
+        // If no describer is available or describing fails, surface a clear ERROR.
         if (work.visionDescribe && !work.images.empty() && !NeAiClient_IsCancelRequested()) {
-            bool answerHasVision = false;
-            bool known = NeAiClient_ModelHasVision(work.model, answerHasVision);
-            if (!(known && answerHasVision)) {
-                auto postProgress = [&](const std::wstring& text) {
+            auto postProgress = [&](const std::wstring& text) {
                     if (IsWindow(work.hwnd))
                         PostMessageW(work.hwnd, WM_AI_PROGRESS, 0, (LPARAM)new std::wstring(text));
-                };
+            };
                 std::wstring describer = work.visionModel;   // user override
                 if (describer.empty())
                     describer = Ai_PickVisionDescriber(work.visionCandidates, work.model);
@@ -5456,6 +6393,7 @@ static void Ai_StartSendWorker(HWND hwnd, std::wstring prompt, std::wstring visi
                 }
                 describePrompt += L"\n\nBe factual and brief — do not pad or speculate.";
                 std::wstring descBlock, lastErr;
+                std::wstring uiDescriptions;
                 int described = 0;
                 // A single-image description needs only a small context (the image
                 // embedding + a short prompt + a short reply).  Asking for the full
@@ -5482,6 +6420,8 @@ static void Ai_StartSendWorker(HWND hwnd, std::wstring prompt, std::wstring visi
                         descBlock += L"[IMAGE " + std::to_wstring(described) + L" DESCRIPTION]\r\n"
                                    + desc + L"\r\n[END IMAGE " + std::to_wstring(described)
                                    + L" DESCRIPTION]\r\n\r\n";
+                        if (!uiDescriptions.empty()) uiDescriptions += L"\r\n";
+                        uiDescriptions += desc;
                     } else if (!derr.empty()) {
                         lastErr = derr;
                     }
@@ -5493,13 +6433,15 @@ static void Ai_StartSendWorker(HWND hwnd, std::wstring prompt, std::wstring visi
                     failVision(msg);
                     return;
                 }
+                if (!uiDescriptions.empty() && IsWindow(work.hwnd))
+                    PostMessageW(work.hwnd, WM_AI_VISION_DESCRIPTION, 0,
+                                 (LPARAM)new std::wstring(uiDescriptions));
                 std::wstring header =
                     L"The user attached image(s). A vision model examined them and produced "
                     L"the description(s) below. Treat them as if you can see the images.\r\n\r\n";
                 work.prompt = header + descBlock + work.prompt;
                 work.images.clear();   // text-only to the answer model
                 postProgress(Ne_Ls(L"AI_VISION_DONE"));
-            }
         }
 
         std::wstring formattedPrompt = L"Answer plainly. Preserve indentation.\r\n\r\n";
@@ -5726,6 +6668,7 @@ static bool Ai_TryDeterministicExactReplace(HWND hwnd, AiWindowState* st)
         st->agentLoopActive = false;
         st->agentLoopStarted = false;
         st->agentFixLoopActive = false;
+        st->agentBatchContinueActive = false;
         st->agentFixLoopIteration = 0;
         st->agentFixLoopReviewPending = false;
         st->agentFixVerificationActive = false;
@@ -7226,6 +8169,26 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
             Ai_StopAgentLoopAtLimit(hwnd, st);
             return;
         }
+        if (st->agentBatchContinueActive) {
+            st->agentBatchContinueActive = false;
+            if (st->agentEditTransactionId > 0 &&
+                NsbAi_SaveAgentTransactionToDisk(st->agentEditTransactionId)) {
+                Ai_OperationLogAppend(hwnd,
+                    L"Continue batch: all approved edits saved; starting one build");
+                st->agentCompileOncePending = true;
+                Ai_AgentStartBuild(hwnd, st, false);
+                if (st->agentBuildRunning)
+                    return;
+            } else {
+                Ai_OperationLogAppend(hwnd,
+                    L"Continue batch: could not save approved edits");
+                st->agentLoopActive = false;
+                st->agentLoopStarted = false;
+                Ai_StopThinkingTimer(hwnd);
+                Ai_EndBusyState(hwnd);
+                Ai_SetThinkingStatusText(hwnd);
+            }
+        }
         if (st->agentCompileOncePending) {
             if (st->agentEditTransactionId > 0 &&
                 NsbAi_SaveAgentTransactionToDisk(st->agentEditTransactionId)) {
@@ -7356,6 +8319,14 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
         Ai_OperationLogAppend(hwnd, L"Action: Updating AI-notes.txt");
     } else if (call->tool == kAiToolUpdateBuildSettings) {
         Ai_OperationLogAppend(hwnd, L"Action: Updating project build settings");
+    } else if (call->tool == kAiToolGitPush) {
+        Ai_OperationLogAppend(hwnd, L"Action: Preparing Git commit and push");
+    } else if (call->tool == kAiToolRunScript) {
+        Ai_OperationLogAppend(hwnd, L"Action: Running temporary project script");
+    } else if (call->tool == kAiToolInstallToolchain) {
+        Ai_OperationLogAppend(hwnd, L"Action: Installing approved toolchain");
+    } else if (call->tool == kAiToolCheckUpdates) {
+        Ai_OperationLogAppend(hwnd, L"Action: Checking installed tools and available updates");
     }
 
     std::wstring result;
@@ -7392,11 +8363,13 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
         if (!pid || !NeProjects_GetInfo(pid, info)) {
             result = L"[tool_error] no active project";
         } else {
-            std::wstring buildMode, buildCommand, compiler, compilerPath;
+            std::wstring buildMode, buildCommand, compiler, compilerPath, gitRemoteUrl, gitPushPolicy;
             Ai_JsonFindStringField(call->argsJson, L"build_mode", buildMode);
             Ai_JsonFindStringField(call->argsJson, L"build_command", buildCommand);
             Ai_JsonFindStringField(call->argsJson, L"compiler", compiler);
             Ai_JsonFindStringField(call->argsJson, L"compiler_path", compilerPath);
+            Ai_JsonFindStringField(call->argsJson, L"git_remote_url", gitRemoteUrl);
+            Ai_JsonFindStringField(call->argsJson, L"git_push_policy", gitPushPolicy);
             if (Ai_JsonFindStringField(call->argsJson, L"build_method", buildCommand) &&
                 buildCommand.empty() == false &&
                 buildMode.empty())
@@ -7410,6 +8383,10 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
                 info.compiler = compiler;
             if (call->argsJson.find(L"\"compiler_path\"") != std::wstring::npos)
                 info.compilerPath = compilerPath;
+            if (call->argsJson.find(L"\"git_remote_url\"") != std::wstring::npos)
+                info.gitRemoteUrl = gitRemoteUrl;
+            if (call->argsJson.find(L"\"git_push_policy\"") != std::wstring::npos)
+                info.gitPushPolicy = gitPushPolicy;
             if (NeProjects_SetInfo(info)) {
                 AiNotes_SyncBuildSettings(info);
                 result = L"[update_build_settings] project build settings updated";
@@ -7417,6 +8394,47 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
                 result = L"[tool_error] project build settings update failed";
             }
         }
+    }
+    else if (call->tool == kAiToolGitPush) {
+        int64_t pid = NeProjects_GetActiveId();
+        NeProjectInfo info = {};
+        if (!pid || !NeProjects_GetInfo(pid, info))
+            result = L"[git_push] [tool_error] no active project";
+        else {
+            std::wstring message;
+            Ai_JsonFindStringField(call->argsJson, L"message", message);
+            result = Ai_AgentGitPush(hwnd, info, message);
+        }
+    }
+    else if (call->tool == kAiToolRunScript) {
+        result = Ai_AgentRunScript(hwnd, st, call->argsJson);
+    }
+    else if (call->tool == kAiToolInstallToolchain) {
+        result = Ai_AgentInstallToolchain(hwnd, st, call->argsJson);
+    }
+    else if (call->tool == kAiToolCheckUpdates) {
+        std::wstring root;
+        Ai_AgentGetProjectRoot(root);
+        std::wstring asyncArgs = call->argsJson;
+        if (!asyncArgs.empty() && asyncArgs.back() == L'}') {
+            asyncArgs.pop_back();
+            if (!root.empty()) {
+                if (asyncArgs.size() > 1) asyncArgs += L",";
+                asyncArgs += L"\"project_root\":\"" +
+                    Ai_JsonEscapeForToolArg(root) + L"\"";
+            }
+            asyncArgs += L"}";
+        }
+        std::wstring savedArgs = std::move(asyncArgs);
+        Ai_StartThinkingTimer(hwnd);
+        Ai_OperationLogAppend(hwnd, L"Update check: running app-wide inventory in a background thread");
+        std::thread([hwnd, args = std::move(savedArgs)]() mutable {
+            std::wstring result = Ai_AgentCheckUpdates(args);
+            if (IsWindow(hwnd))
+                PostMessageW(hwnd, WM_AI_CHECK_UPDATES_DONE, 0,
+                    (LPARAM)new AiCheckUpdatesAsyncResult{args, std::move(result)});
+        }).detach();
+        return;
     }
     else if (call->tool == kAiToolRunBuild) {
         if (st->agentFixLoopActive &&
@@ -7582,8 +8600,7 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
         st->agentLoopPrompt = resend;
         std::wstring activity = Ai_AgentActivitySummary(*call, result);
         if (st->agentActivityMarkdown.empty())
-            st->agentActivityMarkdown =
-                std::wstring(L"> **") + Ne_Ls(L"AI_AGENT_ACTIVITY") + L"**";
+            st->agentActivityMarkdown = L"> **Agent activity**";
         st->agentActivityMarkdown += L"\r\n> \u2022 " + activity;
         Ai_AppendAgentActivity(hwnd, activity);
         st->liveReply.clear();
@@ -7636,12 +8653,21 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
     } else {
         resend += L"\nContinue with one tool call or a final answer.\n";
     }
+    if (st->agentBatchContinueActive) {
+        resend +=
+            L"\nCONTINUE-BATCH RULE:\n"
+            L"The developer selected Continue and repeat. Do not compile or build now "
+            L"and do not return a final answer until every part of the original "
+            L"developer request has been applied as an apply_edit patch. "
+            L"Emit exactly one complete apply_edit tool block for the next remaining "
+            L"part, or continue with read/search evidence if the next section is not "
+            L"yet confirmed. Never stop after only the first patch.\n";
+    }
 
     st->agentLoopPrompt = resend;
     std::wstring activity = Ai_AgentActivitySummary(*call, result);
     if (st->agentActivityMarkdown.empty())
-        st->agentActivityMarkdown =
-            std::wstring(L"> **") + Ne_Ls(L"AI_AGENT_ACTIVITY") + L"**";
+        st->agentActivityMarkdown = L"> **Agent activity**";
     st->agentActivityMarkdown += L"\r\n> \u2022 " + activity;
     Ai_AppendAgentActivity(hwnd, activity);
     st->liveReply.clear();
@@ -9870,7 +10896,8 @@ static std::wstring Ai_AgentApplyEdit(HWND hwnd, AiWindowState* st,
     bool reviewRequired = st && st->agentFixLoopActive &&
         st->agentFixLoopIteration >= kAiFixLoopMaxIterations;
     bool automaticEdit = st && !reviewRequired &&
-        (st->agentFixLoopActive || st->agentFixVerificationActive);
+        (st->agentFixLoopActive || st->agentBatchContinueActive ||
+         st->agentFixVerificationActive);
     std::wstring lowerPath = relPath;
     for (wchar_t& c : lowerPath) c = (wchar_t)towlower(c);
     bool compileCandidate =
@@ -9900,7 +10927,7 @@ static std::wstring Ai_AgentApplyEdit(HWND hwnd, AiWindowState* st,
             compileCandidate || reviewRequired);
         if (st && st->spinner) {
             st->spinner->ShowLiveDetail(st->operationLog);
-            st->spinner->SetText(Ne_Ls(L"AI_OPERATION_IN_PROGRESS"));
+            st->spinner->SetText(L"Operation in progress");
         }
         if (!approved) {
             if (reviewRequired)
@@ -9915,7 +10942,8 @@ static std::wstring Ai_AgentApplyEdit(HWND hwnd, AiWindowState* st,
             st->agentFixVerificationActive = false;
         }
         if (NsbAi_EditApprovalRequestedContinue() && st) {
-            st->agentFixLoopActive = true;
+            st->agentBatchContinueActive = true;
+            st->agentFixLoopActive = false;
             st->agentFixLoopIteration = 0;
             st->agentFixVerificationActive = false;
             st->agentFixVerificationReadDone = false;
@@ -9943,11 +10971,25 @@ static std::wstring Ai_AgentApplyEdit(HWND hwnd, AiWindowState* st,
     }
     if (!NsbAi_ApplyInMemoryEdit(fullPath, content))
         return L"[tool_error] could not apply edit to in-memory tab";
+    int64_t taskProjectId = NeProjects_GetActiveId();
+    bool taskRecorded = true;
+    if (taskProjectId > 0) {
+        std::wstring title = st && !st->agentLoopOriginalPrompt.empty()
+            ? st->agentLoopOriginalPrompt
+            : L"Agent edit";
+        if (title.size() > 160) title.resize(160);
+        std::wstring body = L"Updated " + relPath;
+        if (st && !st->agentLastImageDescriptions.empty())
+            body = L"Image description:\r\n" + st->agentLastImageDescriptions +
+                   L"\r\nUpdated " + relPath;
+        taskRecorded = NeProjects_AddTask(taskProjectId, L"edit", title,
+                                          body, L"");
+        if (!taskRecorded)
+            Ai_OperationLogAppend(hwnd, L"Warning: could not record edit in project task ledger");
+    }
     if (creatingFile && hwnd && IsWindow(hwnd)) {
-        AllowSetForegroundWindow(ASFW_ANY);
-        SetForegroundWindow(hwnd);
-        if (HWND hInput = GetDlgItem(hwnd, IDC_AI_INPUT))
-            SetFocus(hInput);
+        // Do not activate or foreground the AI window for an automatic edit.
+        // The developer stays where they were while the Agent continues.
     }
     Ai_OperationLogAppend(hwnd, L"Memory write: updated " + relPath);
     Ai_StartThinkingTimer(hwnd);
@@ -9979,7 +11021,10 @@ static std::wstring Ai_AgentApplyEdit(HWND hwnd, AiWindowState* st,
         st->agentFixVerificationActive = false;
     }
 
-    if (st && st->agentFixLoopActive) {
+    if (st && st->agentBatchContinueActive) {
+        Ai_OperationLogAppend(hwnd,
+            L"Continue batch: edit applied; awaiting remaining task edits");
+    } else if (st && st->agentFixLoopActive) {
         if (!NsbAi_SaveAgentTransactionToDisk(st->agentEditTransactionId)) {
             st->agentFixLoopActive = false;
             Ai_OperationLogAppend(hwnd, L"Fix loop: could not save follow-up edit for build");
@@ -9994,7 +11039,8 @@ static std::wstring Ai_AgentApplyEdit(HWND hwnd, AiWindowState* st,
         }
         Ai_AgentStartBuild(hwnd, st, false);
     }
-    return L"[apply_edit] approved and applied; compile choices save approved changes to disk before rebuilding";
+    return L"[apply_edit] approved and applied; compile choices save approved changes to disk before rebuilding" +
+           std::wstring(taskRecorded ? L"" : L"\r\n[warning] could not record edit in project task ledger");
 }
 
 static std::wstring Ai_AgentReadFile(const std::wstring& argsJson)
@@ -10475,6 +11521,20 @@ static std::wstring Ai_BuildProjectContext(const std::wstring& userPrompt, HWND 
     if (!patternBlock.empty())
         ctx += patternBlock;
 
+    std::vector<NeProjectTask> tasks;
+    if (NeProjects_CollectTasks(pid, tasks, 20) && !tasks.empty()) {
+        ctx += L"[PROJECT TASK LEDGER]\r\n";
+        ctx += L"Completed work and commits from earlier developer requests:\r\n";
+        for (const NeProjectTask& task : tasks) {
+            ctx += L"- " + (task.title.empty() ? L"Task" : task.title);
+            if (!task.commitHash.empty())
+                ctx += L" [commit " + task.commitHash.substr(0, 12) + L"]";
+            if (!task.body.empty()) ctx += L": " + task.body;
+            ctx += L"\r\n";
+        }
+        ctx += L"[END PROJECT TASK LEDGER]\r\n\r\n";
+    }
+
     ctx += L"[END PROJECT CONTEXT]\r\n\r\n";
     return ctx;
 }
@@ -10653,6 +11713,7 @@ static void Ai_DoSend(HWND hwnd)
     st->lastImages = std::move(inputImages);
     st->liveThinkingText.clear();
     st->pendingImages.clear();
+    st->agentLastImageDescriptions.clear();
     Ai_StartOperationLog(hwnd, prompt);
     Ai_OperationLogAppend(hwnd, L"Model: " +
         (st->cloudMode
@@ -10841,7 +11902,11 @@ static void Ai_DoSend(HWND hwnd)
             L"{\"tool\":\"apply_edit\",\"path\":\"relative/path\",\"old_text\":\"exact existing text\",\"new_text\":\"replacement text\"}\n"
             L"{\"tool\":\"apply_edit\",\"path\":\"new/relative/path\",\"content\":\"complete new file content\"}\n"
             L"{\"tool\":\"update_notes\",\"content\":\"complete concise UTF-8 AI-notes.txt content\"}\n"
-            L"{\"tool\":\"update_build_settings\",\"build_mode\":\"script|command|manual\",\"build_command\":\"script or exact command\",\"compiler\":\"compiler name\",\"compiler_path\":\"optional executable path\"}\n"
+            L"{\"tool\":\"update_build_settings\",\"build_mode\":\"script|command|manual\",\"build_command\":\"script or exact command\",\"compiler\":\"compiler name\",\"compiler_path\":\"optional executable path\",\"git_remote_url\":\"optional origin URL\",\"git_push_policy\":\"never|ask|auto\"}\n"
+            L"{\"tool\":\"git_push\",\"message\":\"concise commit message\"}\n"
+            L"{\"tool\":\"run_script\",\"path\":\"relative/path.py\"}\n"
+            L"{\"tool\":\"install_toolchain\",\"name\":\"Python\",\"winget_id\":\"Python.Python.3.12\"}\n"
+            L"{\"tool\":\"check_updates\",\"name\":\"optional tool name, or leave empty for the full inventory\"}\n"
             L"Memory triggers: immediately update AI-notes.txt when the developer says to remember, always do this, "
             L"never do that, from now on, use this convention, replace this note, or corrects a previous convention. "
             L"When a developer query replaces or contradicts an existing note, remove the obsolete note and write the complete "
@@ -10852,6 +11917,10 @@ static void Ai_DoSend(HWND hwnd)
             L"In a compile-and-repeat request, complete the original feature request before stopping. "
             L"Do not finish after only removing or correcting the compile error. Emit all required patchwise "
             L"apply_edit changes for the original feature, approve/save each patch, and compile again.\n"
+            L"When the developer selects Continue and repeat, do not emit a build or compile after "
+            L"the first patch. Keep applying all remaining patches for the complete request, then "
+            L"the app saves the full edit batch once and starts exactly one build. Only failed builds "
+            L"may enter the follow-up fix loop.\n"
             L"If build mode or build method is empty, ask the developer before compiling; if compiler is empty in "
             L"manual or direct-command mode, ask for the compiler and never guess or silently fall back to makeit.bat.\n"
             L"After updating the notebook, explicitly tell the developer in the answer that AI-notes.txt was updated.\n"
@@ -10893,6 +11962,45 @@ static void Ai_DoSend(HWND hwnd)
             L"query text. Emit {\"tool\":\"get_errors\"} "
             L"to read parsed build errors after a failed build. Never emit raw shell "
             L"commands outside run_build.\n"
+            L"Git tools: emit {\"tool\":\"git_push\",\"message\":\"concise commit message\"} "
+            L"only when the active project's Git push policy allows it. Policy \"ask\" "
+            L"means push only when the developer explicitly requests it; policy \"auto\" permits the Agent to "
+            L"choose a meaningful successful-achievement push; policy \"never\" forbids "
+            L"pushing. Never commit or push before the developer's request if policy "
+            L"is \"ask\" or \"never\".\n"
+            L"Git verification: when the developer asks for push/status/history, "
+            L"emit git_push once. It runs git status, diff, staged diff, last commit "
+            L"and compares local HEAD with origin. It fetches origin and then "
+            L"creates/ pushes only if changes or local commits exist. If local and "
+            L"origin are synchronized and the working tree is clean, report no new "
+            L"commit and no push needed. Never claim a push, commit, file "
+            L"change or remote state from file search or memory alone. Base the answer "
+            L"only on the git_push tool result. If git_push reports an error or no "
+            L"changes, state that truthfully and do not invent a commit. When pending "
+            L"changes exist, git_push opens an editable English commit-message dialog "
+            L"and applies the developer-edited text to the actual commit. The dialog "
+            L"uses all pending project task ledger entries as the default commit summary "
+            L"and the developer may replace it.\n"
+            L"Script tools: use apply_edit to create a temporary project-local .py, "
+            L".bat or .ps1 script, then emit run_script with its relative path. "
+            L"Only scripts inside the active project root are allowed. Outside "
+            L"compile-and-repeat mode, ask for approval before running the script. "
+            L"Inside compile-and-repeat, no extra script approval is needed. "
+            L"Always delete the temporary script after it runs or fails.\n"
+            L"Toolchain installs: if a script needs an unavailable interpreter or "
+            L"build tool, emit install_toolchain with a recognized Winget package "
+            L"id and ask the developer for approval outside compile-and-repeat. "
+            L"Never silently install software or guess an unknown package id.\n"
+            L"Update checks: emit check_updates for requests about installed "
+            L"toolchains, interpreters, helper tools or available updates. It covers "
+            L"the app-wide support inventory and active project, not only project files. "
+            L"For scad/OpenSCAD, Python, ImageMagick, MinGW/GCC/G++, Windres, CMake, "
+            L"PowerShell, Node, Go, Rust, Cargo, .NET, Java, Kotlin/Gradle, Swift, "
+            L"Clang, Fortran, NASM, Ruby, Perl, Lua, Dart, R, Bash and PHP. "
+            L"Report the exact installed version and whether Winget has an upgrade. "
+            L"Never answer that a tool is project-unused unless the developer explicitly "
+            L"asks only about that project; for a general tool/update request, check "
+            L"the developer's machine and app-wide inventory.\n"
             L"Emit no tool block when you have a final answer, EXCEPT that when "
             L"the developer requested an edit, you must emit apply_edit before a "
             L"final answer. Never stop after read_file/list_dir/search if the "
@@ -10952,7 +12060,7 @@ static void Ai_DoSend(HWND hwnd)
             bool answerHasVision = false;
             bool known = NeAiClient_ModelHasVision(selectedModel, answerHasVision);
             if (known && answerHasVision) {
-                visionDescribe = false;   // e.g. llava as the answer model → send image direct
+                visionOverride = selectedModel;
             } else {
                 std::wstring localVision = Ai_LocalVisionModelName();   // qwen2.5vl:7b
                 if (Ai_IsModelInstalled(localVision)) {
@@ -11038,6 +12146,7 @@ static void Ai_StopSend(HWND hwnd)
     st->agentLoopStarted = false;
     st->agentLoopIteration = 0;
     st->agentFixLoopActive = false;
+    st->agentBatchContinueActive = false;
     st->agentFixLoopIteration = 0;
     st->agentFixVerificationActive = false;
     st->agentFixVerificationReadDone = false;
@@ -11776,6 +12885,16 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         }
         return 0;
     }
+    case WM_AI_VISION_DESCRIPTION: {
+        auto* description = (std::wstring*)lParam;
+        if (description && st) {
+            st->agentLastImageDescriptions = *description;
+            delete description;
+        } else if (description) {
+            delete description;
+        }
+        return 0;
+    }
     case WM_AI_CLOUDMODELS_READY: {
         // Live cloud model list arrived from ollama.com. Adopt it and rebuild the
         // menu if it changed so retired models disappear and new ones show up.
@@ -11813,6 +12932,40 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             Ai_OperationLogAppend(hwnd, *text);
             delete text;
         }
+        return 0;
+    }
+    case WM_AI_CHECK_UPDATES_DONE: {
+        auto* asyncResult = (AiCheckUpdatesAsyncResult*)lParam;
+        if (st && asyncResult) {
+            Ai_OperationLogAppend(hwnd, asyncResult->result);
+            st->agentTranscript.push_back({
+                AiAgentTranscriptKind::ToolResult, asyncResult->result
+            });
+            Ai_AppendAgentActivity(hwnd, L"Checked app-wide and workspace tool updates");
+
+            std::wstring resend = st->agentLoopPrompt +
+                L"\n\n[AGENT TRANSCRIPT]\n";
+            for (const AiAgentTranscriptTurn& turn : st->agentTranscript) {
+                resend += turn.kind == AiAgentTranscriptKind::User
+                    ? L"USER: "
+                    : turn.kind == AiAgentTranscriptKind::AssistantToolCall
+                        ? L"ASSISTANT TOOL CALL: "
+                        : L"TOOL RESULT:\n";
+                resend += turn.text + L"\n";
+            }
+            resend += L"\nReport the exact update-check result clearly. "
+                      L"Do not stop at project-only observations. "
+                      L"If the developer asked about updates, provide installed "
+                      L"versions and any Winget upgrades. Then continue or finish "
+                      L"with a normal answer.\n";
+            st->agentLoopPrompt = resend;
+            Ai_StartSendWorker(
+                hwnd, resend, st->agentLoopOriginalPrompt,
+                st->agentLoopModel, st->agentLoopFallback, 0,
+                {}, {}, st->agentLoopImages,
+                false, {}, {}, false);
+        }
+        if (asyncResult) delete asyncResult;
         return 0;
     }
     case WM_AI_BUILD_DONE: {

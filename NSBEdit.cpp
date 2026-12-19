@@ -3058,10 +3058,12 @@ static void Ne_UpdateStatusText(HWND hwnd)
 static bool Ne_PromptSaveIfModified(HWND hwnd); // forward
 static bool Ne_TabIsEmpty(NeTabDoc* doc);       // forward (defined near Ne_PromptSaveIfModified)
 bool Ne_ShowInputDialog(HWND parent, const wchar_t* title, const wchar_t* prompt, std::wstring& out,
-                        const std::wstring& initialValue = L"", bool password = false); // forward
-static bool Ne_LoadPathIntoEditor(HWND hwnd, const std::wstring& path);
+                        const std::wstring& initialValue,
+                        bool password,
+                        bool useContinueButton); // forward
+static bool Ne_LoadPathIntoEditor(HWND hwnd, const std::wstring& path, bool activate = true);
 static std::wstring Ne_GetEditText(HWND hEdit);
-static void Ne_OpenFileMerged(HWND hwnd, const std::wstring& path);
+static void Ne_OpenFileMerged(HWND hwnd, const std::wstring& path, bool activate = true);
 
 static bool Ne_GetFileStamp(const std::wstring& path, FILETIME* outWrite, ULONGLONG* outSize)
 {
@@ -4528,6 +4530,13 @@ bool NsbAi_ShowEditApprovalDialog(HWND parent,
     }
     if (parent && IsWindow(parent)) {
         NsbAi_SetTaskbarAttentionForBoth(false);
+        EnableWindow(parent, TRUE);
+        AllowSetForegroundWindow(ASFW_ANY);
+        SetWindowPos(parent, HWND_TOPMOST, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        SetForegroundWindow(parent);
+        SetWindowPos(parent, HWND_NOTOPMOST, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE);
     }
     return st.approved;
 }
@@ -4634,10 +4643,10 @@ bool NsbAi_ApplyInMemoryEdit(const std::wstring& fullPath,
 
     if (targetIndex < 0) {
         if (GetFileAttributesW(fullPath.c_str()) != INVALID_FILE_ATTRIBUTES) {
-            Ne_OpenFileMerged(main, fullPath);
+            Ne_OpenFileMerged(main, fullPath, false);
             targetIndex = NeTabs_GetActiveIndex(main);
         } else {
-            Ne_New(main);
+            NeTabs_AddUntitled(main);
             targetIndex = NeTabs_GetActiveIndex(main);
             NeTabDoc* doc = NeTabs_GetDocByIndex(main, targetIndex);
             if (doc) {
@@ -10479,7 +10488,7 @@ static void Ne_New(HWND hwnd)
     Ne_UpdateToolbarMode(hwnd); // ensure Txt button row is shown for the new plain-text tab
 }
 
-static bool Ne_LoadPathIntoEditor(HWND hwnd, const std::wstring& path)
+static bool Ne_LoadPathIntoEditor(HWND hwnd, const std::wstring& path, bool activate)
 {
     FILE* f = nullptr;
     if (_wfopen_s(&f, path.c_str(), L"rb") != 0 || !f) return false;
@@ -10576,7 +10585,7 @@ static bool Ne_LoadPathIntoEditor(HWND hwnd, const std::wstring& path)
         // Hide the RichEdit, show Scintilla, focus it.
         ShowWindow(hEdit, SW_HIDE);
         ShowWindow(doc->hSci, SW_SHOW);
-        SetFocus(doc->hSci);
+        if (activate) SetFocus(doc->hSci);
         // Apply saved zoom to the Scintilla tab.
         SendMessageW(doc->hSci, SCI_SETZOOM, (WPARAM)g_zoomSci, 0);
         // Hide the RichEdit gutter (Scintilla has its own built-in margin).
@@ -10690,7 +10699,7 @@ static void Ne_Open(HWND hwnd)
 // otherwise add it as a new tab (reusing an empty untitled tab when present).
 // Shared by the command-line launch and the WM_COPYDATA forward from a second
 // instance, so a file-launch never replaces or hides the existing session.
-static void Ne_OpenFileMerged(HWND hwnd, const std::wstring& path)
+static void Ne_OpenFileMerged(HWND hwnd, const std::wstring& path, bool activate)
 {
     if (path.empty()) return;
     int n = NeTabs_GetCount(hwnd);
@@ -10699,8 +10708,10 @@ static void Ne_OpenFileMerged(HWND hwnd, const std::wstring& path)
         if (d && !d->path.empty() && _wcsicmp(d->path.c_str(), path.c_str()) == 0) {
             NeTabs_SetActive(hwnd, i);
             Ne_UpdateToolbarMode(hwnd);
-            HWND he = NeTabs_GetActiveEdit(hwnd);
-            if (he) SetFocus(he);
+            if (activate) {
+                HWND he = NeTabs_GetActiveEdit(hwnd);
+                if (he) SetFocus(he);
+            }
             return;
         }
     }
@@ -10721,10 +10732,12 @@ static void Ne_OpenFileMerged(HWND hwnd, const std::wstring& path)
             SendMessageW(heNew, EM_SETEVENTMASK, 0, ENM_CHANGE | ENM_SELCHANGE | ENM_LINK | ENM_SCROLL);
         }
     }
-    if (Ne_LoadPathIntoEditor(hwnd, path)) Ne_MruAdd(path);
+    if (Ne_LoadPathIntoEditor(hwnd, path, activate)) Ne_MruAdd(path);
     Ne_UpdateToolbarMode(hwnd);
-    HWND he = NeTabs_GetActiveEdit(hwnd);
-    if (he) SetFocus(he);
+    if (activate) {
+        HWND he = NeTabs_GetActiveEdit(hwnd);
+        if (he) SetFocus(he);
+    }
 }
 
 static bool Ne_SaveToPath(HWND hwnd, const std::wstring& path)
@@ -13451,6 +13464,8 @@ static bool Ne_ShowNewProjectDialog(HWND parent)
             info.buildCommand = s_np.buildCmd;
             info.runCommand   = runCommand;
             info.buildMode    = s_np.buildCmd.empty() ? L"" : L"script";
+            if (info.gitPushPolicy.empty())
+                info.gitPushPolicy = L"ask";
             NeProjects_SetInfo(info);
         }
         NeProjects_SetActiveId(np.id);
@@ -14457,6 +14472,9 @@ struct NeInputDlgData {
     const wchar_t* prompt = nullptr;
     std::wstring   value;
     bool           ok     = false;
+    bool           useContinueButton = false;
+    HWND           hEdit = NULL;
+    HMSB           hScroll = NULL;
     NeDialogData   dd;
 };
 
@@ -14464,14 +14482,59 @@ static LRESULT CALLBACK Ne_InputDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPAR
 {
     NeInputDlgData* d = (NeInputDlgData*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     switch (msg) {
+    case WM_SIZE: {
+        if (!d) break;
+        RECT rc = {};
+        GetClientRect(hwnd, &rc);
+        const int pad = S(14);
+        const int btnH = S(34);
+        const int labelH = S(24);
+        HWND hLabel = GetDlgItem(hwnd, 4000);
+        if (hLabel) SetWindowPos(hLabel, NULL, pad, pad,
+                                 std::max(1L, (long)(rc.right - 2 * pad)), labelH,
+                                 SWP_NOZORDER | SWP_NOACTIVATE);
+        int editTop = pad + labelH + S(6);
+        int editH = std::max(S(80), (int)rc.bottom - editTop - btnH - S(24));
+        if (d->hEdit) {
+            SetWindowPos(d->hEdit, NULL, pad, editTop,
+                         std::max(1L, (long)(rc.right - 2 * pad)), editH,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+            SendMessageW(d->hEdit, EM_SETTARGETDEVICE, 0, 0);
+            RECT wrapRect = { 0, 0,
+                              std::max(1, (int)rc.right - 2 * pad),
+                              std::max(1, editH) };
+            SendMessageW(d->hEdit, EM_SETRECT, 0, (LPARAM)&wrapRect);
+            SendMessageW(d->hEdit, EM_SETOPTIONS, ECOOP_OR, ECO_AUTOWORDSELECTION);
+        }
+        if (d->hScroll) msb_reposition(d->hScroll);
+
+        int totalW = 0;
+        for (int i = 0; i < d->dd.buttonCount; ++i)
+            totalW += d->dd.buttons[i].width +
+                      (i + 1 < d->dd.buttonCount ? S(10) : 0);
+        int bx = std::max(pad, ((int)rc.right - totalW) / 2);
+        int by = (int)rc.bottom - pad - btnH;
+        for (int i = 0; i < d->dd.buttonCount; ++i) {
+            HWND hBtn = GetDlgItem(hwnd, d->dd.buttons[i].id);
+            if (hBtn) {
+                SetWindowPos(hBtn, NULL, bx, by, d->dd.buttons[i].width, btnH,
+                             SWP_NOZORDER | SWP_NOACTIVATE);
+                bx += d->dd.buttons[i].width + S(10);
+            }
+        }
+        break;
+    }
     case WM_COMMAND: {
         int id = LOWORD(wParam);
         if (id == IDOK) {
             if (d) {
-                wchar_t buf[MAX_PATH] = {};
-                GetDlgItemTextW(hwnd, 4001, buf, MAX_PATH);
-                d->value = buf;
-                d->ok = (buf[0] != L'\0');
+                HWND hEdit = d->hEdit ? d->hEdit : GetDlgItem(hwnd, 4001);
+                int len = hEdit ? GetWindowTextLengthW(hEdit) : 0;
+                d->value.assign((size_t)std::max(0, len) + 1, L'\0');
+                if (hEdit && len > 0)
+                    GetWindowTextW(hEdit, &d->value[0], len + 1);
+                d->value.resize(wcslen(d->value.c_str()));
+                d->ok = !d->value.empty();
             }
             PostMessageW(hwnd, WM_CLOSE, 0, 0);
         }
@@ -14490,6 +14553,12 @@ static LRESULT CALLBACK Ne_InputDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPAR
         PostQuitMessage(0);
         DestroyWindow(hwnd);
         return 0;
+    case WM_DESTROY:
+        if (d && d->hScroll) {
+            msb_detach(d->hScroll);
+            d->hScroll = NULL;
+        }
+        break;
     case WM_CTLCOLORSTATIC:
     case WM_CTLCOLOREDIT:
         return Ne_DlgCtlColor((HDC)wParam);
@@ -14779,7 +14848,8 @@ static void Ne_ShowPreviewOnFtp(HWND hwnd)
 }
 
 bool Ne_ShowInputDialog(HWND parent, const wchar_t* title, const wchar_t* prompt, std::wstring& out,
-                        const std::wstring& initialValue, bool password)
+                        const std::wstring& initialValue, bool password,
+                        bool useContinueButton)
 {
     HINSTANCE hi = GetModuleHandleW(NULL);
     WNDCLASSW wc = {}; wc.lpfnWndProc = Ne_InputDlgProc; wc.hInstance = hi;
@@ -14788,14 +14858,18 @@ bool Ne_ShowInputDialog(HWND parent, const wchar_t* title, const wchar_t* prompt
 
     NeInputDlgData d;
     d.prompt = prompt;
+    d.useContinueButton = useContinueButton;
 
-    const int W = S(360), H = S(150);
+    const int W = useContinueButton ? S(640) : S(360);
+    const int H = useContinueButton ? S(480) : S(150);
     RECT pr = {}; if (parent && IsWindow(parent)) GetWindowRect(parent, &pr);
     int x = (pr.left+pr.right)/2 - W/2, y = (pr.top+pr.bottom)/2 - H/2;
     if (y < 30) y = 30;
 
     HWND dlg = CreateWindowExW(WS_EX_DLGMODALFRAME|WS_EX_WINDOWEDGE,
-        L"NeInputDlgClass", title, WS_POPUP|WS_CAPTION|WS_SYSMENU|WS_VISIBLE,
+        L"NeInputDlgClass", title,
+        WS_POPUP|WS_CAPTION|WS_SYSMENU|WS_VISIBLE|
+        (useContinueButton ? WS_SIZEBOX : 0),
         x, y, W, H, parent, NULL, hi, NULL);
     if (!dlg) return false;
 
@@ -14810,21 +14884,55 @@ bool Ne_ShowInputDialog(HWND parent, const wchar_t* title, const wchar_t* prompt
     HFONT hFont = Ne_CreateDialogFont(false);
 
     HWND hLbl = CreateWindowExW(0, L"STATIC", prompt, WS_CHILD|WS_VISIBLE|SS_LEFT,
-        PAD, PAD, rc.right - 2*PAD, S(22), dlg, NULL, hi, NULL);
+        PAD, PAD, rc.right - 2*PAD, S(22), dlg, (HMENU)4000, hi, NULL);
     SendMessageW(hLbl, WM_SETFONT, (WPARAM)hFont, TRUE);
 
-    HWND hEdit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
-        WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_AUTOHSCROLL | (password ? ES_PASSWORD : 0),
-        PAD, PAD + S(28), rc.right - 2*PAD, S(26), dlg, (HMENU)4001, hi, NULL);
+    HWND hEdit = NULL;
+    if (useContinueButton) {
+        LoadLibraryW(L"Msftedit.dll");
+        hEdit = CreateWindowExW(WS_EX_CLIENTEDGE, L"RICHEDIT50W", L"",
+            WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_MULTILINE|ES_AUTOVSCROLL|
+            ES_NOHIDESEL|WS_VSCROLL,
+            PAD, PAD + S(28), rc.right - 2*PAD, S(180), dlg,
+            (HMENU)4001, hi, NULL);
+        if (hEdit) {
+            SendMessageW(hEdit, EM_SETBKGNDCOLOR, 0, g_darkMode ? RGB(32,32,32) : RGB(255,255,255));
+            SendMessageW(hEdit, WM_SETFONT, (WPARAM)hFont, TRUE);
+            CHARFORMAT2W cf = {};
+            cf.cbSize = sizeof(cf);
+            cf.dwMask = CFM_COLOR;
+            cf.crTextColor = g_darkMode ? RGB(220,220,220) : RGB(20,20,20);
+            SendMessageW(hEdit, EM_SETCHARFORMAT, SCF_ALL, (LPARAM)&cf);
+            SendMessageW(hEdit, EM_SETTARGETDEVICE, 0, 0);
+            SendMessageW(hEdit, EM_SETOPTIONS, ECOOP_OR, ECO_AUTOWORDSELECTION);
+            d.hEdit = hEdit;
+            d.hScroll = msb_attach(hEdit, MSB_VERTICAL | MSB_NOHIDE);
+        }
+    } else {
+        hEdit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+            WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_AUTOHSCROLL | (password ? ES_PASSWORD : 0),
+            PAD, PAD + S(28), rc.right - 2*PAD, S(26), dlg, (HMENU)4001, hi, NULL);
+    }
     SendMessageW(hEdit, WM_SETFONT, (WPARAM)hFont, TRUE);
     if (!initialValue.empty()) {
         SetWindowTextW(hEdit, initialValue.c_str());
-        SendMessageW(hEdit, EM_SETSEL, 0, -1);
+        SendMessageW(hEdit, EM_SETSEL, 0, 0);
+        if (useContinueButton) {
+            SendMessageW(hEdit, EM_SETTARGETDEVICE, 0, 0);
+            RECT wrapRect = { 0, 0, std::max(1L, (long)(rc.right - 2 * PAD)),
+                              std::max(1, S(180)) };
+            SendMessageW(hEdit, EM_SETRECT, 0, (LPARAM)&wrapRect);
+        }
+        if (d.hScroll) {
+            msb_notify_content_changed(d.hScroll);
+            msb_sync(d.hScroll);
+        }
     }
 
     d.dd.buttonCount = 2;
-    d.dd.buttons[0] = { IDOK,     Ls(L"BTN_OK"),     NeBtnTone::Green, IDI_INFORMATION,
-                         Ne_MeasureButtonWidth(Ls(L"BTN_OK")) };
+    const wchar_t* okLabel = useContinueButton ? Ls(L"BTN_CONTINUE") : Ls(L"BTN_OK");
+    d.dd.buttons[0] = { IDOK,     okLabel,           NeBtnTone::Green, IDI_INFORMATION,
+                         Ne_MeasureButtonWidth(okLabel) };
     d.dd.buttons[1] = { IDCANCEL, Ls(L"BTN_CANCEL"), NeBtnTone::Blue,  IDI_ERROR,
                          Ne_MeasureButtonWidth(Ls(L"BTN_CANCEL")) };
 

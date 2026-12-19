@@ -1,5 +1,14 @@
 # Changelog
 
+## v2026.12.19.14 (Edition 5 commit workflow and localized image handling) - 19.12.2026 14:51
+- **Commit dialog is larger and readable.** The multiline Git commit dialog is 640x480 DPI-scaled and includes a visible native/custom scrollbar, so long task lists remain editable without clipping.
+- **Commit text wraps inside the window.** RichEdit wrapping is explicitly reset to the control width on creation, text load and resize; horizontal overflow is no longer part of the commit-message workflow.
+- **Commit text is separated and deduplicated.** Pending tasks are shown in clear sections: image description, updated file and follow-up requests. Duplicate follow-up text and duplicate file entries are removed.
+- **Image context is preserved.** Text-only models receive image descriptions produced by the vision model, and each edit task stores that description with the developer follow-up and affected file.
+- **Commit copy copies everything.** Copy and Copy all use the complete rendered operation/detail text rather than only a visible selection or a stale cached range.
+- **Localized commit and spinner text.** Commit title, prompt and section headings are translated in all 14 locales. Vision progress and the Ollama spinner title use the active locale instead of hardcoded English strings.
+- **Cross-project workflow documentation updated.** Shared MyStyle notes now include commit-dialog sizing, RichEdit word-wrap behavior, localized commit/task formatting and complete-copy behavior.
+
 ## v2026.12.18.09 (Live Ollama model inventory and alphabetical pickers) - 18.12.2026 09:46
 - **Model pickers are alphabetical.** Local and cloud model dialogs deduplicate entries and sort them case-insensitively by model name, making the available list predictable.
 - **Live cloud models are authoritative.** The cloud dialog fetches the current Ollama Cloud `/api/tags` inventory and removes unavailable or retired models instead of showing stale recommendations.

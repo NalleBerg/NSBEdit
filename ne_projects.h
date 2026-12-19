@@ -40,6 +40,8 @@ struct NeProjectInfo {
     std::wstring buildMode;     // script, command, manual, or empty
     std::wstring compiler;      // e.g. g++, clang++, gcc, cl
     std::wstring compilerPath;  // optional exact compiler executable
+    std::wstring gitRemoteUrl;  // origin URL for project Git pushes
+    std::wstring gitPushPolicy; // never, ask, or auto
 };
 
 // Read all properties for one project.  Returns false if the id is unknown.
@@ -96,6 +98,26 @@ bool NeProjects_AddDoc(int64_t projectId, NeProjectDoc& doc);
 // Collect all knowledge records for a project (newest first).  Bounded by maxDocs.
 bool NeProjects_CollectDocs(int64_t projectId, std::vector<NeProjectDoc>& out,
                             int maxDocs = 100000);
+
+// Per-project Agent task ledger.  Records completed work items and commit
+// associations so later commits and answers do not rely on chat-only memory.
+struct NeProjectTask {
+    int64_t id = 0;
+    int64_t projectId = 0;
+    std::wstring kind;
+    std::wstring title;
+    std::wstring body;
+    std::wstring commitHash;
+    int64_t created = 0;
+};
+
+bool NeProjects_AddTask(int64_t projectId, const std::wstring& kind,
+                        const std::wstring& title, const std::wstring& body,
+                        const std::wstring& commitHash = L"");
+// Pass maxTasks <= 0 to collect all tasks.
+bool NeProjects_CollectTasks(int64_t projectId, std::vector<NeProjectTask>& out,
+                             int maxTasks = 100);
+bool NeProjects_ClearTasks(int64_t projectId, int64_t throughTaskId);
 
 // ── Scaffold template engine (New Project) ────────────────────────────────────
 // A tiny writer that fills {{KEY}} placeholders from a variable map and writes a

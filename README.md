@@ -3,7 +3,7 @@
 
 # NSBEdit
 
-A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.18.09 — live Ollama model inventory**
+A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.19.14 — Edition 5 commit workflow**
 
 
 ## Download
@@ -11,6 +11,8 @@ A lightweight, standalone RTF notepad and programming editor for Windows. **v202
 Just grab **[NSBEdit.exe](NSBEdit.exe)** — no installer, no extra files, no dependencies. Drop it anywhere and run it.
 
 ## Features
+
+- **Edition 5 commit workflow** — Git commit messages now use a larger DPI-scaled RichEdit dialog with a visible scrollbar and reliable word wrapping. Task-ledger entries are grouped into image description, updated file and follow-up request sections without duplicate text. Vision descriptions stay attached to image-based edits, Copy and Copy all copy complete text, and commit/spinner labels are localized across all 14 UI locales.
 
 - **Live, alphabetical AI model lists** — local and cloud model pickers now deduplicate entries and sort model names case-insensitively. Cloud models come from the live Ollama Cloud inventory, while local models come from the running daemon. Every AI prompt receives that exact inventory and is instructed to recommend only available model names instead of inventing alternatives.
 

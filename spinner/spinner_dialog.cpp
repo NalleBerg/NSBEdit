@@ -962,9 +962,9 @@ void SpinnerDialog::CopyDetail() {
         if (copied > 0) text.resize((size_t)copied);
         else text.clear();
     } else {
-        text = Spinner_GetDetailText(m_hDetail);
+        text = m_detail;
         if (text.empty())
-            text = m_detail;
+            text = Spinner_GetDetailText(m_hDetail);
     }
     if (text.empty()) return;
     for (int attempt = 0; attempt < 10; ++attempt) {
@@ -994,9 +994,9 @@ void SpinnerDialog::CopyDetail() {
 
 void SpinnerDialog::CopyAllDetail() {
     if (!m_hDetail || !IsWindow(m_hDetail)) return;
-    std::wstring text = Spinner_GetDetailText(m_hDetail);
+    std::wstring text = m_detail;
     if (text.empty())
-        text = m_detail;
+        text = Spinner_GetDetailText(m_hDetail);
     if (text.empty()) return;
     for (int attempt = 0; attempt < 10; ++attempt) {
         if (!OpenClipboard(m_hDialog)) {

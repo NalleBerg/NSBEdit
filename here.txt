@@ -1,9 +1,35 @@
 NSBEdit resume handoff
-Written: 2026-12-15
+Written: 2026-12-19
 Repository: NalleBerg/NSBEdit
 Branch: main
 
-CURRENT ACHIEVEMENT 2026-12-18
+CURRENT ACHIEVEMENT 2026-12-19
+- Release version: 2026.12.19.14 (experimental).
+- The Git commit dialog has been enlarged to 640x480 DPI-scaled with a
+  visible scrollbar and explicit RichEdit word wrapping.
+- Commit text is structured into Image description, Updated file and
+  Follow-up requests sections, with duplicate follow-ups/files removed.
+- Vision descriptions are stored with Agent edit tasks so image context
+  appears before the developer follow-up in Git commit text.
+- Copy and Copy all now copy complete operation/detail text instead of only
+  a stale or visible selection.
+- Spinner and commit-dialog labels are localized; the Ollama busy title now
+  uses the active locale instead of a hardcoded English title.
+- Release documentation, changelogs and README are being synchronized.
+- Run the new build's installed-version test before further implementation:
+  Norwegian and all other locales must show localized commit/spinner labels.
+  The commit text must wrap inside the dialog, stay scrollable and copy fully.
+
+TODAY'S STOP POINT
+- Do not implement further features until the 2026.12.19.14 build is runtime-tested.
+- Test an attached-image Agent request, a follow-up edit, the commit dialog,
+  image-description placement, scrollbar movement, word wrapping and Copy.
+- Verify the Norwegian busy spinner title says the localized waiting text.
+- Verify no commit text is clipped sideways or hidden by the custom scrollbar.
+- The next implementation step after testing is bug correction only; do not
+  advance the release marker until the runtime tests pass.
+
+PREVIOUS ACHIEVEMENT 2026-12-18
 - Release version: 2026.12.18.09 (experimental).
 - Live local/cloud Ollama model inventories are now the source of truth for
   model pickers and AI recommendations.

@@ -95,6 +95,28 @@ static std::wstring MakeitNativeExe(const std::wstring& compileCmd)
     return s;
 }
 
+// Generic toolchain build: use the language's native build command, keep the
+// generated script visually consistent, and mirror the complete run to makeit.log.
+static std::wstring MakeitTool(const std::wstring& buildCmd, const std::wstring& runCmd)
+{
+    std::wstring s = MakeitHeader();
+    s += L"echo %CS%[BUILD]%C0%\n";
+    s += L"echo       " + buildCmd + L"\n";
+    s += buildCmd + L"\n";
+    s += L"if errorlevel 1 (\n";
+    s += L"  echo %CR%  [ERROR] Build failed.%C0%\n";
+    s += L"  exit /b 1\n";
+    s += L")\n";
+    s += L"echo %CG%  [OK] Build completed%C0%\n";
+    s += L"\n";
+    s += L"echo.\n";
+    s += L"echo %CT%============================================================%C0%\n";
+    s += L"echo %CG%  DONE - run:  " + runCmd + L"%C0%\n";
+    s += L"echo %CT%============================================================%C0%\n";
+    s += L"exit /b 0\n";
+    return s;
+}
+
 // Assembly build: NASM assemble + gcc link, then pack.
 static std::wstring MakeitAsm()
 {
@@ -747,7 +769,7 @@ L"add_executable({{NAME}} main.cpp db.cpp sqlite3.c)\n" },
     // ── C# (.NET) ─────────────────────────────────────────────────────────────
     if (langId == L"csharp") {
         if (kindId == L"db") {
-            out.buildCommand = L"dotnet build";
+            out.buildCommand = L"makeit.bat";
             out.runCommand   = L"dotnet run";
             out.files = {
                 { L"Program.cs",
@@ -788,12 +810,13 @@ L"    <None Include=\"schema.sql\" CopyToOutputDirectory=\"PreserveNewest\" />\n
 L"  </ItemGroup>\n"
 L"</Project>\n" },
                 DbSchema(),
+                { L"makeit.bat", MakeitTool(L"dotnet build", L"dotnet run") },
                 GitIgnore(L"bin/\nobj/\n*.db\n*.sqlite\n"),
             };
             return true;
         }
         if (kindId == L"gui") {
-            out.buildCommand = L"dotnet build";
+            out.buildCommand = L"makeit.bat";
             out.runCommand   = L"dotnet run";
             out.files = {
                 { L"Program.cs",
@@ -824,11 +847,12 @@ L"    <ImplicitUsings>enable</ImplicitUsings>\n"
 L"    <Nullable>enable</Nullable>\n"
 L"  </PropertyGroup>\n"
 L"</Project>\n" },
+                { L"makeit.bat", MakeitTool(L"dotnet build", L"dotnet run") },
                 GitIgnore(L"bin/\nobj/\n"),
             };
             return true;
         }
-        out.buildCommand = L"dotnet build";
+        out.buildCommand = L"makeit.bat";
         out.runCommand   = L"dotnet run";
         out.files = {
             { L"Program.cs",
@@ -847,6 +871,7 @@ L"    <ImplicitUsings>enable</ImplicitUsings>\n"
 L"    <Nullable>enable</Nullable>\n"
 L"  </PropertyGroup>\n"
 L"</Project>\n" },
+            { L"makeit.bat", MakeitTool(L"dotnet build", L"dotnet run") },
             GitIgnore(L"bin/\nobj/\n"),
         };
         return true;
@@ -855,7 +880,7 @@ L"</Project>\n" },
     // ── Go ────────────────────────────────────────────────────────────────────
     if (langId == L"go") {
         if (kindId == L"db") {
-            out.buildCommand = L"go mod tidy";   // fetches the driver + writes go.sum
+            out.buildCommand = L"makeit.bat";
             out.runCommand   = L"go run .";
             out.files = {
                 { L"main.go",
@@ -887,11 +912,12 @@ L"}\n" },
 L"module {{NAME}}\n\n"
 L"go 1.22\n" },
                 DbSchema(),
+                { L"makeit.bat", MakeitTool(L"go mod tidy && go build -o \"%APP%.exe\" .", L"go run .") },
                 GitIgnore(L"/bin\n*.exe\n*.db\n*.sqlite\n"),
             };
             return true;
         }
-        out.buildCommand = L"go build";
+        out.buildCommand = L"makeit.bat";
         out.runCommand   = L"go run main.go";
         out.files = {
             { L"main.go",
@@ -903,6 +929,7 @@ L"}\n" },
             { L"go.mod",
 L"module {{NAME}}\n\n"
 L"go 1.22\n" },
+            { L"makeit.bat", MakeitTool(L"go build -o \"%APP%.exe\" main.go", L"go run main.go") },
             GitIgnore(L"/bin\n*.exe\n"),
         };
         return true;
@@ -911,7 +938,7 @@ L"go 1.22\n" },
     // ── Rust ──────────────────────────────────────────────────────────────────
     if (langId == L"rust") {
         if (kindId == L"db") {
-            out.buildCommand = L"cargo build";
+            out.buildCommand = L"makeit.bat";
             out.runCommand   = L"cargo run";
             out.files = {
                 { L"src/main.rs",
@@ -939,11 +966,12 @@ L"edition = \"2021\"\n\n"
 L"[dependencies]\n"
 L"rusqlite = { version = \"0.32\", features = [\"bundled\"] }\n" },
                 DbSchema(),
+                { L"makeit.bat", MakeitTool(L"cargo build", L"cargo run") },
                 GitIgnore(L"/target\n*.db\n*.sqlite\n"),
             };
             return true;
         }
-        out.buildCommand = L"cargo build";
+        out.buildCommand = L"makeit.bat";
         out.runCommand   = L"cargo run";
         out.files = {
             { L"src/main.rs",
@@ -956,6 +984,7 @@ L"name = \"{{NAME}}\"\n"
 L"version = \"0.1.0\"\n"
 L"edition = \"2021\"\n\n"
 L"[dependencies]\n" },
+            { L"makeit.bat", MakeitTool(L"cargo build", L"cargo run") },
             GitIgnore(L"/target\n"),
         };
         return true;
@@ -963,7 +992,7 @@ L"[dependencies]\n" },
 
     // ── Swift ─────────────────────────────────────────────────────────────────
     if (langId == L"swift") {
-        out.buildCommand = L"swift build";
+        out.buildCommand = L"makeit.bat";
         out.runCommand   = L"swift run";
         out.files = {
             { L"Sources/{{NAME}}/main.swift",
@@ -977,6 +1006,7 @@ L"    targets: [\n"
 L"        .executableTarget(name: \"{{NAME}}\")\n"
 L"    ]\n"
 L")\n" },
+            { L"makeit.bat", MakeitTool(L"swift build", L"swift run") },
             GitIgnore(L".build/\n"),
         };
         return true;
@@ -984,7 +1014,7 @@ L")\n" },
 
     // ── Objective-C ───────────────────────────────────────────────────────────
     if (langId == L"objc") {
-        out.buildCommand = L"make";
+        out.buildCommand = L"makeit.bat";
         out.runCommand   = L"app.exe";
         out.files = {
             { L"main.m",
@@ -998,6 +1028,7 @@ L"}\n" },
             { L"Makefile",
 L"app:\n"
 L"\tclang -framework Foundation main.m -o app\n" },
+            { L"makeit.bat", MakeitTool(L"clang main.m -o \"%APP%.exe\"", L"%APP%.exe") },
             GitIgnore(L"*.o\napp\napp.exe\n"),
         };
         return true;
@@ -1095,7 +1126,7 @@ L"}\n" },
 
     // ── Kotlin ────────────────────────────────────────────────────────────────
     if (langId == L"kotlin") {
-        out.buildCommand = L"gradle build";
+        out.buildCommand = L"makeit.bat";
         out.runCommand   = L"gradle run";
         std::wstring kt = (kindId == L"gui")
 ?
@@ -1130,6 +1161,7 @@ L"repositories { mavenCentral() }\n\n"
 L"application {\n"
 L"    mainClass.set(\"MainKt\")\n"
 L"}\n" },
+            { L"makeit.bat", MakeitTool(L"gradle build", L"gradle run") },
             GitIgnore(L"build/\n.gradle/\n"),
         };
         return true;
@@ -1217,7 +1249,7 @@ L"}\n" },
 
     // ── TypeScript ────────────────────────────────────────────────────────────
     if (langId == L"typescript") {
-        out.buildCommand = L"tsc";
+        out.buildCommand = L"makeit.bat";
         out.runCommand   = L"node dist/index.js";
         out.files = {
             { L"src/index.ts",
@@ -1243,6 +1275,7 @@ L"    \"rootDir\": \"src\",\n"
 L"    \"strict\": true\n"
 L"  }\n"
 L"}\n" },
+            { L"makeit.bat", MakeitTool(L"tsc", L"node dist/index.js") },
             GitIgnore(L"node_modules/\ndist/\n"),
         };
         return true;
@@ -1316,7 +1349,7 @@ L"print(\"Hello from {{NAME}}!\")\n" },
 
     // ── Dart ──────────────────────────────────────────────────────────────────
     if (langId == L"dart") {
-        out.buildCommand = L"dart pub get";
+        out.buildCommand = L"makeit.bat";
         out.runCommand   = L"dart run";
         out.files = {
             { L"bin/main.dart",
@@ -1329,6 +1362,7 @@ L"description: A new project created with NSBEdit.\n"
 L"version: 0.1.0\n"
 L"environment:\n"
 L"  sdk: '>=3.0.0 <4.0.0'\n" },
+            { L"makeit.bat", MakeitTool(L"dart pub get && dart compile exe bin/main.dart -o \"%APP%.exe\"", L"dart run") },
             GitIgnore(L".dart_tool/\nbuild/\n"),
         };
         return true;

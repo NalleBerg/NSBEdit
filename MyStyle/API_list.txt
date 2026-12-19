@@ -483,6 +483,14 @@
                                                 number; _wtoi parses it; clamped to
                                                 SCI_GETLINECOUNT on doc->hSci. Calls
                                                 SCI_ENSUREVISIBLE then SCI_GOTOLINE.
+                                                The same shared dialog also implements the
+                                                multiline Git commit editor. Commit mode is
+                                                640x480 DPI-scaled, uses a visible vertical
+                                                scrollbar and RichEdit word wrapping. Set
+                                                EM_SETTARGETDEVICE 0,0 on creation/text load/
+                                                resize and set EM_SETRECT to the control width
+                                                so long commit text stays inside the window.
+                                                Initial selection is collapsed at character 0.
                                                 Ctrl+G intercepted globally in WinMain
                                                 pump (outside GetFocus guard).
                                                 IDM_BOOKMARK (119): Edit > Toggle Bookmark
@@ -843,6 +851,16 @@
   ne_projects.h / ne_projects.cpp               AI project (workspace) store and scanner.
                                                 Reuses the shared SQLite handle from
                                                 ne_profiles.cpp; a `projects` table holds
+                                                project_task_log records completed Agent
+                                                edit tasks (title/body/commit_hash/created).
+                                                Commit generation collects all pending task
+                                                rows instead of only the latest entry, preserves
+                                                image descriptions and updated-file context,
+                                                removes duplicate follow-up text/files and clears
+                                                only the task rows through the snapshot commit id.
+                                                ClearTasks uses a project-id plus through-id
+                                                boundary so a commit cancellation or push failure
+                                                retains pending tasks and later tasks remain intact.
                                                 id/name/root_path and the active project id
                                                 lives in the settings table (survives
                                                 restart). The table also carries per-project
@@ -974,7 +992,14 @@
                                                 menu bar, owner-draw controls, split prompt
                                                 and answer panes, preference sync, prompt
                                                 send/receive logic, and layout for the
-                                                standalone AI window. If Cloud is selected
+                                                standalone AI window. Vision descriptions are
+                                                stored as task ledger body context together with
+                                                the developer follow-up and affected file. Git
+                                                commit text is formatted from that data in
+                                                localized Image description / Updated file /
+                                                Follow-up requests sections. Copy and Copy all
+                                                copy complete operation/detail text.
+                                                If Cloud is selected
                                                 live cloud names and installed-local names
                                                 are normalized, deduplicated and sorted for
                                                 both model dialogs and AI prompt context.

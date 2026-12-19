@@ -30,7 +30,9 @@ std::vector<NsbCodeStyleRun> NsbAi_HighlightCode(const std::wstring& code,
 // fills `out` when the user confirms.  `initialValue` pre-fills the edit; set
 // `password` to mask the field (e.g. for an API key).  Implemented in NSBEdit.cpp.
 bool Ne_ShowInputDialog(HWND parent, const wchar_t* title, const wchar_t* prompt,
-                        std::wstring& out, const std::wstring& initialValue, bool password);
+                        std::wstring& out, const std::wstring& initialValue = L"",
+                        bool password = false,
+                        bool useContinueButton = false);
 
 // Styled modal Yes/No confirmation (owner-draw buttons, DPI-aware).  Returns
 // true when the user chooses Yes.  Shared so other modules (e.g. the AI panel)

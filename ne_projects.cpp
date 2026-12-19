@@ -72,7 +72,9 @@ bool NeProjects_Init()
         "  run_command   TEXT    NOT NULL DEFAULT '',"
         "  build_mode    TEXT    NOT NULL DEFAULT '',"
         "  compiler      TEXT    NOT NULL DEFAULT '',"
-        "  compiler_path TEXT    NOT NULL DEFAULT ''"
+        "  compiler_path TEXT    NOT NULL DEFAULT '',"
+        "  git_remote_url TEXT   NOT NULL DEFAULT '',"
+        "  git_push_policy TEXT  NOT NULL DEFAULT 'ask'"
         ");";
     char* err = nullptr;
     if (sqlite3_exec(db, schema, NULL, NULL, &err) != SQLITE_OK) {
@@ -88,6 +90,12 @@ bool NeProjects_Init()
     Prj_AddColumnIfMissing(db, "projects", "build_mode",    "TEXT NOT NULL DEFAULT ''");
     Prj_AddColumnIfMissing(db, "projects", "compiler",      "TEXT NOT NULL DEFAULT ''");
     Prj_AddColumnIfMissing(db, "projects", "compiler_path", "TEXT NOT NULL DEFAULT ''");
+    Prj_AddColumnIfMissing(db, "projects", "git_remote_url", "TEXT NOT NULL DEFAULT ''");
+    Prj_AddColumnIfMissing(db, "projects", "git_push_policy", "TEXT NOT NULL DEFAULT 'ask'");
+    sqlite3_exec(db,
+        "UPDATE projects SET git_push_policy='ask' "
+        "WHERE git_push_policy IS NULL OR git_push_policy='';",
+        NULL, NULL, NULL);
     // Seed build_command = "makeit.bat" for any existing project that still has
     // an unset build_command AND whose root actually contains a makeit.bat (that
     // is the NSBEdit project / any makeit-style project).  NULL/empty stays unset
@@ -136,6 +144,22 @@ bool NeProjects_Init()
         ");"
         "CREATE INDEX IF NOT EXISTS idx_project_docs_pid ON project_docs(project_id);";
     if (sqlite3_exec(db, docsSchema, NULL, NULL, &err) != SQLITE_OK) {
+        if (err) sqlite3_free(err);
+        return false;
+    }
+    const char* taskSchema =
+        "CREATE TABLE IF NOT EXISTS project_task_log ("
+        "  id         INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  project_id INTEGER NOT NULL,"
+        "  kind       TEXT    NOT NULL DEFAULT 'task',"
+        "  title      TEXT    NOT NULL DEFAULT '',"
+        "  body       TEXT    NOT NULL DEFAULT '',"
+        "  commit_hash TEXT   NOT NULL DEFAULT '',"
+        "  created    INTEGER NOT NULL DEFAULT 0"
+        ");"
+        "CREATE INDEX IF NOT EXISTS idx_project_task_log_pid "
+        "ON project_task_log(project_id);";
+    if (sqlite3_exec(db, taskSchema, NULL, NULL, &err) != SQLITE_OK) {
         if (err) sqlite3_free(err);
         return false;
     }
@@ -218,6 +242,22 @@ bool NeProjects_List(std::vector<NeProject>& out)
     return true;
 }
 
+bool NeProjects_ClearTasks(int64_t projectId, int64_t throughTaskId)
+{
+    sqlite3* db = NeProfiles_GetDb();
+    if (!db || projectId <= 0 || throughTaskId <= 0) return false;
+    sqlite3_stmt* st = nullptr;
+    if (sqlite3_prepare_v2(db,
+        "DELETE FROM project_task_log WHERE project_id=? AND id<=?;",
+        -1, &st, NULL) != SQLITE_OK)
+        return false;
+    sqlite3_bind_int64(st, 1, projectId);
+    sqlite3_bind_int64(st, 2, throughTaskId);
+    bool ok = sqlite3_step(st) == SQLITE_DONE;
+    sqlite3_finalize(st);
+    return ok;
+}
+
 bool NeProjects_GetById(int64_t id, NeProject& out)
 {
     sqlite3* db = NeProfiles_GetDb();
@@ -246,7 +286,7 @@ bool NeProjects_GetInfo(int64_t id, NeProjectInfo& out)
     sqlite3_stmt* st = nullptr;
     if (sqlite3_prepare_v2(db,
         "SELECT id,name,root_path,type,build_command,run_command,"
-        "       build_mode,compiler,compiler_path "
+        "       build_mode,compiler,compiler_path,git_remote_url,git_push_policy "
         "FROM projects WHERE id=?;", -1, &st, NULL) != SQLITE_OK)
         return false;
     sqlite3_bind_int64(st, 1, id);
@@ -261,6 +301,8 @@ bool NeProjects_GetInfo(int64_t id, NeProjectInfo& out)
         out.buildMode    = Prj_U2W((const char*)sqlite3_column_text(st, 6));
         out.compiler     = Prj_U2W((const char*)sqlite3_column_text(st, 7));
         out.compilerPath = Prj_U2W((const char*)sqlite3_column_text(st, 8));
+        out.gitRemoteUrl = Prj_U2W((const char*)sqlite3_column_text(st, 9));
+        out.gitPushPolicy = Prj_U2W((const char*)sqlite3_column_text(st, 10));
         found = true;
     }
     sqlite3_finalize(st);
@@ -274,7 +316,8 @@ bool NeProjects_SetInfo(const NeProjectInfo& in)
     sqlite3_stmt* st = nullptr;
     if (sqlite3_prepare_v2(db,
         "UPDATE projects SET type=?,build_command=?,run_command=?,"
-        "build_mode=?,compiler=?,compiler_path=?,modified=? "
+        "build_mode=?,compiler=?,compiler_path=?,git_remote_url=?,"
+        "git_push_policy=?,modified=? "
         "WHERE id=?;", -1, &st, NULL) != SQLITE_OK)
         return false;
     sqlite3_bind_text (st, 1, Prj_W2U(in.type).c_str(),         -1, SQLITE_TRANSIENT);
@@ -283,8 +326,10 @@ bool NeProjects_SetInfo(const NeProjectInfo& in)
     sqlite3_bind_text (st, 4, Prj_W2U(in.buildMode).c_str(),    -1, SQLITE_TRANSIENT);
     sqlite3_bind_text (st, 5, Prj_W2U(in.compiler).c_str(),     -1, SQLITE_TRANSIENT);
     sqlite3_bind_text (st, 6, Prj_W2U(in.compilerPath).c_str(),-1, SQLITE_TRANSIENT);
-    sqlite3_bind_int64(st, 7, (int64_t)time(NULL));
-    sqlite3_bind_int64(st, 8, in.id);
+    sqlite3_bind_text (st, 7, Prj_W2U(in.gitRemoteUrl).c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text (st, 8, Prj_W2U(in.gitPushPolicy).c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int64(st, 9, (int64_t)time(NULL));
+    sqlite3_bind_int64(st, 10, in.id);
     bool ok = (sqlite3_step(st) == SQLITE_DONE);
     sqlite3_finalize(st);
     return ok;
@@ -350,6 +395,59 @@ bool NeProjects_CollectDocs(int64_t projectId, std::vector<NeProjectDoc>& out, i
     }
     sqlite3_finalize(st);
     return true;
+}
+
+bool NeProjects_AddTask(int64_t projectId, const std::wstring& kind,
+                        const std::wstring& title, const std::wstring& body,
+                        const std::wstring& commitHash)
+{
+    sqlite3* db = NeProfiles_GetDb();
+    if (!db || projectId <= 0) return false;
+    sqlite3_stmt* st = nullptr;
+    if (sqlite3_prepare_v2(db,
+        "INSERT INTO project_task_log "
+        "(project_id,kind,title,body,commit_hash,created) "
+        "VALUES (?,?,?,?,?,?);", -1, &st, NULL) != SQLITE_OK)
+        return false;
+    sqlite3_bind_int64(st, 1, projectId);
+    sqlite3_bind_text(st, 2, Prj_W2U(kind.empty() ? L"task" : kind).c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(st, 3, Prj_W2U(title).c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(st, 4, Prj_W2U(body).c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(st, 5, Prj_W2U(commitHash).c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int64(st, 6, (int64_t)time(NULL));
+    bool ok = sqlite3_step(st) == SQLITE_DONE;
+    sqlite3_finalize(st);
+    return ok;
+}
+
+bool NeProjects_CollectTasks(int64_t projectId, std::vector<NeProjectTask>& out,
+                             int maxTasks)
+{
+    out.clear();
+    sqlite3* db = NeProfiles_GetDb();
+    if (!db || projectId <= 0) return false;
+    sqlite3_stmt* st = nullptr;
+    if (sqlite3_prepare_v2(db,
+        "SELECT id,project_id,kind,title,body,commit_hash,created "
+        "FROM project_task_log WHERE project_id=? "
+        "ORDER BY created ASC, id ASC LIMIT ?;", -1, &st, NULL) != SQLITE_OK)
+        return false;
+    sqlite3_bind_int64(st, 1, projectId);
+    sqlite3_bind_int(st, 2, maxTasks > 0 ? maxTasks : -1);
+    int stepResult;
+    while ((stepResult = sqlite3_step(st)) == SQLITE_ROW) {
+        NeProjectTask task;
+        task.id = sqlite3_column_int64(st, 0);
+        task.projectId = sqlite3_column_int64(st, 1);
+        task.kind = Prj_U2W((const char*)sqlite3_column_text(st, 2));
+        task.title = Prj_U2W((const char*)sqlite3_column_text(st, 3));
+        task.body = Prj_U2W((const char*)sqlite3_column_text(st, 4));
+        task.commitHash = Prj_U2W((const char*)sqlite3_column_text(st, 5));
+        task.created = sqlite3_column_int64(st, 6);
+        out.push_back(std::move(task));
+    }
+    sqlite3_finalize(st);
+    return stepResult == SQLITE_DONE;
 }
 
 
