@@ -157,6 +157,13 @@ struct AiDialogData {
     AiButtonSpec buttons[8];
 };
 
+struct AiUndoComboEntry {
+    std::wstring request;
+    std::wstring files;
+};
+
+static std::map<HWND, std::vector<AiUndoComboEntry>> s_aiUndoComboEntries;
+
 static HFONT Ai_MakeDlgFont(HWND hwnd, bool bold);
 static int Ai_MeasureButtonWidth(const std::wstring& text);
 static void Ai_DrawButton(const DRAWITEMSTRUCT* dis, const AiDialogData* dd);
@@ -9235,8 +9242,8 @@ static std::wstring Ai_UndoPromptSummary(const std::wstring& prompt)
     while (!summary.empty() &&
            (summary.front() == L' ' || summary.front() == L'\t'))
         summary.erase(summary.begin());
-    if (summary.size() > 70) {
-        summary.resize(67);
+    if (summary.size() > 140) {
+        summary.resize(137);
         summary += L"...";
     }
     return summary.empty() ? Ne_Ls(L"AI_UNDO_EDIT_TRANSACTION") : summary;
@@ -9256,16 +9263,112 @@ static std::wstring Ai_UndoFileSummary(const NeAgentEditTransaction& tx)
     return path;
 }
 
-static std::wstring Ai_UndoHistoryLabel(int index,
-                                        const NeAgentEditTransaction& tx)
+static std::wstring Ai_UndoHistoryRequestLine(int index,
+                                               const NeAgentEditTransaction& tx)
 {
     wchar_t stamp[32] = {};
     time_t created = (time_t)tx.created;
     tm t = {};
     localtime_s(&t, &created);
     swprintf_s(stamp, L"%02d:%02d", t.tm_hour, t.tm_min);
+    std::wstring prompt = tx.prompt;
+    for (wchar_t& c : prompt)
+        if (c == L'\r' || c == L'\n') c = L' ';
+    while (!prompt.empty() &&
+           (prompt.front() == L' ' || prompt.front() == L'\t'))
+        prompt.erase(prompt.begin());
     return std::to_wstring(index + 1) + L". " + stamp + L" - " +
-           Ai_UndoPromptSummary(tx.prompt) + L" - " + Ai_UndoFileSummary(tx);
+           (prompt.empty() ? Ne_Ls(L"AI_UNDO_EDIT_TRANSACTION") : prompt);
+}
+
+static std::wstring Ai_UndoHistoryFileLine(const NeAgentEditTransaction& tx)
+{
+    if (tx.files.empty()) return Ne_Ls(L"AI_UNDO_NO_FILES");
+    std::wstring line;
+    for (size_t i = 0; i < tx.files.size(); ++i) {
+        if (i > 0) line += L", ";
+        std::wstring path = tx.files[i].path;
+        size_t slash = path.find_last_of(L"\\/");
+        if (slash != std::wstring::npos) path.erase(0, slash + 1);
+        line += path;
+    }
+    return line;
+}
+
+static bool Ai_DrawUndoComboItem(const DRAWITEMSTRUCT* dis)
+{
+    if (!dis || dis->CtlID != IDC_AI_UNDO_HISTORY) return false;
+    HWND hCombo = dis->hwndItem;
+    HDC hdc = dis->hDC;
+    RECT rc = dis->rcItem;
+    bool selected = (dis->itemState & ODS_SELECTED) != 0;
+    bool focused = (dis->itemState & ODS_FOCUS) != 0;
+    COLORREF windowColor = GetSysColor(COLOR_WINDOW);
+    bool dark = (GetRValue(windowColor) + GetGValue(windowColor) +
+                 GetBValue(windowColor)) < 384;
+
+    COLORREF bg = selected ? (dark ? RGB(48,96,156) : RGB(205,225,255))
+                           : (dark ? RGB(32,32,32) : RGB(255,255,255));
+    COLORREF fg = dark ? RGB(240,240,240) : RGB(20,20,20);
+    HBRUSH brush = CreateSolidBrush(bg);
+    FillRect(hdc, &rc, brush);
+    DeleteObject(brush);
+
+    {
+        UINT itemID = dis->itemID;
+        if (itemID == (UINT)-1) {
+            int cur = (int)SendMessageW(hCombo, CB_GETCURSEL, 0, 0);
+            if (cur >= 0) itemID = (UINT)cur;
+        }
+        auto it = s_aiUndoComboEntries.find(hCombo);
+        AiUndoComboEntry entry;
+        if (it != s_aiUndoComboEntries.end() &&
+            itemID < it->second.size())
+            entry = it->second[itemID];
+        else {
+            int len = (int)SendMessageW(hCombo, CB_GETLBTEXTLEN,
+                                        itemID, 0);
+            if (len > 0) {
+                std::wstring text((size_t)len + 1, L'\0');
+                SendMessageW(hCombo, CB_GETLBTEXT, itemID,
+                             (LPARAM)text.data());
+                text.resize(wcslen(text.c_str()));
+                entry.request = text;
+                entry.files = L"";
+            }
+        }
+        UINT dpi = GetDpiForWindow(hCombo);
+        if (!dpi) dpi = 96;
+        auto px = [dpi](int value) {
+            return (int)(value * (float)dpi / 96.0f + 0.5f);
+        };
+        HFONT hf = (HFONT)SendMessageW(hCombo, WM_GETFONT, 0, 0);
+        HGDIOBJ oldFont = hf ? SelectObject(hdc, hf) : NULL;
+        int lineHeight = px(22);
+        int lineTop = px(1);
+        if (entry.request.empty()) entry.request = L"";
+        SetTextColor(hdc, fg);
+        SetBkMode(hdc, TRANSPARENT);
+        RECT line1 = rc;
+        line1.top += lineTop;
+        line1.left += px(6);
+        line1.right -= px(18);
+        line1.bottom = line1.top + lineHeight;
+        DrawTextW(hdc, entry.request.c_str(), -1, &line1,
+                  DT_LEFT | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+        if (!entry.files.empty()) {
+            RECT line2 = rc;
+            line2.left += px(18);
+            line2.right -= px(18);
+            line2.top += px(23);
+            line2.bottom -= px(3);
+            DrawTextW(hdc, entry.files.c_str(), -1, &line2,
+                      DT_LEFT | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+        }
+        if (focused) DrawFocusRect(hdc, &rc);
+        if (oldFont) SelectObject(hdc, oldFont);
+    }
+    return true;
 }
 
 static void Ai_RefreshUndoHistory(HWND hwnd)
@@ -9273,12 +9376,22 @@ static void Ai_RefreshUndoHistory(HWND hwnd)
     AiWindowState* st = (AiWindowState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     if (!st || !st->hUndoHistory) return;
     SendMessageW(st->hUndoHistory, CB_RESETCONTENT, 0, 0);
+    s_aiUndoComboEntries[st->hUndoHistory].clear();
+    UINT dpi = GetDpiForWindow(st->hUndoHistory);
+    if (!dpi) dpi = 96;
+    int px48 = (int)(48.0f * dpi / 96.0f + 0.5f);
+    SendMessageW(st->hUndoHistory, CB_SETITEMHEIGHT, 0, px48);
+    SendMessageW(st->hUndoHistory, CB_SETITEMHEIGHT, (WPARAM)-1, px48);
     std::vector<NeAgentEditTransaction> recent;
     if (!NeAgentEdits_ListRecent(50, recent))
         recent.clear();
     for (int i = 0; i < (int)recent.size(); ++i) {
+        AiUndoComboEntry entry;
+        entry.request = Ai_UndoHistoryRequestLine(i, recent[i]);
+        entry.files = Ai_UndoHistoryFileLine(recent[i]);
+        s_aiUndoComboEntries[st->hUndoHistory].push_back(entry);
         int pos = (int)SendMessageW(st->hUndoHistory, CB_ADDSTRING, 0,
-            (LPARAM)Ai_UndoHistoryLabel(i, recent[i]).c_str());
+            (LPARAM)entry.request.c_str());
         if (pos >= 0)
             SendMessageW(st->hUndoHistory, CB_SETITEMDATA, pos, (LPARAM)recent[i].id);
     }
@@ -12291,8 +12404,8 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             SendMessageW(st->hUndoHistoryLabel, WM_SETFONT, (WPARAM)st->hFont, TRUE);
 
         st->hUndoHistory = CreateWindowExW(WS_EX_CLIENTEDGE, L"COMBOBOX", L"",
-            WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL,
-            S(140), S(470), S(420), S(260), hwnd,
+            WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | WS_VSCROLL,
+            S(140), S(470), S(420), S(42), hwnd,
             (HMENU)(UINT_PTR)IDC_AI_UNDO_HISTORY, GetModuleHandleW(NULL), NULL);
         if (st->hUndoHistory && st->hFont)
             SendMessageW(st->hUndoHistory, WM_SETFONT, (WPARAM)st->hFont, TRUE);
@@ -12454,7 +12567,7 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         int statusH = S(40);
         int buttonH = S(34);
         int gap = S(6);
-        int undoH = S(34);
+        int undoH = S(42);
         HWND hHdr = GetDlgItem(hwnd, IDC_AI_HEADER);
         HWND hLog = st->hAnswerHost;
         HWND hInput = GetDlgItem(hwnd, IDC_AI_INPUT);
@@ -12498,32 +12611,12 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             Ai_MeasureButtonWidth(Ne_Ls(L"AI_UNDO_BTN"));
         const int undoGap = std::max(S(4),
             Ai_MeasureTextWidth(hUndoHistory, L" "));
-        int undoTextW = Ai_MeasureTextWidth(hUndoHistory, L"Undo:");
-        if (hUndoHistory) {
-            int count = (int)SendMessageW(hUndoHistory, CB_GETCOUNT, 0, 0);
-            for (int i = 0; i < count; ++i) {
-                int len = (int)SendMessageW(hUndoHistory, CB_GETLBTEXTLEN, i, 0);
-                if (len <= 0) continue;
-                std::wstring item((size_t)len + 1, L'\0');
-                int copied = (int)SendMessageW(hUndoHistory, CB_GETLBTEXT, i,
-                                               (LPARAM)item.data());
-                if (copied > 0) {
-                    item.resize((size_t)copied);
-                    undoTextW = std::max(undoTextW,
-                        Ai_MeasureTextWidth(hUndoHistory, item));
-                }
-            }
-        }
         const int undoComboW = std::max(S(120),
             (int)rc.right - 2 * pad - undoLabelW - undoGap -
             undoBtnW - undoGap);
-        const int undoAvailableTextW =
-            std::max(S(120), undoComboW - S(32));
         if (hUndoHistory) {
             SendMessageW(hUndoHistory, CB_SETDROPPEDWIDTH,
-                         undoTextW + S(32) > undoAvailableTextW
-                             ? undoAvailableTextW
-                             : undoTextW + S(32),
+                         undoComboW,
                          0);
         }
         const int undoTotalW = undoLabelW + undoGap + undoComboW + undoGap + undoBtnW;
@@ -12535,8 +12628,21 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         if (hUndoHistory)
             SetWindowPos(hUndoHistory, NULL,
                          undoX + undoLabelW + undoGap, undoY,
-                         undoComboW, S(260),
+                         undoComboW, undoH,
                          SWP_NOZORDER | SWP_NOACTIVATE);
+        if (hUndoHistory) {
+            RECT comboRc = {};
+            GetWindowRect(hUndoHistory, &comboRc);
+            int itemCount = (int)SendMessageW(hUndoHistory, CB_GETCOUNT, 0, 0);
+            int visibleCount = itemCount > 0 ? std::min(itemCount, 8) : 1;
+            UINT dpi = GetDpiForWindow(hUndoHistory);
+            if (!dpi) dpi = 96;
+            int itemH = (int)(48.0f * dpi / 96.0f + 0.5f);
+            int listH = itemH * visibleCount + S(8);
+            SetWindowPos(hUndoHistory, NULL, 0, 0,
+                         undoComboW, undoH + listH,
+                         SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
         if (hUndoBtn)
             SetWindowPos(hUndoBtn, NULL,
                          undoX + undoLabelW + undoGap + undoComboW + undoGap,
@@ -13340,9 +13446,19 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             mis->itemWidth = (rc.right - rc.left) + (d->isBar ? S(20) : S(40)) + accelW;
             return TRUE;
         }
+        if (mis && mis->CtlID == IDC_AI_UNDO_HISTORY) {
+            UINT dpi = GetDpiForWindow(hwnd);
+            if (!dpi) dpi = 96;
+            mis->itemHeight = (int)(48.0f * dpi / 96.0f + 0.5f);
+            return TRUE;
+        }
         break;
     }
     case WM_DRAWITEM:
+        if (DRAWITEMSTRUCT* dis = (DRAWITEMSTRUCT*)lParam) {
+            if (Ai_DrawUndoComboItem(dis))
+                return TRUE;
+        }
         if (Ai_DrawMenuItem(hwnd, (const DRAWITEMSTRUCT*)lParam)) {
             return TRUE;
         }
@@ -13411,6 +13527,8 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         Ai_StopLiveTypingTimer(hwnd);
         Ai_StopThinkingTimer(hwnd);
         Ai_DestroyMenuTip();
+        if (st && st->hUndoHistory)
+            s_aiUndoComboEntries.erase(st->hUndoHistory);
         if (st) {
             if (st->hLogSb) msb_detach(st->hLogSb);
             if (st->hInputSb) msb_detach(st->hInputSb);
