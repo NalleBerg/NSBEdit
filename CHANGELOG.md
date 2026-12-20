@@ -1,5 +1,15 @@
 # Changelog
 
+## v2026.12.20.08 (Edition 5 ß — AI layout and commit wrapping) - 20.12.2026 08:59
+- **Edition 5 is now beta.** The About dialog and update channel identify Edition 5 as `ß` in all 14 locales.
+- **Commit text wraps at the scrollbar.** The Git commit RichEdit reserves the custom scrollbar width, a breathing margin and the control width so no final letter is clipped sideways.
+- **Undo controls are compact.** The Undo label and dropdown use a measured one-character gap in every locale, with the dropdown consuming the remaining available width.
+- **AI action buttons wrap dynamically.** The main AI window centers all actions and wraps them across rows when the window is narrow, while wide windows keep one centered row.
+- **Edit AI-notes is in the action row.** The control sits between Next and Clear, freeing the bottom row for a wider undo-history dropdown.
+- **Undo labels are shortened.** Undo history now uses the localized short label `Undo:` / `Angre:` / equivalent and no longer reserves oversized label space.
+- **Scrollbar layout remains visible.** Commit and AI scroll controls stay inside the window and do not cover the wrapping text.
+- **Build and package prepared as beta.** The installed build package reports Edition 5 ß; runtime testing is still required for the final layout and commit round trip.
+
 ## v2026.12.19.14 (Edition 5 commit workflow and localized image handling) - 19.12.2026 14:51
 - **Commit dialog is larger and readable.** The multiline Git commit dialog is 640x480 DPI-scaled and includes a visible native/custom scrollbar, so long task lists remain editable without clipping.
 - **Commit text wraps inside the window.** RichEdit wrapping is explicitly reset to the control width on creation, text load and resize; horizontal overflow is no longer part of the commit-message workflow.

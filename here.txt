@@ -1,10 +1,27 @@
 NSBEdit resume handoff
-Written: 2026-12-19
+Written: 2026-12-20
 Repository: NalleBerg/NSBEdit
 Branch: main
 
-CURRENT ACHIEVEMENT 2026-12-19
-- Release version: 2026.12.19.14 (experimental).
+CURRENT ACHIEVEMENT 2026-12-20
+- Release version: 2026.12.20.08 (beta), Edition 5 ß.
+- The main AI window now wraps and centers action buttons dynamically.
+- Edit AI-notes is positioned between Next and Clear.
+- Undo history uses a measured one-character gap and a widened remaining-width dropdown.
+- Undo labels are shortened to localized Undo/Angre equivalents in all locales.
+- Commit RichEdit wrapping reserves the custom scrollbar and right breathing margin.
+- Edition 5 About labels now show 5, ß and the update channel is beta.
+- The next task is the final runtime test and correction pass, then the release
+  build, commit and push.
+
+TODAY'S STOP POINT
+- Test narrow and maximized main AI-window layouts.
+- Verify the Edit AI-notes position, undo dropdown width and one-character gap.
+- Verify commit text wraps before the scrollbar and never cuts a final letter.
+- Verify Edition 5 ß appears in About in every locale.
+
+PREVIOUS ACHIEVEMENT 2026-12-19
+- Release version: 2026.12.19.14 (beta).
 - The Git commit dialog has been enlarged to 640x480 DPI-scaled with a
   visible scrollbar and explicit RichEdit word wrapping.
 - Commit text is structured into Image description, Updated file and

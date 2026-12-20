@@ -1530,6 +1530,10 @@ static void Msb_ApplyRichFormatRect(HWND hTarget)
          * RichEdit fills it with its background colour, giving breathing room. */
         rc.bottom = max(1, (int)(rc.bottom) - hBarH - S(any, MSB_VERT_MARGIN));
     }
+    if (ctxV && ctxV->fadeState != FADE_INVISIBLE) {
+        int vBarW = S(ctxV, MSB_WIDTH_FULL);
+        rc.right = max(1, (int)(rc.right) - vBarW - S(any, MSB_VERT_MARGIN));
+    }
     SendMessageW(hTarget, EM_SETRECT, 0, (LPARAM)&rc);
 }
 

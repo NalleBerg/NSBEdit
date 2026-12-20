@@ -14499,14 +14499,24 @@ static LRESULT CALLBACK Ne_InputDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPAR
             SetWindowPos(d->hEdit, NULL, pad, editTop,
                          std::max(1L, (long)(rc.right - 2 * pad)), editH,
                          SWP_NOZORDER | SWP_NOACTIVATE);
+            if (d->hScroll) msb_reposition(d->hScroll);
             SendMessageW(d->hEdit, EM_SETTARGETDEVICE, 0, 0);
+            int wrapWidth = std::max(1, (int)rc.right - 2 * pad);
+            if (d->hScroll) {
+                HWND hBar = msb_get_bar_hwnd(d->hScroll);
+                if (hBar && IsWindow(hBar)) {
+                    RECT barRc = {};
+                    GetWindowRect(hBar, &barRc);
+                    wrapWidth -= std::max(1L, (long)(barRc.right - barRc.left));
+                }
+            }
+            wrapWidth -= S(18);
             RECT wrapRect = { 0, 0,
-                              std::max(1, (int)rc.right - 2 * pad),
+                              std::max(1, wrapWidth),
                               std::max(1, editH) };
-            SendMessageW(d->hEdit, EM_SETRECT, 0, (LPARAM)&wrapRect);
+            SendMessageW(d->hEdit, EM_SETRECTNP, 0, (LPARAM)&wrapRect);
             SendMessageW(d->hEdit, EM_SETOPTIONS, ECOOP_OR, ECO_AUTOWORDSELECTION);
         }
-        if (d->hScroll) msb_reposition(d->hScroll);
 
         int totalW = 0;
         for (int i = 0; i < d->dd.buttonCount; ++i)
@@ -14919,9 +14929,19 @@ bool Ne_ShowInputDialog(HWND parent, const wchar_t* title, const wchar_t* prompt
         SendMessageW(hEdit, EM_SETSEL, 0, 0);
         if (useContinueButton) {
             SendMessageW(hEdit, EM_SETTARGETDEVICE, 0, 0);
-            RECT wrapRect = { 0, 0, std::max(1L, (long)(rc.right - 2 * PAD)),
+            int wrapWidth = std::max(1L, (long)(rc.right - 2 * PAD));
+            if (d.hScroll) {
+                HWND hBar = msb_get_bar_hwnd(d.hScroll);
+                if (hBar && IsWindow(hBar)) {
+                    RECT barRc = {};
+                    GetWindowRect(hBar, &barRc);
+                    wrapWidth -= std::max(1L, (long)(barRc.right - barRc.left));
+                }
+            }
+            wrapWidth -= S(18);
+            RECT wrapRect = { 0, 0, std::max(1, wrapWidth),
                               std::max(1, S(180)) };
-            SendMessageW(hEdit, EM_SETRECT, 0, (LPARAM)&wrapRect);
+            SendMessageW(hEdit, EM_SETRECTNP, 0, (LPARAM)&wrapRect);
         }
         if (d.hScroll) {
             msb_notify_content_changed(d.hScroll);

@@ -154,7 +154,7 @@ struct AiButtonSpec {
 
 struct AiDialogData {
     int buttonCount = 0;
-    AiButtonSpec buttons[7];
+    AiButtonSpec buttons[8];
 };
 
 static HFONT Ai_MakeDlgFont(HWND hwnd, bool bold);
@@ -1750,6 +1750,20 @@ static int Ai_MeasureButtonWidth(const std::wstring& text)
     ReleaseDC(NULL, hdc);
     int w = S(16) + S(8) + sz.cx + S(24);
     return std::max(w, S(120));
+}
+
+static int Ai_MeasureTextWidth(HWND hwnd, const std::wstring& text)
+{
+    if (!hwnd || !IsWindow(hwnd)) return S(120);
+    HDC hdc = GetDC(hwnd);
+    if (!hdc) return S(120);
+    HFONT hf = (HFONT)SendMessageW(hwnd, WM_GETFONT, 0, 0);
+    HFONT old = hf ? (HFONT)SelectObject(hdc, hf) : NULL;
+    SIZE sz = {};
+    GetTextExtentPoint32W(hdc, text.c_str(), (int)text.size(), &sz);
+    if (old) SelectObject(hdc, old);
+    ReleaseDC(hwnd, hdc);
+    return sz.cx;
 }
 
 static COLORREF Ai_ToneColor(AiBtnTone tone, bool pressed, bool hover)
@@ -9202,14 +9216,15 @@ static LRESULT CALLBACK Ai_InputSubclassProc(HWND hwnd, UINT msg, WPARAM wParam,
 static void Ai_ApplyButtons(AiWindowState* st)
 {
     if (!st || !st->dd) return;
-    st->dd->buttonCount = 7;
+    st->dd->buttonCount = 8;
     st->dd->buttons[0] = AiButtonSpec{ IDC_AI_SEND_BTN,  Ne_Ls(L"BTN_SEND"),  AiBtnTone::Green, Ai_MeasureButtonWidth(Ne_Ls(L"BTN_SEND")),  true };
     st->dd->buttons[1] = AiButtonSpec{ IDC_AI_STOP_BTN,  Ne_Ls(L"BTN_STOP"),  AiBtnTone::Red,   Ai_MeasureButtonWidth(Ne_Ls(L"BTN_STOP")),  false };
     st->dd->buttons[2] = AiButtonSpec{ IDC_AI_COPY_BTN,  Ne_Ls(L"BTN_COPY"),  AiBtnTone::Blue,  Ai_MeasureButtonWidth(Ne_Ls(L"BTN_COPY")),  false, true };
     st->dd->buttons[3] = AiButtonSpec{ IDC_AI_PREV_BTN,  Ne_Ls(L"BTN_PREV"),  AiBtnTone::Blue,  Ai_MeasureButtonWidth(Ne_Ls(L"BTN_PREV")),  false };
     st->dd->buttons[4] = AiButtonSpec{ IDC_AI_NEXT_BTN,  Ne_Ls(L"BTN_NEXT"),  AiBtnTone::Blue,  Ai_MeasureButtonWidth(Ne_Ls(L"BTN_NEXT")),  false };
-    st->dd->buttons[5] = AiButtonSpec{ IDC_AI_CLEAR_BTN, Ne_Ls(L"BTN_CLEAR"), AiBtnTone::Red,   Ai_MeasureButtonWidth(Ne_Ls(L"BTN_CLEAR")), true };
-    st->dd->buttons[6] = AiButtonSpec{ IDC_AI_CLOSE_BTN, Ne_Ls(L"BTN_CLOSE"), AiBtnTone::Red,   Ai_MeasureButtonWidth(Ne_Ls(L"BTN_CLOSE")), true };
+    st->dd->buttons[5] = AiButtonSpec{ IDC_AI_NOTES_BTN,  Ne_Ls(L"AI_EDIT_NOTES_BTN"), AiBtnTone::Green, Ai_MeasureButtonWidth(Ne_Ls(L"AI_EDIT_NOTES_BTN")), true };
+    st->dd->buttons[6] = AiButtonSpec{ IDC_AI_CLEAR_BTN, Ne_Ls(L"BTN_CLEAR"), AiBtnTone::Red,   Ai_MeasureButtonWidth(Ne_Ls(L"BTN_CLEAR")), true };
+    st->dd->buttons[7] = AiButtonSpec{ IDC_AI_CLOSE_BTN, Ne_Ls(L"BTN_CLOSE"), AiBtnTone::Red,   Ai_MeasureButtonWidth(Ne_Ls(L"BTN_CLOSE")), true };
 }
 
 static std::wstring Ai_UndoPromptSummary(const std::wstring& prompt)
@@ -12292,15 +12307,6 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             SendMessageW(st->hUndoBtn, WM_SETFONT, (WPARAM)st->hFont, TRUE);
         if (st->hUndoBtn) EnableWindow(st->hUndoBtn, FALSE);
 
-        st->hNotesBtn = CreateWindowExW(0, L"BUTTON",
-            Ne_Ls(L"AI_EDIT_NOTES_BTN"),
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
-            S(570), S(470),
-            Ai_MeasureButtonWidth(Ne_Ls(L"AI_EDIT_NOTES_BTN")), S(34), hwnd,
-            (HMENU)(UINT_PTR)IDC_AI_NOTES_BTN, GetModuleHandleW(NULL), NULL);
-        if (st->hNotesBtn && st->hFont)
-            SendMessageW(st->hNotesBtn, WM_SETFONT, (WPARAM)st->hFont, TRUE);
-
         HWND hAnswerHost = Ai_CreateAnswerHost(hwnd, S(10), S(86), S(820), S(340));
         if (hAnswerHost) {
             st->hAnswerHost = hAnswerHost;
@@ -12358,7 +12364,7 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         }
         int btnY = S(438);
         int btnX = S(10) + S(820) - totalBtnW;
-        HWND btnHwnds[7] = {};
+        HWND btnHwnds[8] = {};
         int bx = btnX;
         for (int i = 0; i < st->dd->buttonCount; ++i) {
             const AiButtonSpec& b = st->dd->buttons[i];
@@ -12371,8 +12377,9 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         HWND hSend  = btnHwnds[0];
         HWND hStop  = btnHwnds[1];
         HWND hCopy  = btnHwnds[2];
-        HWND hClear = btnHwnds[5];
-        HWND hClose = btnHwnds[6];
+        st->hNotesBtn = btnHwnds[5];
+        HWND hClear = btnHwnds[6];
+        HWND hClose = btnHwnds[7];
 
         HWND hStatus = CreateWindowExW(0, L"STATIC", L"",
             WS_CHILD | WS_VISIBLE | SS_LEFTNOWORDWRAP,
@@ -12459,34 +12466,67 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         HWND hUndoLabel = st->hUndoHistoryLabel;
         HWND hUndoHistory = st->hUndoHistory;
         HWND hUndoBtn = st->hUndoBtn;
-        HWND hNotesBtn = st->hNotesBtn;
         int contentTop = pad + hdrH + gap;
         int contentBottom = std::max(contentTop,
                                      (int)rc.bottom - pad - statusH - gap);
         int contentH = std::max(0, contentBottom - contentTop);
-        int availableForEditors = std::max(0, contentH - buttonH - undoH - gap * 3);
+        int inputW = std::max(0, (int)rc.right - 2 * pad);
+        int actionRows = 1;
+        int actionRowUsed = 0;
+        for (int i = 0; i < st->dd->buttonCount; ++i) {
+            int width = st->dd->buttons[i].width;
+            int needed = width + (actionRowUsed > 0 ? S(10) : 0);
+            if (actionRowUsed > 0 && actionRowUsed + needed > inputW) {
+                ++actionRows;
+                actionRowUsed = width;
+            } else {
+                actionRowUsed += needed;
+            }
+        }
+        int availableForEditors = std::max(0,
+            contentH - actionRows * buttonH - undoH - gap * (actionRows + 2));
         int inputH = std::max(S(96), availableForEditors / 3);
         int logH = std::max(0, availableForEditors - inputH);
-        int inputW = std::max(0, (int)rc.right - 2 * pad);
         int btnY = contentTop + inputH + gap;
-        int undoY = btnY + buttonH + gap;
+        int undoY = btnY + actionRows * buttonH + gap * actionRows;
         int logY = undoY + undoH + gap;
-        int totalBtnW = 0;
-        for (int i = 0; i < st->dd->buttonCount; ++i) {
-            totalBtnW += st->dd->buttons[i].width;
-            if (i > 0) totalBtnW += S(10);
-        }
-        int btnX = pad + std::max(0, (inputW - totalBtnW) / 2);
         if (hHdr) SetWindowPos(hHdr, NULL, pad, pad, rc.right - 2 * pad, hdrH, SWP_NOZORDER | SWP_NOACTIVATE);
-        const int undoLabelW = std::max(S(120),
-                                         Ai_MeasureButtonWidth(Ne_Ls(L"AI_UNDO_HISTORY_LABEL")));
-        const int undoComboW = S(420);
+        const int undoLabelW = std::max(S(32),
+            Ai_MeasureTextWidth(hUndoHistory,
+                                Ne_Ls(L"AI_UNDO_HISTORY_LABEL")));
         const int undoBtnW =
             Ai_MeasureButtonWidth(Ne_Ls(L"AI_UNDO_BTN"));
-        const int notesBtnW =
-            Ai_MeasureButtonWidth(Ne_Ls(L"AI_EDIT_NOTES_BTN"));
-        const int undoTotalW = undoLabelW + S(10) + undoComboW + S(10) +
-            undoBtnW + S(10) + notesBtnW;
+        const int undoGap = std::max(S(4),
+            Ai_MeasureTextWidth(hUndoHistory, L" "));
+        int undoTextW = Ai_MeasureTextWidth(hUndoHistory, L"Undo:");
+        if (hUndoHistory) {
+            int count = (int)SendMessageW(hUndoHistory, CB_GETCOUNT, 0, 0);
+            for (int i = 0; i < count; ++i) {
+                int len = (int)SendMessageW(hUndoHistory, CB_GETLBTEXTLEN, i, 0);
+                if (len <= 0) continue;
+                std::wstring item((size_t)len + 1, L'\0');
+                int copied = (int)SendMessageW(hUndoHistory, CB_GETLBTEXT, i,
+                                               (LPARAM)item.data());
+                if (copied > 0) {
+                    item.resize((size_t)copied);
+                    undoTextW = std::max(undoTextW,
+                        Ai_MeasureTextWidth(hUndoHistory, item));
+                }
+            }
+        }
+        const int undoComboW = std::max(S(120),
+            (int)rc.right - 2 * pad - undoLabelW - undoGap -
+            undoBtnW - undoGap);
+        const int undoAvailableTextW =
+            std::max(S(120), undoComboW - S(32));
+        if (hUndoHistory) {
+            SendMessageW(hUndoHistory, CB_SETDROPPEDWIDTH,
+                         undoTextW + S(32) > undoAvailableTextW
+                             ? undoAvailableTextW
+                             : undoTextW + S(32),
+                         0);
+        }
+        const int undoTotalW = undoLabelW + undoGap + undoComboW + undoGap + undoBtnW;
         const int undoX = std::max(pad, ((int)rc.right - undoTotalW) / 2);
         if (hUndoLabel)
             SetWindowPos(hUndoLabel, NULL, undoX, undoY + S(5),
@@ -12494,29 +12534,43 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                          SWP_NOZORDER | SWP_NOACTIVATE);
         if (hUndoHistory)
             SetWindowPos(hUndoHistory, NULL,
-                         undoX + undoLabelW + S(10), undoY,
+                         undoX + undoLabelW + undoGap, undoY,
                          undoComboW, S(260),
                          SWP_NOZORDER | SWP_NOACTIVATE);
         if (hUndoBtn)
             SetWindowPos(hUndoBtn, NULL,
-                         undoX + undoLabelW + S(10) + undoComboW + S(10),
+                         undoX + undoLabelW + undoGap + undoComboW + undoGap,
                          undoY, undoBtnW, undoH,
-                         SWP_NOZORDER | SWP_NOACTIVATE);
-        if (hNotesBtn)
-            SetWindowPos(hNotesBtn, NULL,
-                         undoX + undoLabelW + S(10) + undoComboW + S(10) +
-                             undoBtnW + S(10),
-                         undoY, notesBtnW, undoH,
                          SWP_NOZORDER | SWP_NOACTIVATE);
         if (hInput) SetWindowPos(hInput, NULL, pad, contentTop, inputW, inputH, SWP_NOZORDER | SWP_NOACTIVATE);
         if (hInput) Ai_SetWrapToWindow(hInput);
         if (st->hInputSb) msb_reposition(st->hInputSb);
         {
-            int bx = btnX;
-            for (int i = 0; i < st->dd->buttonCount; ++i) {
-                HWND hBtn = GetDlgItem(hwnd, st->dd->buttons[i].id);
-                if (hBtn) SetWindowPos(hBtn, NULL, bx, btnY, st->dd->buttons[i].width, buttonH, SWP_NOZORDER | SWP_NOACTIVATE);
-                bx += st->dd->buttons[i].width + S(10);
+            int i = 0;
+            int row = 0;
+            while (i < st->dd->buttonCount) {
+                int rowStart = i;
+                int rowWidth = 0;
+                while (i < st->dd->buttonCount) {
+                    int width = st->dd->buttons[i].width;
+                    int needed = width + (i > rowStart ? S(10) : 0);
+                    if (i > rowStart && rowWidth + needed > inputW)
+                        break;
+                    rowWidth += needed;
+                    ++i;
+                }
+                int bx = pad + std::max(0, (inputW - rowWidth) / 2);
+                for (int j = rowStart; j < i; ++j) {
+                    HWND hBtn = GetDlgItem(hwnd, st->dd->buttons[j].id);
+                    if (hBtn) {
+                        SetWindowPos(hBtn, NULL, bx,
+                                     btnY + row * (buttonH + gap),
+                                     st->dd->buttons[j].width, buttonH,
+                                     SWP_NOZORDER | SWP_NOACTIVATE);
+                        bx += st->dd->buttons[j].width + S(10);
+                    }
+                }
+                ++row;
             }
         }
         if (hLog) SetWindowPos(hLog, NULL, pad, logY, rc.right - 2 * pad, logH, SWP_NOZORDER | SWP_NOACTIVATE);

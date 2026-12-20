@@ -493,6 +493,12 @@
                                                 Initial selection is collapsed at character 0.
                                                 Ctrl+G intercepted globally in WinMain
                                                 pump (outside GetFocus guard).
+                                                Commit/multiline variant: reserve the custom
+                                                vertical scrollbar width plus an extra
+                                                breathing margin in EM_SETRECT/EM_SETRECTNP.
+                                                Reapply EM_SETTARGETDEVICE 0,0 after text load
+                                                and on every WM_SIZE so the final character
+                                                cannot clip under the scrollbar.
                                                 IDM_BOOKMARK (119): Edit > Toggle Bookmark
                                                 / F2 — Ne_ToggleBookmark(HWND hSci).
                                                 SCI_MARKERGET checks marker 0 on current
@@ -992,6 +998,15 @@
                                                 menu bar, owner-draw controls, split prompt
                                                 and answer panes, preference sync, prompt
                                                 send/receive logic, and layout for the
+  main AI window. Action buttons are measured
+  and wrapped into centered rows at narrow widths;
+  wide/maximized windows keep one centered row.
+  Edit AI-notes belongs between Next and Clear.
+  Undo history labels are deliberately short
+  and localized (Undo:/Angre:/...). Measure the
+  label and each combo entry in the active font,
+  use a one-character gap and let the dropdown
+  consume all remaining measured width.
                                                 standalone AI window. Vision descriptions are
                                                 stored as task ledger body context together with
                                                 the developer follow-up and affected file. Git

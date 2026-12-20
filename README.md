@@ -3,7 +3,7 @@
 
 # NSBEdit
 
-A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.19.14 — Edition 5 commit workflow**
+A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.20.08 — Edition 5 ß**
 
 
 ## Download
@@ -12,11 +12,13 @@ Just grab **[NSBEdit.exe](NSBEdit.exe)** — no installer, no extra files, no de
 
 ## Features
 
+- **Edition 5 ß — dynamic AI layout and commit wrapping** — the main AI window now centers and wraps action buttons across rows on narrow widths and keeps one centered row on wide/maximized windows. Edit AI-notes sits between Next and Clear, the undo dropdown uses the remaining measured width, and the undo label is shortened in all locales. Commit-dialog RichEdit text reserves the scrollbar and a breathing margin so no final letter is clipped.
+
 - **Edition 5 commit workflow** — Git commit messages now use a larger DPI-scaled RichEdit dialog with a visible scrollbar and reliable word wrapping. Task-ledger entries are grouped into image description, updated file and follow-up request sections without duplicate text. Vision descriptions stay attached to image-based edits, Copy and Copy all copy complete text, and commit/spinner labels are localized across all 14 UI locales.
 
 - **Live, alphabetical AI model lists** — local and cloud model pickers now deduplicate entries and sort model names case-insensitively. Cloud models come from the live Ollama Cloud inventory, while local models come from the running daemon. Every AI prompt receives that exact inventory and is instructed to recommend only available model names instead of inventing alternatives.
 
-- **Edition 5 experimental/alpha milestone** — the first Edition 5 experimental release adds a complete Agent-mode work-in-progress and is published as an alpha for testing. About now identifies **Edition 5, experimental** in all interface locales.
+- **Edition 5 beta milestone** — Edition 5 is now published as a beta for runtime validation. About identifies **Edition 5, ß** in all interface locales.
 
 - **AI and Help focus corrected** — the AI toolbar button remains available even when Ollama is slow or unavailable at startup. The AI window now uses the same Help menu items as the editor, and Keyboard Shortcuts, Regex Guide and About restore AI-window focus after closing.
 
