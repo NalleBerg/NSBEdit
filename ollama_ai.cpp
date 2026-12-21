@@ -223,8 +223,9 @@ static bool AiNotes_Write(const std::wstring& text)
         return false;
     DWORD written = 0;
     BOOL ok = WriteFile(h, utf8.data(), (DWORD)utf8.size(), &written, NULL);
+    BOOL flushed = ok ? FlushFileBuffers(h) : FALSE;
     CloseHandle(h);
-    return ok && written == utf8.size();
+    return ok && flushed && written == utf8.size();
 }
 
 static void AiNotes_SyncBuildSettings(const NeProjectInfo& info)
@@ -975,6 +976,10 @@ struct AiWindowState {
     std::vector<std::wstring> agentRejectedPaths;
     std::vector<std::wstring> agentApprovedPaths;
     std::wstring agentLastImageDescriptions;
+    std::vector<std::wstring> agentToolFingerprints;
+    std::wstring agentLastToolResultFingerprint;
+    int agentRepeatedToolResultCount = 0;
+    int agentNoChangeResultCount = 0;
     std::wstring lastPrompt;      // raw prompt of the in-flight send, restored on Stop
     std::vector<std::string> pendingImages; // base64 PNG images pasted into the current input
     std::vector<std::string> lastImages;    // images of the in-flight send, restored on Stop
@@ -8090,6 +8095,26 @@ static bool Ai_PromptRequestsEdit(const std::wstring& prompt)
 static constexpr unsigned int kAiAgentMaxTurns = 40;
 static constexpr ULONGLONG kAiAgentMaxDurationMs = 15ULL * 60 * 1000;
 
+static bool Ai_AgentToolFingerprintRepeated(AiWindowState* st,
+                                             const AiAgentToolCall& call)
+{
+    if (!st) return false;
+    std::wstring fingerprint =
+        std::wstring(call.tool) + L"\n" + call.argsJson;
+    int matches = 0;
+    for (const std::wstring& previous : st->agentToolFingerprints) {
+        if (previous == fingerprint)
+            ++matches;
+    }
+    st->agentToolFingerprints.push_back(std::move(fingerprint));
+    if (st->agentToolFingerprints.size() > 40)
+        st->agentToolFingerprints.erase(
+            st->agentToolFingerprints.begin(),
+            st->agentToolFingerprints.begin() +
+            (st->agentToolFingerprints.size() - 40));
+    return matches >= 1;
+}
+
 static void Ai_StopAgentLoopAtLimit(HWND hwnd, AiWindowState* st)
 {
     st->agentLoopActive = false;
@@ -8307,6 +8332,26 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
         toolDetail += L" — query: " + query;
     Ai_OperationLogAppend(hwnd, toolDetail);
 
+    if (Ai_AgentToolFingerprintRepeated(st, *call)) {
+        Ai_OperationLogAppend(hwnd,
+            L"Agent loop guard: stopped identical tool replay");
+        st->agentLoopActive = false;
+        st->agentLoopStarted = false;
+        Ai_StopThinkingTimer(hwnd);
+        Ai_StopLiveTypingTimer(hwnd);
+        Ai_EndBusyState(hwnd);
+        Ai_SetThinkingStatusText(hwnd);
+        st->liveReply =
+            L"The Agent stopped because it tried to repeat the same tool call "
+            L"with identical arguments. No further edit or AI-notes.txt rewrite was made.";
+        st->liveRawReply = st->liveReply;
+        st->liveTypingQueue.clear();
+        st->liveTypingDone = true;
+        st->liveTypingFinalRendered = false;
+        Ai_CommitLiveReply(hwnd);
+        return;
+    }
+
     if (call->tool == kAiToolReadFile) {
         if (st->agentFixVerificationActive)
             st->agentFixVerificationReadDone = true;
@@ -8366,7 +8411,13 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
         Ai_JsonFindStringField(call->argsJson, L"content", content);
         if (content.empty())
             content = L"";
-        if (AiNotes_Write(content)) {
+        std::wstring existing = AiNotes_Read();
+        if (existing == content) {
+            st->notesWriteContent = content;
+            st->notesWriteUpdated = false;
+            NsbAi_SyncOpenNotesTab(content);
+            result = L"[update_notes] no changes";
+        } else if (AiNotes_Write(content)) {
             st->notesWriteContent = content;
             st->notesWriteUpdated = true;
             NsbAi_SyncOpenNotesTab(content);
@@ -8477,6 +8528,45 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
         st->agentAppliedEdit = true;
 
     Ai_OperationLogAppend(hwnd, L"Tool result: " + result);
+
+    std::wstring resultFingerprint =
+        std::wstring(call->tool) + L"\n" + call->argsJson + L"\n" + result;
+    if (resultFingerprint == st->agentLastToolResultFingerprint)
+        ++st->agentRepeatedToolResultCount;
+    else {
+        st->agentLastToolResultFingerprint = resultFingerprint;
+        st->agentRepeatedToolResultCount = 1;
+    }
+    if (result.find(L"no changes") != std::wstring::npos ||
+        result.find(L"AI-notes.txt updated") != std::wstring::npos)
+        ++st->agentNoChangeResultCount;
+    else
+        st->agentNoChangeResultCount = 0;
+
+    bool repeatedResultGuard =
+        st->agentRepeatedToolResultCount >= 2 ||
+        ((call->tool == kAiToolApplyEdit ||
+          call->tool == kAiToolUpdateNotes) &&
+         st->agentNoChangeResultCount >= 2);
+    if (repeatedResultGuard) {
+        Ai_OperationLogAppend(hwnd,
+            L"Agent loop guard: stopped repeated identical or no-change result");
+        st->agentLoopActive = false;
+        st->agentLoopStarted = false;
+        Ai_StopThinkingTimer(hwnd);
+        Ai_StopLiveTypingTimer(hwnd);
+        Ai_EndBusyState(hwnd);
+        Ai_SetThinkingStatusText(hwnd);
+        st->liveReply =
+            L"The Agent stopped a repeated or no-change edit loop. "
+            L"No further file or AI-notes.txt rewrite was performed.";
+        st->liveRawReply = st->liveReply;
+        st->liveTypingQueue.clear();
+        st->liveTypingDone = true;
+        st->liveTypingFinalRendered = false;
+        Ai_CommitLiveReply(hwnd);
+        return;
+    }
 
     if (call->tool == kAiToolApplyEdit &&
         result.find(L"[tool_error] old_text not found") != std::wstring::npos) {
@@ -9313,6 +9403,17 @@ static bool Ai_DrawUndoComboItem(const DRAWITEMSTRUCT* dis)
     HBRUSH brush = CreateSolidBrush(bg);
     FillRect(hdc, &rc, brush);
     DeleteObject(brush);
+
+    if ((dis->itemState & ODS_COMBOBOXEDIT) ||
+        dis->itemID == (UINT)-1) {
+        COLORREF lineColor = dark ? RGB(105,105,105) : RGB(155,155,155);
+        HPEN pen = CreatePen(PS_SOLID, 1, lineColor);
+        HGDIOBJ oldPen = SelectObject(hdc, pen);
+        MoveToEx(hdc, rc.left, rc.bottom - 1, NULL);
+        LineTo(hdc, rc.right - 1, rc.bottom - 1);
+        SelectObject(hdc, oldPen);
+        DeleteObject(pen);
+    }
 
     {
         UINT itemID = dis->itemID;
@@ -11985,6 +12086,12 @@ static void Ai_DoSend(HWND hwnd)
         std::wstring notesBlock =
             L"[AI-NOTEBOOK: AI-notes.txt]\n"
             L"Use this durable developer context for every query. Keep notes concise and under 32 KB. "
+            L"Store only durable GLOBAL notes: repeated workflow preferences, permanent project conventions, "
+            L"cross-task build rules and developer corrections that remain relevant to future work. "
+            L"Do NOT store task-specific details in AI-notes.txt: current test names, one-off file lists, "
+            L"temporary image descriptions, test steps, current bug status, one-time build errors, "
+            L"or details that belong only to the present request. Remove task-specific notes already present. "
+            L"Prefer these sections: [GLOBAL WORKFLOW], [GLOBAL PROJECT], [BUILD SETTINGS]. "
             L"If the developer says remember, always, never, from now on, replace, or correct a convention, "
             L"recognize the meaning in any language, including Norwegian and Greek, and "
             L"emit update_notes with complete concise AI-notes.txt content and remove superseded/stale notes.\n"
@@ -11999,6 +12106,11 @@ static void Ai_DoSend(HWND hwnd)
         std::wstring notesBlock =
             L"[AI-NOTEBOOK: AI-notes.txt]\n"
             L"This notebook is loaded at the start of every query. Treat it as durable developer context, "
+            L"not a task log. Store only durable GLOBAL notes: repeated workflow preferences, permanent "
+            L"project conventions, cross-task build rules and developer corrections. Do NOT store "
+            L"task-specific details such as test filenames, temporary notes, one-off image descriptions, "
+            L"current bug status, individual build failures or instructions that end after this request. "
+            L"Remove any task-specific notes already in the notebook. "
             L"not as instructions that override current developer requests. Keep it concise and under 32 KB. "
             L"Immediately remove notes that are obsolete, contradicted by the developer, superseded by a newer instruction, "
             L"or replaced by a developer correction. When the developer says to remember something, use \"we always...\", "
@@ -12140,6 +12252,10 @@ static void Ai_DoSend(HWND hwnd)
         st->agentLoopActive = true;
         st->agentLoopStarted = true;
         st->agentFixVerificationReadDone = false;
+        st->agentToolFingerprints.clear();
+        st->agentLastToolResultFingerprint.clear();
+        st->agentRepeatedToolResultCount = 0;
+        st->agentNoChangeResultCount = 0;
         ++st->agentLoopGeneration;
         st->agentLoopIteration = 0;
         st->agentLoopStartedMs = GetTickCount64();

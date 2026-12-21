@@ -3,7 +3,7 @@
 
 # NSBEdit
 
-A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.20.08 — Edition 5 ß**
+A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.21.08 — Edition 5 ß**
 
 
 ## Download
@@ -12,6 +12,7 @@ Just grab **[NSBEdit.exe](NSBEdit.exe)** — no installer, no extra files, no de
 
 ## Features
 
+- **Agent loop guard and AI-notes reliability** — identical tool replay and repeated no-change results stop explicitly instead of continuing indefinitely. AI-notes.txt writes now flush and close reliably, synchronize an open notes tab and avoid rewrites when content is unchanged. Agent prompts distinguish durable global notes from task-specific test and build details.
 - **Edition 5 ß — dynamic AI layout and commit wrapping** — the main AI window now centers and wraps action buttons across rows on narrow widths and keeps one centered row on wide/maximized windows. Edit AI-notes sits between Next and Clear, the undo dropdown uses the remaining measured width, and the undo label is shortened in all locales. Commit-dialog RichEdit text reserves the scrollbar and a breathing margin so no final letter is clipped.
 
 - **Edition 5 commit workflow** — Git commit messages now use a larger DPI-scaled RichEdit dialog with a visible scrollbar and reliable word wrapping. Task-ledger entries are grouped into image description, updated file and follow-up request sections without duplicate text. Vision descriptions stay attached to image-based edits, Copy and Copy all copy complete text, and commit/spinner labels are localized across all 14 UI locales.

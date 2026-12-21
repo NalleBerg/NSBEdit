@@ -1,0 +1,60 @@
+Latest Update: 20 December 2026 - 20.12.2026 (09:59)
+NSBEdit Version 2026.12.20.08 (Edition 5 ß)
+
+Edition 5 beta:
+- Edition 5 is now the beta edition in About and update-channel text in all 14 locales.
+- The About dialog identifies Edition 5 as "5, ß".
+
+Undo history dropdown:
+- Undo entries use an owner-drawn two-line layout.
+- Line one shows the entry number, time and original developer request.
+- Line two shows every affected file.
+- The dropdown shows up to eight entries before enabling scrolling.
+- The closed control uses the complete available width.
+- The query window remains unchanged and the answer window gives only its necessary layout space.
+- The Undo label and dropdown use a measured one-character gap.
+- Undo labels are shortened in all 14 locales.
+
+Line layout:
+- The request and file lines use separate baselines with enough vertical spacing.
+- The file line stays fully visible and does not truncate at the bottom.
+- Long request text is ellipsized so it cannot overlap the file line.
+- Long file lists remain available for selection and are ellipsized when the row is too narrow.
+
+Commit and scrolling fixes:
+- Commit text wrapping reserves the custom scrollbar width and a breathing margin.
+- The last character no longer clips over the right edge.
+- Commit text remains vertically scrollable.
+- Copy and Copy all use complete operation/detail text.
+
+Plain-text file creation:
+- Agent-created .txt files must open as plain text/Scintilla.
+- Agent-created locale/en_GB.txt must not open as RichEdit or receive RTF codes.
+- The active editor is converted to Scintilla when a new or existing .txt file is applied in memory.
+- Plain-text .txt tabs use no word wrap and are saved as plain text.
+
+Plain-text and code font size:
+- Plain-text and code tabs use a 12-point Scintilla default at 100% zoom.
+- The 100% zoom label now matches the larger, readable editor font preferred by the developer.
+- The existing zoom controls remain additive and can increase or decrease the default size.
+- Lexer-specific styles, including PHP and HTML/PHP, inherit the same 12-point default size instead of retaining smaller fixed sizes.
+- The 12-point font is reapplied after live disk loads, Agent in-memory replacements and session restoration, so it takes effect without restarting NSBEdit.
+- The 12-point font is also applied before newly created Scintilla text is inserted, so Agent-created and newly opened plain-text/code tabs start at the preferred size immediately.
+- For Agent-created files, font size is applied after text insertion and the file extension lexer is reapplied immediately, so the font is larger without losing syntax colors.
+- Font normalization changes only style sizes; it no longer clears lexer styles or syntax colors.
+
+Next-session unresolved Agent loop issue:
+- Closed undo dropdown now draws a visible bottom rule.
+- Identical AI-notes.txt content is reported as no-change and is not rewritten.
+- Agent notebook prompts separate durable GLOBAL notes from task-specific notes.
+- Task filenames, temporary test steps, current bug status and one-off build errors are excluded from AI-notes.txt.
+- Agent loop now fingerprints tool name and exact arguments.
+- Repeated identical tool replay stops with an explicit loop-guard message.
+- Repeated identical tool/arguments/results stop before another Agent turn.
+- Repeated no-change apply_edit and repeated AI-notes.txt success stop the loop.
+- AI-notes.txt writes are flushed and closed reliably; successful writes synchronise an open AI-notes.txt tab and mark it saved.
+- Identical AI-notes.txt content is synchronized without rewriting the file.
+- Test-file creation entered a repeated loop and created three test files before the developer stopped it.
+- AI-notes.txt was updated successfully once, then repeated apply/edit loops deleted and rewrote the note instead of finishing.
+- Fix repeated identical apply_edit/no-change detection and unbounded loop termination before the next feature work.
+- Retest test-file creation and AI-notes.txt as separate one-shot cases.

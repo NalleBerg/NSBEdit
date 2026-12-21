@@ -1,5 +1,13 @@
 # Changelog
 
+## v2026.12.21.08 (Edition 5 ß — Agent loop guard and AI-notes reliability) - 21.12.2026 08:45
+- **Repeated Agent tools stop safely.** Identical tool name/arguments are fingerprinted before execution; repeated tool/arguments/results stop the Agent with an explicit loop-guard result instead of creating or rewriting files indefinitely.
+- **Repeated no-change edits stop.** Identical no-change `apply_edit` and repeated `AI-notes.txt` success results cannot continue an endless retry loop.
+- **AI-notes writes are durable.** Writes use UTF-8 conversion, `FlushFileBuffers`, close and write-length verification. Successful writes synchronize an already-open AI-notes.txt tab and mark it saved.
+- **No identical rewrites.** If the requested AI-notes content is already on disk, the tool reports no-change and does not rewrite or mark the open tab modified.
+- **Global and task-specific notes are separated.** Agent prompts now keep durable workflow/project/build rules in AI-notes.txt and exclude test filenames, temporary steps, current bug status and one-off build errors.
+- **Undo dropdown is complete.** Two-line Undo entries show request text and affected files, scroll correctly, and the closed control has a visible bottom rule.
+
 ## v2026.12.20.08 (Edition 5 ß — AI layout and commit wrapping) - 20.12.2026 08:59
 - **Edition 5 is now beta.** The About dialog and update channel identify Edition 5 as `ß` in all 14 locales.
 - **Commit text wraps at the scrollbar.** The Git commit RichEdit reserves the custom scrollbar width, a breathing margin and the control width so no final letter is clipped sideways.

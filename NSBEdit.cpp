@@ -698,7 +698,7 @@ static void Ne_SetupScintillaStyle(HWND hSci, bool forceLight = false)
 
     // Set STYLE_DEFAULT then propagate to all styles
     sci(SCI_STYLESETFONT, STYLE_DEFAULT, (LPARAM)"Consolas");
-    sci(SCI_STYLESETSIZE, STYLE_DEFAULT, 10);
+    sci(SCI_STYLESETSIZE, STYLE_DEFAULT, 12);
     sci(SCI_STYLESETBACK, STYLE_DEFAULT, bg);
     sci(SCI_STYLESETFORE, STYLE_DEFAULT, fg);
     sci(SCI_STYLECLEARALL, 0, 0);
@@ -810,6 +810,16 @@ static void Ne_SetScintillaLexer(HWND hSci, const char* lexerName)
     ILexer5* pLex = CreateLexer(lexerName);
     if (pLex)
         SendMessageW(hSci, SCI_SETILEXER, 0, (LPARAM)pLex);
+}
+
+static void Ne_NormalizeScintillaFontSize(HWND hSci)
+{
+    if (!hSci) return;
+    SendMessageW(hSci, SCI_STYLESETSIZE, STYLE_DEFAULT, 12);
+    SendMessageW(hSci, SCI_STYLESETSIZE, 0, 12);
+    for (int style = 1; style < 128; ++style) {
+        SendMessageW(hSci, SCI_STYLESETSIZE, style, 12);
+    }
 }
 
 // Forward declaration — defined after s_langKws[].
@@ -1142,6 +1152,7 @@ static void Ne_ApplyLang(HWND hSci, int langIdx)
 {
     if (langIdx < 0 || langIdx >= NE_LANG_COUNT) {
         SendMessageW(hSci, SCI_SETILEXER, 0, 0);
+        Ne_NormalizeScintillaFontSize(hSci);
         return;
     }
     const char* lexerName = s_langs[langIdx].lexer;
@@ -1237,6 +1248,7 @@ static void Ne_ApplyLang(HWND hSci, int langIdx)
     sp("fold.comment",       "1");
     sp("fold.preprocessor", "1");
     sp("fold.html",          "1"); // enables folding for hypertext (HTML/PHP) lexer
+    Ne_NormalizeScintillaFontSize(hSci);
 }
 
 // ── AI code-block syntax highlighting ─────────────────────────────────────────
@@ -4302,6 +4314,7 @@ void NsbAi_SyncOpenNotesTab(const std::wstring& content)
                 WideCharToMultiByte(CP_UTF8, 0, content.c_str(),
                                     (int)content.size(), utf8.data(), utfLen, NULL, NULL);
             SendMessageA(doc->hSci, SCI_SETTEXT, 0, (LPARAM)utf8.c_str());
+            Ne_NormalizeScintillaFontSize(doc->hSci);
         } else if (doc->hEdit && IsWindow(doc->hEdit)) {
             SetWindowTextW(doc->hEdit, content.c_str());
         }
@@ -4658,6 +4671,38 @@ bool NsbAi_ApplyInMemoryEdit(const std::wstring& fullPath,
 
     NeTabDoc* doc = NeTabs_GetDocByIndex(main, targetIndex);
     if (!doc) return false;
+
+    size_t dot = fullPath.rfind(L'.');
+    if (dot != std::wstring::npos) {
+        std::wstring ext = fullPath.substr(dot + 1);
+        for (wchar_t& c : ext) c = (wchar_t)towlower(c);
+        if (ext == L"txt") {
+            if (doc->hEdit && doc->hSci == NULL) {
+                RECT rcEdit;
+                GetWindowRect(doc->hEdit, &rcEdit);
+                POINT pt = { rcEdit.left, rcEdit.top };
+                ScreenToClient(main, &pt);
+                int w = rcEdit.right - rcEdit.left;
+                int h = rcEdit.bottom - rcEdit.top;
+                doc->hSci = Ne_CreateScintilla(main, pt.x, pt.y, w, h);
+                if (doc->hSci) {
+                    SetWindowSubclass(doc->hSci, Ne_SciWrapSubclassProc, 2, 0);
+                    Ne_AttachSciScrollbars(doc->hSci);
+                    ShowWindow(doc->hEdit, SW_HIDE);
+                    ShowWindow(doc->hSci, SW_SHOW);
+                    SetFocus(doc->hSci);
+                }
+            }
+            if (doc->hSci) {
+                doc->langId = 0;
+                doc->langUserSet = false;
+                doc->wordWrap = false;
+                s_wordWrapOn = false;
+                SendMessageW(doc->hSci, SCI_SETWRAPMODE, SC_WRAP_NONE, 0);
+                Ne_UpdateToolbarMode(main);
+            }
+        }
+    }
     doc->modified = true;
     doc->suppressChange = false;
 
@@ -4669,7 +4714,18 @@ bool NsbAi_ApplyInMemoryEdit(const std::wstring& fullPath,
                             u8.data(), u8Len, NULL, NULL);
 
     if (doc->hSci) {
+        Ne_NormalizeScintillaFontSize(doc->hSci);
         SendMessageW(doc->hSci, SCI_SETTEXT, 0, (LPARAM)u8.c_str());
+        SendMessageW(doc->hSci, SCI_STYLESETFONT, STYLE_DEFAULT, (LPARAM)"Consolas");
+        SendMessageW(doc->hSci, SCI_STYLESETSIZE, STYLE_DEFAULT, 12);
+        for (int style = 0; style < 128; ++style)
+            SendMessageW(doc->hSci, SCI_STYLESETSIZE, style, 12);
+        doc->langId = Ne_LangFromExt(fullPath);
+        doc->langUserSet = false;
+        Ne_ApplyLang(doc->hSci, doc->langId);
+        for (int style = 0; style < 128; ++style)
+            SendMessageW(doc->hSci, SCI_STYLESETSIZE, style, 12);
+        SendMessageW(doc->hSci, SCI_SETZOOM, (WPARAM)g_zoomSci, 0);
         SendMessageW(doc->hSci, SCI_EMPTYUNDOBUFFER, 0, 0);
         SendMessageW(doc->hSci, SCI_COLOURISE, 0, (LPARAM)-1);
     } else if (doc->hEdit) {
@@ -10579,6 +10635,7 @@ static bool Ne_LoadPathIntoEditor(HWND hwnd, const std::wstring& path, bool acti
 
         // Load text (UTF-8 is Scintilla's native encoding).
         SendMessageW(doc->hSci, SCI_SETTEXT, 0, (LPARAM)utf8.c_str());
+        Ne_NormalizeScintillaFontSize(doc->hSci);
         SendMessageW(doc->hSci, SCI_EMPTYUNDOBUFFER, 0, 0);
         SendMessageW(doc->hSci, SCI_SETSAVEPOINT, 0, 0);
 
@@ -11410,6 +11467,7 @@ static void Ne_SessionRestore(HWND hwnd)
             Ne_ApplyLang(doc->hSci, doc->langId);
             std::string utf8(t.content.begin(), t.content.end());
             SendMessageW(doc->hSci, SCI_SETTEXT, 0, (LPARAM)utf8.c_str());
+            Ne_NormalizeScintillaFontSize(doc->hSci);
             SendMessageW(doc->hSci, SCI_EMPTYUNDOBUFFER, 0, 0);
             ShowWindow(doc->hEdit, SW_HIDE);
             ShowWindow(doc->hSci, SW_SHOW);

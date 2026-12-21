@@ -1014,6 +1014,14 @@
                                                 localized Image description / Updated file /
                                                 Follow-up requests sections. Copy and Copy all
                                                 copy complete operation/detail text.
+                                                Agent loop safety fingerprints exact
+                                                tool name/arguments and tool/arguments/result;
+                                                identical replay and repeated no-change results
+                                                stop the loop explicitly. AI-notes.txt writes
+                                                flush/close the UTF-8 file, synchronize open tabs
+                                                and avoid identical rewrites. Notebook prompts
+                                                separate durable global rules from task-specific
+                                                test/build details.
                                                 If Cloud is selected
                                                 live cloud names and installed-local names
                                                 are normalized, deduplicated and sorted for
