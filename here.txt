@@ -26,6 +26,20 @@ CURRENT ACHIEVEMENT 2026-12-21
 - All implementation, documentation and packaging steps are prepared for publication.
 
 TODAY'S STOP POINT
+- BIG ISSUE — Agent dialog/edit recovery is not working.
+  Runtime test showed the Agent stopped with:
+  "The Agent stopped because it repeated the same tool call after one recovery attempt.
+  No further edit or AI-notes.txt rewrite was made."
+  This is a blocking defect: for a dialog or source edit request, the model must not
+  stop merely because it repeated an identical tool call. It must recover, reread
+  fresh source or query a useful different range, emit the revised apply_edit,
+  and continue until the developer's request is implemented or it gives an honest
+  final result. This problem MUST be fixed before further feature work or release publication.
+- The current identical-replay recovery attempt is insufficient. It has been tried once,
+  but the model repeated the call or could not progress, and the guard ended the Agent
+  loop. Do not merely extend the stop message or increase retry counts; diagnose and
+  fix the replay prompt/state/loop integration so recovery produces an actual useful
+  different tool call or revised edit.
 - Test the 2026.12.21.11 installed build before further implementation.
 - Test a large/long prompt and confirm Ollama no longer reports prompt-too-long
   or context-exceeded; confirm the visible conversation and saved history are unchanged.
