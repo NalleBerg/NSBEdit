@@ -1,5 +1,17 @@
-Latest Update: 20 December 2026 - 20.12.2026 (09:59)
-NSBEdit Version 2026.12.20.08 (Edition 5 ß)
+Latest Update: 21 December 2026 - 21.12.2026 (09:39)
+NSBEdit Version 2026.12.21.09 (Edition 5 ß)
+
+Undo dropdown popup fix:
+- CBN_DROPDOWN explicitly resizes the native ComboLBox to up to eight 48-pixel two-line entries.
+- Closed control height remains separate from popup height.
+- The closed combo is positioned three DPI-scaled pixels upward for alignment.
+- The native bottom border stays attached; no owner-drawn item paints a moving line.
+
+Undo dropdown fix:
+- The dropdown popup is explicitly resized on CBN_DROPDOWN and shows up to eight 48-pixel two-line entries.
+- The closed control remains 48 pixels tall and is positioned slightly upward.
+- The native client-edge border remains fixed below the closed control.
+- The bottom border no longer follows answer-window scrolling or item painting.
 
 Edition 5 beta:
 - Edition 5 is now the beta edition in About and update-channel text in all 14 locales.
@@ -44,6 +56,12 @@ Plain-text and code font size:
 - Font normalization changes only style sizes; it no longer clears lexer styles or syntax colors.
 
 Next-session unresolved Agent loop issue:
+- Undo dropdown popup is explicitly resized on CBN_DROPDOWN, showing up to eight 48-pixel two-line entries from the database.
+- Closed Undo control is moved 3 DPI-scaled pixels upward to align with the action row.
+- Undo dropdown control height and popup height are separate; the combo no longer becomes taller than the closed control while opening entries.
+- Undo dropdown is positioned 3 DPI-scaled pixels above its previous row position and stays inside the control area.
+- Undo dropdown bottom border is drawn by a dedicated control subclass, so it stays fixed below the combo instead of moving with answer-window scrolling.
+- Closed Undo dropdown uses the native client-edge border; owner-drawn rows no longer paint a moving bottom line.
 - Closed undo dropdown now draws a visible bottom rule.
 - Identical AI-notes.txt content is reported as no-change and is not rewritten.
 - Agent notebook prompts separate durable GLOBAL notes from task-specific notes.

@@ -1352,6 +1352,13 @@
                                                 Step 9: the AI window shows a newest-first Undo history
                                                 combo plus localized owner-drawn Undo selected button
                                                 directly below the main button row and above the answer pane.
+                                                Undo entries are owner-drawn two-line rows: request/text on line
+                                                one and affected files on line two. On CBN_DROPDOWN, resize the
+                                                native ComboLBox explicitly for up to eight 48-pixel rows and
+                                                keep the closed control height separate from popup height.
+                                                Position the combo three DPI-scaled pixels upward when needed,
+                                                and use the control's native client-edge border rather than a
+                                                line painted from owner-drawn item rectangles.
                                                 A green Edit AI notes button sits to the right of Undo selected.
                                                 It creates/opens active-project AI-notes.txt in the editor,
                                                 then transfers focus there. Every Agent query loads the notebook

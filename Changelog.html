@@ -1,8 +1,17 @@
 <h2 style="text-align: center; background-color: #e8f4f8; padding: 15px; border-radius: 5px; margin-bottom: 20px;"><span style="color: #0066cc;">&#x1F4DD; NSBEdit &mdash; Standalone RTF Notepad and Programming Editor</span></h2>
 <h3 style="text-align: center;">&nbsp;</h3>
-<p style="text-align: center; font-size: 14px; color: #666; margin-bottom: 30px;"><strong>Latest Update:</strong> 21 December 2026 &mdash; 21.12.2026 (08:45)<br />Lightweight portable RTF notepad and programming editor for Windows. Drop the exe anywhere and run.</p>
+<p style="text-align: center; font-size: 14px; color: #666; margin-bottom: 30px;"><strong>Latest Update:</strong> 21 December 2026 &mdash; 21.12.2026 (09:39)<br />Lightweight portable RTF notepad and programming editor for Windows. Drop the exe anywhere and run.</p>
 
-<h3 style="text-align: center;"><span style="color: #ff0000;">NSBEdit Version 2026.12.21.08 (Edition 5 ß — Agent loop guard)</span></h3>
+<h3 style="text-align: center;"><span style="color: #ff0000;">NSBEdit Version 2026.12.21.09 (Edition 5 &szlig; &mdash; Undo dropdown popup fix)</span></h3>
+<p><strong>Undo dropdown and border correction (21.12.2026 09:39):</strong></p>
+<ul>
+<li><strong>The popup opens with database entries.</strong> <code>CBN_DROPDOWN</code> resizes the native ComboLBox so up to eight 48-pixel two-line Undo entries can appear.</li>
+<li><strong>The closed control stays compact.</strong> The Undo combo remains at fixed closed height and is positioned three DPI-scaled pixels upward for alignment.</li>
+<li><strong>The bottom border stays attached.</strong> The native client-edge border remains below the combo instead of being painted as a scrolling owner-draw line.</li>
+<li><strong>The answer window is unaffected.</strong> Popup geometry is separate from answer-pane scrolling and RichEdit layout.</li>
+</ul>
+
+<h3 style="text-align: center;"><span style="color: #ff0000;">NSBEdit Version 2026.12.21.08 (Edition 5 &szlig; &mdash; Agent loop guard)</span></h3>
 <p><strong>Agent repeat protection and AI-notes reliability (21.12.2026 08:45):</strong></p>
 <ul>
 <li><strong>Repeated tool replay stops.</strong> Identical tool name and arguments are fingerprinted before execution; repeated results stop the Agent with an explicit loop-guard message.</li>

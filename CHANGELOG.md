@@ -1,5 +1,11 @@
 # Changelog
 
+## v2026.12.21.09 (Edition 5 ß — Undo dropdown popup fix) - 21.12.2026 09:39
+- **Undo popup opens reliably.** The main AI window resizes the native `ComboLBox` on `CBN_DROPDOWN`, showing up to eight 48-pixel two-line undo entries loaded from the database.
+- **Closed Undo control stays compact.** The combo control remains at a fixed closed height and is positioned three DPI-scaled pixels upward to align with the action row.
+- **Bottom border stays attached.** The native client-edge border remains below the closed combo; owner-drawn rows no longer paint a moving bottom line.
+- **No answer-window overlap.** Popup sizing and answer-pane scrolling remain separate, preventing the dropdown border or list height from following the answer viewport.
+
 ## v2026.12.21.08 (Edition 5 ß — Agent loop guard and AI-notes reliability) - 21.12.2026 08:45
 - **Repeated Agent tools stop safely.** Identical tool name/arguments are fingerprinted before execution; repeated tool/arguments/results stop the Agent with an explicit loop-guard result instead of creating or rewriting files indefinitely.
 - **Repeated no-change edits stop.** Identical no-change `apply_edit` and repeated `AI-notes.txt` success results cannot continue an endless retry loop.

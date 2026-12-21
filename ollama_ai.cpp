@@ -9385,6 +9385,13 @@ static std::wstring Ai_UndoHistoryFileLine(const NeAgentEditTransaction& tx)
     return line;
 }
 
+static LRESULT CALLBACK Ai_UndoComboSubclassProc(
+    HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
+    UINT_PTR, DWORD_PTR)
+{
+    return DefSubclassProc(hwnd, msg, wParam, lParam);
+}
+
 static bool Ai_DrawUndoComboItem(const DRAWITEMSTRUCT* dis)
 {
     if (!dis || dis->CtlID != IDC_AI_UNDO_HISTORY) return false;
@@ -9403,17 +9410,6 @@ static bool Ai_DrawUndoComboItem(const DRAWITEMSTRUCT* dis)
     HBRUSH brush = CreateSolidBrush(bg);
     FillRect(hdc, &rc, brush);
     DeleteObject(brush);
-
-    if ((dis->itemState & ODS_COMBOBOXEDIT) ||
-        dis->itemID == (UINT)-1) {
-        COLORREF lineColor = dark ? RGB(105,105,105) : RGB(155,155,155);
-        HPEN pen = CreatePen(PS_SOLID, 1, lineColor);
-        HGDIOBJ oldPen = SelectObject(hdc, pen);
-        MoveToEx(hdc, rc.left, rc.bottom - 1, NULL);
-        LineTo(hdc, rc.right - 1, rc.bottom - 1);
-        SelectObject(hdc, oldPen);
-        DeleteObject(pen);
-    }
 
     {
         UINT itemID = dis->itemID;
@@ -12521,10 +12517,12 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
 
         st->hUndoHistory = CreateWindowExW(WS_EX_CLIENTEDGE, L"COMBOBOX", L"",
             WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | WS_VSCROLL,
-            S(140), S(470), S(420), S(42), hwnd,
+            S(140), S(470), S(420), S(48), hwnd,
             (HMENU)(UINT_PTR)IDC_AI_UNDO_HISTORY, GetModuleHandleW(NULL), NULL);
         if (st->hUndoHistory && st->hFont)
             SendMessageW(st->hUndoHistory, WM_SETFONT, (WPARAM)st->hFont, TRUE);
+        if (st->hUndoHistory)
+            SetWindowSubclass(st->hUndoHistory, Ai_UndoComboSubclassProc, 1, 0);
 
         st->hUndoBtn = CreateWindowExW(0, L"BUTTON",
             Ne_Ls(L"AI_UNDO_BTN"),
@@ -12734,6 +12732,17 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             SendMessageW(hUndoHistory, CB_SETDROPPEDWIDTH,
                          undoComboW,
                          0);
+            UINT dpi = GetDpiForWindow(hUndoHistory);
+            if (!dpi) dpi = 96;
+            int itemH = (int)(48.0f * dpi / 96.0f + 0.5f);
+            int count = (int)SendMessageW(hUndoHistory, CB_GETCOUNT, 0, 0);
+            int visible = count > 0 ? std::min(count, 8) : 1;
+            SendMessageW(hUndoHistory, CB_SETITEMHEIGHT, 0, itemH);
+            SendMessageW(hUndoHistory, CB_SETITEMHEIGHT, (WPARAM)-1, itemH);
+            SendMessageW(hUndoHistory, CB_SETMINVISIBLE, visible, 0);
+            SetWindowPos(hUndoHistory, NULL, 0, 0,
+                         undoComboW, undoH,
+                         SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
         const int undoTotalW = undoLabelW + undoGap + undoComboW + undoGap + undoBtnW;
         const int undoX = std::max(pad, ((int)rc.right - undoTotalW) / 2);
@@ -12743,22 +12752,9 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                          SWP_NOZORDER | SWP_NOACTIVATE);
         if (hUndoHistory)
             SetWindowPos(hUndoHistory, NULL,
-                         undoX + undoLabelW + undoGap, undoY,
+                         undoX + undoLabelW + undoGap, undoY - S(3),
                          undoComboW, undoH,
                          SWP_NOZORDER | SWP_NOACTIVATE);
-        if (hUndoHistory) {
-            RECT comboRc = {};
-            GetWindowRect(hUndoHistory, &comboRc);
-            int itemCount = (int)SendMessageW(hUndoHistory, CB_GETCOUNT, 0, 0);
-            int visibleCount = itemCount > 0 ? std::min(itemCount, 8) : 1;
-            UINT dpi = GetDpiForWindow(hUndoHistory);
-            if (!dpi) dpi = 96;
-            int itemH = (int)(48.0f * dpi / 96.0f + 0.5f);
-            int listH = itemH * visibleCount + S(8);
-            SetWindowPos(hUndoHistory, NULL, 0, 0,
-                         undoComboW, undoH + listH,
-                         SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-        }
         if (hUndoBtn)
             SetWindowPos(hUndoBtn, NULL,
                          undoX + undoLabelW + undoGap + undoComboW + undoGap,
@@ -12854,6 +12850,27 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         Ai_HideMenuTip();
         break;
     case WM_COMMAND:
+        if (st && LOWORD(wParam) == IDC_AI_UNDO_HISTORY &&
+            HIWORD(wParam) == CBN_DROPDOWN) {
+            HWND hList = FindWindowExW(NULL, NULL, L"ComboLBox", NULL);
+            if (hList && IsWindow(hList)) {
+                int count = (int)SendMessageW(st->hUndoHistory, CB_GETCOUNT, 0, 0);
+                if (count > 0) {
+                    UINT dpi = GetDpiForWindow(st->hUndoHistory);
+                    if (!dpi) dpi = 96;
+                    int itemH = (int)(48.0f * dpi / 96.0f + 0.5f);
+                    int visible = std::min(count, 8);
+                    RECT comboRc = {};
+                    GetWindowRect(st->hUndoHistory, &comboRc);
+                    int popupH = itemH * visible + S(8);
+                    SetWindowPos(hList, HWND_TOP,
+                                 comboRc.left, comboRc.bottom,
+                                 comboRc.right - comboRc.left, popupH,
+                                 SWP_NOACTIVATE);
+                }
+            }
+            return 0;
+        }
         if (st && HIWORD(wParam) == EN_CHANGE) {
             if (LOWORD(wParam) == IDC_AI_INPUT && st->hInputSb) {
                 // Suppress the reflow while a paste is inserting text: it would

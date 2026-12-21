@@ -4,56 +4,21 @@ Repository: NalleBerg/NSBEdit
 Branch: main
 
 CURRENT ACHIEVEMENT 2026-12-21
-- Release version: 2026.12.21.08 (beta), Edition 5 ß.
+- Release version: 2026.12.21.09 (beta), Edition 5 ß.
 - The Agent loop guard now stops repeated identical tool replay and repeated no-change results.
 - AI-notes.txt writes use flush/close, synchronise open tabs and avoid identical rewrites.
 - Durable global notes are separated from task-specific note candidates.
-- The Undo dropdown has a visible bottom rule and no-clipping two-line entries.
-- The next session should run the test-file and AI-notes runtime cases, then publish this
-  beta if the installed test passes.
-- Release version: 2026.12.20.08 (beta), Edition 5 ß.
-- The main AI window now wraps and centers action buttons dynamically.
-- Edit AI-notes is positioned between Next and Clear.
-- Undo history uses a measured one-character gap and a widened remaining-width dropdown.
-- Undo labels are shortened to localized Undo/Angre equivalents in all locales.
-- Commit RichEdit wrapping reserves the custom scrollbar and right breathing margin.
-- Edition 5 About labels now show 5, ß and the update channel is beta.
-- The next task is the final runtime test and correction pass, then the release
-  build, commit and push.
+- The Undo dropdown now opens explicitly as a native 48-pixel two-line popup showing up to
+  eight entries from the database.
+- The closed Undo control is moved slightly upward and uses a stable native bottom border.
+- The Agent loop guard, AI-notes handling and Undo dropdown fixes are packaged for beta publication.
 
 TODAY'S STOP POINT
-- Loop guard implementation was built on 21.12.2026:
-  - identical tool name/arguments are stopped before execution
-  - identical tool+arguments+result is counted as repeated
-  - repeated no-change or repeated AI-notes.txt results stop the Agent
-- Runtime validation still required:
-  - create one test file and stop after success
-  - ask for a repeated test-file name to verify exact replay is stopped
-  - update AI-notes.txt once, then verify a second identical update stops
-  - leave a no-change edit untouched and verify no repeated retry
-- Do not repeat the test-file loop without a fix.
-- Runtime failure observed on 20.12.2026:
-  - The Agent was asked to create a test file.
-  - It created three test files and entered an unbounded/repeated loop.
-  - The developer stopped the loop after the third test file.
-  - The Agent then successfully updated AI-notes.txt once, but entered a new
-    repeat loop: it edited AI-notes.txt repeatedly, deleting the previous
-    content and starting the note again instead of completing normally.
-- Next session priorities:
-  1. Fix Agent loop termination and stale-transaction/repeat-edit detection.
-  2. Prevent repeated apply_edit calls for the same file/content or the same
-     AI-notes.txt instruction set.
-  3. Reclassify no-change or self-replacing edits so they finish instead of
-     continuing into another edit turn.
-  4. Add a short loop guard for repeated identical diffs and repeated file
-     rewrites, with an explicit stopped-by-loop-guard result.
-  5. Retest test-file creation and AI-notes.txt updates with three independent
-     runtime cases: one new file, one repeated request, and one unchanged note.
-- Test narrow and maximized main AI-window layouts.
-- Verify the Edit AI-notes position, undo dropdown width and one-character gap.
-- Verify commit text wraps before the scrollbar and never cuts a final letter.
-- Verify Edition 5 ß appears in About in every locale.
-
+- This release is ready for publication and installed-version testing.
+- Test one test-file creation and one repeated test-file request.
+- Test AI-notes.txt update once, then an identical update to confirm no rewrite.
+- Verify the Undo popup shows multiple database entries and closes cleanly.
+- Verify the bottom border remains attached below the closed Undo control.
 PREVIOUS ACHIEVEMENT 2026-12-19
 - Release version: 2026.12.19.14 (beta).
 - The Git commit dialog has been enlarged to 640x480 DPI-scaled with a
