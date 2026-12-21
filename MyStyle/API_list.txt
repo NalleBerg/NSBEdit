@@ -801,7 +801,14 @@
                                                 now a trailing parameter on NeAiClient_AskOllama
                                                 / AskOllamaStream (default 12288); the batch
                                                 map-reduce path passes 32768 so a whole ~35 KB
-                                                file fits one request. Cooperative cancel:
+                                                file fits one request. Ai_BoundPromptContext
+                                                separately caps outgoing prompts against num_ctx,
+                                                retaining a bounded beginning/newest tail,
+                                                removing older middle text, inserting a
+                                                compaction marker and preserving UTF-8 boundaries.
+                                                It applies to local and cloud paths without deleting
+                                                displayed or persisted conversation history.
+                                                Cooperative cancel:
                                                 NeAiClient_RequestCancel/ResetCancel/
                                                 IsCancelRequested (atomic) make the curl write
                                                 callback abort the stream for the Stop button.
@@ -1022,6 +1029,13 @@
                                                 and avoid identical rewrites. Notebook prompts
                                                 separate durable global rules from task-specific
                                                 test/build details.
+                                                Identical replay now gets one recovery turn per
+                                                fresh developer query: the replay is blocked, the
+                                                model receives revised-evidence/apply_edit instructions,
+                                                and repeated replay after recovery stops safely.
+                                                Ai_DoSend resets the replay fingerprints and recovery
+                                                allowance for a new user Agent query; internal loop
+                                                continuation sends reuse and preserve loop state.
                                                 If Cloud is selected
                                                 live cloud names and installed-local names
                                                 are normalized, deduplicated and sorted for

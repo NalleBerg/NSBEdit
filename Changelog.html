@@ -1,6 +1,16 @@
 <h2 style="text-align: center; background-color: #e8f4f8; padding: 15px; border-radius: 5px; margin-bottom: 20px;"><span style="color: #0066cc;">&#x1F4DD; NSBEdit &mdash; Standalone RTF Notepad and Programming Editor</span></h2>
 <h3 style="text-align: center;">&nbsp;</h3>
-<p style="text-align: center; font-size: 14px; color: #666; margin-bottom: 30px;"><strong>Latest Update:</strong> 21 December 2026 &mdash; 21.12.2026 (09:39)<br />Lightweight portable RTF notepad and programming editor for Windows. Drop the exe anywhere and run.</p>
+<p style="text-align: center; font-size: 14px; color: #666; margin-bottom: 30px;"><strong>Latest Update:</strong> 21 December 2026 &mdash; 21.12.2026 (11:58)<br />Lightweight portable RTF notepad and programming editor for Windows. Drop the exe anywhere and run.</p>
+
+<h3 style="text-align: center;"><span style="color: #ff0000;">NSBEdit Version 2026.12.21.11 (Edition 5 &szlig; &mdash; Ollama context compaction and Agent recovery)</span></h3>
+<p><strong>Prompt limits and repeated-tool recovery (21.12.2026 11:58):</strong></p>
+<ul>
+<li><strong>Large prompts are compacted.</strong> Local and cloud Ollama requests retain a bounded beginning and newest tail, remove older middle context, preserve UTF-8 boundaries and insert a compaction marker.</li>
+<li><strong>Conversation history remains visible.</strong> Compaction changes only the outgoing model prompt; full displayed and database conversation history stays available.</li>
+<li><strong>Agent replay gets one recovery turn.</strong> An identical tool replay is blocked once per new developer query, and the model is directed to read fresh evidence or revise the edit instead of repeating itself.</li>
+<li><strong>Recovery resets between queries.</strong> Internal loop sends retain the allowance for the current query; every new user query starts a fresh recovery allowance.</li>
+<li><strong>A second replay stops safely.</strong> Permanent loop protection remains after recovery, with no additional edit or AI-notes.txt rewrite.</li>
+</ul>
 
 <h3 style="text-align: center;"><span style="color: #ff0000;">NSBEdit Version 2026.12.21.09 (Edition 5 &szlig; &mdash; Undo dropdown popup fix)</span></h3>
 <p><strong>Undo dropdown and border correction (21.12.2026 09:39):</strong></p>

@@ -63,6 +63,11 @@
 #include "ScintillaMessages.h"
 #include "Lexilla.h"
 
+static void Ne_EnableFileDialogControls(OPENFILENAMEW& ofn)
+{
+    ofn.Flags |= OFN_EXPLORER | OFN_ENABLESIZING;
+}
+
 // ── Control and menu IDs ───────────────────────────────────────────────────────
 #define IDI_APPICON         1
 #define IDM_NEW             101
@@ -2752,6 +2757,7 @@ static void Ne_InsertImage(HWND hwnd, HWND hEdit)
     ofn.nMaxFile    = MAX_PATH;
     ofn.Flags       = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
     ofn.lpstrTitle  = Ls(L"DLG_IMAGE");
+    Ne_EnableFileDialogControls(ofn);
     if (!GetOpenFileNameW(&ofn)) return;
 
     FILE* f = nullptr;
@@ -4643,6 +4649,7 @@ bool NsbAi_ApplyInMemoryEdit(const std::wstring& fullPath,
 {
     HWND main = NsbAi_FindMainWindow();
     if (!main) return false;
+    HWND aiWindow = FindWindowW(L"NSBEditAIWindow", NULL);
 
     int targetIndex = -1;
     int count = NeTabs_GetCount(main);
@@ -4659,7 +4666,7 @@ bool NsbAi_ApplyInMemoryEdit(const std::wstring& fullPath,
             Ne_OpenFileMerged(main, fullPath, false);
             targetIndex = NeTabs_GetActiveIndex(main);
         } else {
-            NeTabs_AddUntitled(main);
+            NeTabs_AddUntitled(main, true);
             targetIndex = NeTabs_GetActiveIndex(main);
             NeTabDoc* doc = NeTabs_GetDocByIndex(main, targetIndex);
             if (doc) {
@@ -4690,7 +4697,6 @@ bool NsbAi_ApplyInMemoryEdit(const std::wstring& fullPath,
                     Ne_AttachSciScrollbars(doc->hSci);
                     ShowWindow(doc->hEdit, SW_HIDE);
                     ShowWindow(doc->hSci, SW_SHOW);
-                    SetFocus(doc->hSci);
                 }
             }
             if (doc->hSci) {
@@ -4737,6 +4743,10 @@ bool NsbAi_ApplyInMemoryEdit(const std::wstring& fullPath,
     NeTabs_UpdateTabTitle(main, targetIndex);
     Ne_UpdateTitle(main);
     Ne_UpdateStatusText(main);
+    if (aiWindow && IsWindow(aiWindow)) {
+        AllowSetForegroundWindow(ASFW_ANY);
+        SetForegroundWindow(aiWindow);
+    }
     return true;
 }
 
@@ -4995,6 +5005,7 @@ static void Ne_ExportPdf(HWND hwnd)
     ofn.lpstrDefExt = L"pdf";
     ofn.Flags       = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
     ofn.lpstrTitle  = Ls(L"DLG_EXPORT_PDF");
+    Ne_EnableFileDialogControls(ofn);
     if (!GetSaveFileNameW(&ofn)) return;
 
     // ── Open a printer DC for "Microsoft Print to PDF" ────────────────────────
@@ -10710,22 +10721,65 @@ static bool Ne_LoadPathIntoEditor(HWND hwnd, const std::wstring& path, bool acti
     return true;
 }
 
+static bool Ne_ModernOpenDialog(HWND owner, std::wstring& outPath)
+{
+    HRESULT hr = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    bool ownedCom = SUCCEEDED(hr);
+    IFileOpenDialog* dlg = NULL;
+    hr = CoCreateInstance(CLSID_FileOpenDialog, NULL, CLSCTX_INPROC_SERVER,
+                          IID_PPV_ARGS(&dlg));
+    if (FAILED(hr) || !dlg) {
+        if (ownedCom) CoUninitialize();
+        return false;
+    }
+
+    DWORD options = 0;
+    dlg->GetOptions(&options);
+    dlg->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST |
+                    FOS_PATHMUSTEXIST);
+    dlg->SetTitle(Ls(L"DLG_OPEN"));
+
+    COMDLG_FILTERSPEC filters[3] = {};
+    filters[0].pszName = L"All files";
+    filters[0].pszSpec = L"*.*";
+    filters[1].pszName = L"Text files";
+    filters[1].pszSpec = L"*.txt";
+    filters[2].pszName = L"NSBEdit documents";
+    filters[2].pszSpec = L"*.rtf;*.txt";
+    dlg->SetFileTypes(3, filters);
+    dlg->SetFileTypeIndex(1);
+
+    hr = dlg->Show(owner);
+    if (SUCCEEDED(hr)) {
+        IShellItem* item = NULL;
+        hr = dlg->GetResult(&item);
+        if (SUCCEEDED(hr) && item) {
+            PWSTR psz = NULL;
+            hr = item->GetDisplayName(SIGDN_FILESYSPATH, &psz);
+            if (SUCCEEDED(hr) && psz) {
+                outPath = psz;
+                CoTaskMemFree(psz);
+                item->Release();
+                dlg->Release();
+                if (ownedCom) CoUninitialize();
+                return true;
+            }
+            item->Release();
+        }
+    }
+    dlg->Release();
+    if (ownedCom) CoUninitialize();
+    return false;
+}
+
 static void Ne_Open(HWND hwnd)
 {
-    wchar_t path[MAX_PATH] = {};
-    OPENFILENAMEW ofn = {}; ofn.lStructSize = sizeof(ofn);
-    ofn.hwndOwner   = hwnd;
-    auto filtOpen = Ne_Filter(L"FILTER_OPEN");
-    ofn.lpstrFilter = filtOpen.c_str();
-    ofn.lpstrFile   = path;
-    ofn.nMaxFile    = MAX_PATH;
-    ofn.Flags       = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
-    ofn.lpstrTitle  = Ls(L"DLG_OPEN");
+    std::wstring path;
     // Suppress disk-change check for the whole open sequence: the EN_SETFOCUS
     // fired when the system dialog closes would see a stale stamp, and
     // Ne_LoadPathIntoEditor writes the correct fresh stamp at its end.
     s_suppressDiskCheck = true;
-    bool got = GetOpenFileNameW(&ofn);
+    bool got = Ne_ModernOpenDialog(hwnd, path);
     if (!got) { s_suppressDiskCheck = false; return; }
 
     // If the active tab is an untouched untitled RichEdit, reuse it instead of
@@ -10988,6 +11042,7 @@ static bool Ne_SaveAs(HWND hwnd)
     ofn.nFilterIndex = docIsRtf ? 1 : 2;
     ofn.Flags       = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
     ofn.lpstrTitle  = Ls(L"DLG_SAVEAS");
+    Ne_EnableFileDialogControls(ofn);
     if (!GetSaveFileNameW(&ofn)) return false;
 
     // Remember whether the tab was using RichEdit (RTF) before the save.
@@ -14679,6 +14734,7 @@ static LRESULT CALLBACK Ne_PreviewDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LP
                     ofn.nMaxFile    = MAX_PATH;
                     ofn.lpstrFilter = L"All Files\0*.*\0";
                     ofn.Flags       = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
+                    Ne_EnableFileDialogControls(ofn);
                     if (GetSaveFileNameW(&ofn))
                         CopyFileW(d->backupPath.c_str(), savePath, FALSE);
                     return 0;  // stay in dialog so user can retry or save again
@@ -17734,6 +17790,7 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             ofn.lpstrDefExt  = L"html";
             ofn.Flags        = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
             ofn.lpstrTitle   = Ls(L"DLG_SAVE_HTML5");
+            Ne_EnableFileDialogControls(ofn);
             if (!GetSaveFileNameW(&ofn)) return 0;
             HANDLE hf = CreateFileW(path, GENERIC_WRITE, 0, NULL,
                                     CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);

@@ -50,12 +50,17 @@ Plain-text and code font size:
 - The 100% zoom label now matches the larger, readable editor font preferred by the developer.
 - The existing zoom controls remain additive and can increase or decrease the default size.
 - Lexer-specific styles, including PHP and HTML/PHP, inherit the same 12-point default size instead of retaining smaller fixed sizes.
+- Agent in-memory edits no longer switch foreground focus to the editor tab; the AI window remains active after applying a locale or other file edit.
 - The 12-point font is reapplied after live disk loads, Agent in-memory replacements and session restoration, so it takes effect without restarting NSBEdit.
 - The 12-point font is also applied before newly created Scintilla text is inserted, so Agent-created and newly opened plain-text/code tabs start at the preferred size immediately.
 - For Agent-created files, font size is applied after text insertion and the file extension lexer is reapplied immediately, so the font is larger without losing syntax colors.
 - Font normalization changes only style sizes; it no longer clears lexer styles or syntax colors.
 
 Next-session unresolved Agent loop issue:
+- Open uses the native IFileOpenDialog instead of the legacy Explorer hook, restoring real title-bar controls and normal shell sizing.
+- File Open/Save dialogs no longer use the custom window hook that forced full-screen and hid title controls.
+- Native Explorer dialogs now provide minimize, maximize, resize and close controls and retain normal last-used shell sizing.
+- Open, Save As, image, PDF and HTML file dialogs now add minimize, maximize and resize title-bar controls through the common-dialog Explorer hook.
 - Undo dropdown popup is explicitly resized on CBN_DROPDOWN, showing up to eight 48-pixel two-line entries from the database.
 - Closed Undo control is moved 3 DPI-scaled pixels upward to align with the action row.
 - Undo dropdown control height and popup height are separate; the combo no longer becomes taller than the closed control while opening entries.

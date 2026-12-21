@@ -4,17 +4,36 @@ Repository: NalleBerg/NSBEdit
 Branch: main
 
 CURRENT ACHIEVEMENT 2026-12-21
-- Release version: 2026.12.21.09 (beta), Edition 5 ß.
-- The Agent loop guard now stops repeated identical tool replay and repeated no-change results.
+- Release version: 2026.12.21.11 (beta), Edition 5 ß.
+- Oversized Ollama prompts are now compacted to the requested context size.
+  The beginning and newest tail are retained, older middle context is removed,
+  a compaction marker is inserted, and visible/database conversation history remains intact.
+- The bound applies to local and cloud Ollama requests and keeps UTF-8 cuts valid.
+- Existing large-file/project map-reduce chunking remains unchanged.
+- Identical Agent tool replay now gets one recovery turn per new developer query.
+  The replay is blocked and the model is instructed to inspect different evidence,
+  read exact source before a revised apply_edit, revise update_notes content,
+  or stop honestly instead of replaying.
+- The replay fingerprint and recovery allowance reset at the start of every new
+  user-issued Agent query; internal loop continuation sends do not reset it.
+- If the model repeats the identical tool after recovery, the Agent stops safely
+  without further edit or AI-notes.txt rewrite.
 - AI-notes.txt writes use flush/close, synchronise open tabs and avoid identical rewrites.
 - Durable global notes are separated from task-specific note candidates.
-- The Undo dropdown now opens explicitly as a native 48-pixel two-line popup showing up to
+- The Undo dropdown opens explicitly as a native 48-pixel two-line popup showing up to
   eight entries from the database.
 - The closed Undo control is moved slightly upward and uses a stable native bottom border.
-- The Agent loop guard, AI-notes handling and Undo dropdown fixes are packaged for beta publication.
+- All implementation, documentation and packaging steps are prepared for publication.
 
 TODAY'S STOP POINT
-- This release is ready for publication and installed-version testing.
+- Test the 2026.12.21.11 installed build before further implementation.
+- Test a large/long prompt and confirm Ollama no longer reports prompt-too-long
+  or context-exceeded; confirm the visible conversation and saved history are unchanged.
+- Test a dialog/edit request that previously repeated the same tool call.
+  It should receive one recovery turn and make progress with a revised apply_edit.
+- Start a separate new Agent query and confirm identical calls are allowed to begin
+  a fresh recovery allowance rather than inheriting the previous query's stopped state.
+- Confirm a second identical replay after recovery still stops safely.
 - Test one test-file creation and one repeated test-file request.
 - Test AI-notes.txt update once, then an identical update to confirm no rewrite.
 - Verify the Undo popup shows multiple database entries and closes cleanly.

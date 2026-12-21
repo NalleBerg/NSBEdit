@@ -3,7 +3,7 @@
 
 # NSBEdit
 
-A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.21.09 — Edition 5 ß**
+A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.21.11 — Edition 5 ß**
 
 
 ## Download
@@ -12,6 +12,7 @@ Just grab **[NSBEdit.exe](NSBEdit.exe)** — no installer, no extra files, no de
 
 ## Features
 
+- **Ollama prompt compaction and Agent replay recovery** — oversized local/cloud Ollama prompts now retain the beginning and newest tail while automatically removing older middle context, with UTF-8-safe cuts and a visible compaction marker. The Agent gets one recovery turn for an identical tool replay in each new developer query, so it can reread or revise an edit instead of stopping immediately; repeating the same replay after recovery stops safely.
 - **Undo dropdown popup fix** — the Undo history combo now opens a native list containing up to eight two-line entries from the database. Closed height, popup height and bottom-border painting are kept separate so the control stays aligned and the border does not follow answer-window scrolling.
 - **Agent loop guard and AI-notes reliability** — identical tool replay and repeated no-change results stop explicitly instead of continuing indefinitely. AI-notes.txt writes now flush and close reliably, synchronize an open notes tab and avoid rewrites when content is unchanged. Agent prompts distinguish durable global notes from task-specific test and build details.
 - **Edition 5 ß — dynamic AI layout and commit wrapping** — the main AI window now centers and wraps action buttons across rows on narrow widths and keeps one centered row on wide/maximized windows. Edit AI-notes sits between Next and Clear, the undo dropdown uses the remaining measured width, and the undo label is shortened in all locales. Commit-dialog RichEdit text reserves the scrollbar and a breathing margin so no final letter is clipped.

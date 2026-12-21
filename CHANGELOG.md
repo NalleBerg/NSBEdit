@@ -1,5 +1,14 @@
 # Changelog
 
+## v2026.12.21.11 (Edition 5 ß — Ollama context compaction and Agent recovery) - 21.12.2026 11:58
+- **Oversized prompts stay bounded.** Local and cloud Ollama requests now compact prompts that exceed the active `num_ctx` budget, keeping a bounded beginning and newest tail while removing older middle context.
+- **Prompt compaction is safe.** UTF-8 sequence boundaries are preserved and a `[NSBEDIT CONTEXT COMPACTED]` marker identifies removed middle context.
+- **Conversation history remains intact.** Only the outgoing Ollama payload is compacted; displayed and persisted conversation turns are not deleted.
+- **Existing chunking remains available.** Large files and project-context batches continue to use the existing map/reduce path.
+- **Identical replay gets recovery.** The Agent blocks an identical tool replay once, adds a recovery instruction, and asks for fresh evidence or a revised `apply_edit`, `update_notes`, search, read or list call.
+- **Recovery resets for each query.** Every new developer-issued Agent query receives a fresh replay-recovery allowance. Internal loop follow-ups retain the current allowance.
+- **Permanent replay protection remains.** If the same tool and arguments are replayed again after recovery, the Agent stops without another edit or AI-notes.txt rewrite.
+
 ## v2026.12.21.09 (Edition 5 ß — Undo dropdown popup fix) - 21.12.2026 09:39
 - **Undo popup opens reliably.** The main AI window resizes the native `ComboLBox` on `CBN_DROPDOWN`, showing up to eight 48-pixel two-line undo entries loaded from the database.
 - **Closed Undo control stays compact.** The combo control remains at a fixed closed height and is positioned three DPI-scaled pixels upward to align with the action row.

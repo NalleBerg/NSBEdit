@@ -1112,6 +1112,45 @@ static std::string Ai_BuildOptionsJson(int ctx, double temperature)
     return o;
 }
 
+// Keep model payloads bounded before JSON encoding. The UI and database retain
+// the complete conversation; only the prompt sent to Ollama is compacted.
+// This is a UTF-8 byte cap, intentionally conservative for local context limits
+// and for text that contains many non-ASCII characters.
+static std::wstring Ai_BoundPromptContext(const std::wstring& prompt, int numCtx)
+{
+    const int ctx = numCtx > 0 ? numCtx : 12288;
+    // Reserve roughly 4K tokens for the answer and model framing. This is
+    // deliberately conservative: prompt limits vary by model and Unicode text
+    // can occupy substantially more than one byte per visible character.
+    const int usableContext = ctx > 4096 ? ctx - 4096 : ctx / 2;
+    const size_t kMaxUtf8Bytes = (size_t)usableContext * 2;
+    const std::string utf8 = Ai_WideToUtf8(prompt);
+    if (utf8.size() <= kMaxUtf8Bytes)
+        return prompt;
+
+    const std::wstring marker =
+        L"\r\n\r\n[NSBEDIT CONTEXT COMPACTED: oldest prompt/context removed]\r\n\r\n";
+
+    const size_t headBytes = kMaxUtf8Bytes * 2 / 5;
+    const size_t tailBytes = kMaxUtf8Bytes - headBytes;
+
+    size_t headEnd = std::min(headBytes, utf8.size());
+    while (headEnd > 0 && headEnd < utf8.size() &&
+           ((unsigned char)utf8[headEnd] & 0xC0) == 0x80) {
+        --headEnd;
+    }
+    size_t tailStart = utf8.size() - std::min(tailBytes, utf8.size());
+    while (tailStart < utf8.size() &&
+           ((unsigned char)utf8[tailStart] & 0xC0) == 0x80) {
+        ++tailStart;
+    }
+
+    std::wstring head = Ai_Utf8ToWide(utf8.substr(0, headEnd));
+    std::wstring tail = Ai_Utf8ToWide(utf8.substr(tailStart));
+
+    return head + marker + tail;
+}
+
 static bool Ai_CloudAskStream(const std::wstring& model, const std::wstring& prompt,
     const std::wstring& apiKey, void* context, NeAiOllamaChunkFn onChunk,
     std::wstring& outReply, std::wstring& outError, std::wstring& outThinking, int numCtx,
@@ -1281,6 +1320,7 @@ bool NeAiClient_AskOllamaStream(const std::wstring& model, const std::wstring& p
     outReply.clear();
     outError.clear();
     outThinking.clear();
+    std::wstring boundedPrompt = Ai_BoundPromptContext(prompt, numCtx);
 
     // Cloud routing: when the model is a "-cloud" model and the user has set an
     // API key, talk straight to https://ollama.com/api over WinHTTP (schannel +
@@ -1289,7 +1329,7 @@ bool NeAiClient_AskOllamaStream(const std::wstring& model, const std::wstring& p
     {
         std::wstring apiKey = Ai_GetCloudApiKey();
         if (!apiKey.empty() && model.find(L"-cloud") != std::wstring::npos) {
-            return Ai_CloudAskStream(model, prompt, apiKey, context, onChunk, outReply, outError, outThinking, numCtx, images, temperature);
+            return Ai_CloudAskStream(model, boundedPrompt, apiKey, context, onChunk, outReply, outError, outThinking, numCtx, images, temperature);
         }
     }
 
@@ -1308,7 +1348,7 @@ bool NeAiClient_AskOllamaStream(const std::wstring& model, const std::wstring& p
     std::string body = std::string("{\"model\":\"") +
         Ai_EscapeJson(Ai_WideToUtf8(model.empty() ? L"qwen3-coder" : model)) +
         "\",\"prompt\":\"" +
-        Ai_EscapeJson(Ai_WideToUtf8(prompt)) +
+        Ai_EscapeJson(Ai_WideToUtf8(boundedPrompt)) +
         "\"" + Ai_BuildImagesJson(images) +
         ",\"stream\":true,\"think\":true,\"keep_alive\":\"30m\"" +
         Ai_BuildOptionsJson(ctx, temperature);

@@ -980,6 +980,7 @@ struct AiWindowState {
     std::wstring agentLastToolResultFingerprint;
     int agentRepeatedToolResultCount = 0;
     int agentNoChangeResultCount = 0;
+    bool agentReplayRecoveryUsed = false;
     std::wstring lastPrompt;      // raw prompt of the in-flight send, restored on Stop
     std::vector<std::string> pendingImages; // base64 PNG images pasted into the current input
     std::vector<std::string> lastImages;    // images of the in-flight send, restored on Stop
@@ -8333,8 +8334,50 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
     Ai_OperationLogAppend(hwnd, toolDetail);
 
     if (Ai_AgentToolFingerprintRepeated(st, *call)) {
+        if (!st->agentReplayRecoveryUsed) {
+            st->agentReplayRecoveryUsed = true;
+            Ai_OperationLogAppend(hwnd,
+                L"Agent loop guard: blocked identical replay; requesting recovery");
+
+            st->agentTranscript.push_back({
+                AiAgentTranscriptKind::ToolResult,
+                L"[loop_recovery] The identical tool call was blocked. "
+                L"Do not repeat the same tool and arguments. Use different evidence "
+                L"or a revised tool call."
+            });
+
+            std::wstring resend =
+                st->agentLoopPrompt +
+                L"\n\n[IDENTICAL TOOL RECOVERY]\n"
+                L"The previous tool call was blocked because it was an identical replay. "
+                L"Do not repeat it. "
+                L"For read/search/list calls, inspect a different range or use a narrower/different query. "
+                L"For apply_edit, first read the exact current source, then emit exactly one revised "
+                L"apply_edit patch with old_text copied exactly from that fresh read. "
+                L"For update_notes, revise the complete content rather than resubmitting the same content. "
+                L"If no further progress is possible, return a short honest summary instead of replaying a tool.\n";
+
+            st->agentLoopPrompt = resend;
+            Ai_StopLiveTypingTimer(hwnd);
+            Ai_StartSendWorker(
+                hwnd,
+                resend,
+                st->agentLoopOriginalPrompt,
+                st->agentLoopModel,
+                st->agentLoopFallback,
+                0,
+                {},
+                {},
+                st->agentLoopImages,
+                false,
+                {},
+                {},
+                false);
+            return;
+        }
+
         Ai_OperationLogAppend(hwnd,
-            L"Agent loop guard: stopped identical tool replay");
+            L"Agent loop guard: stopped repeated identical tool replay after recovery");
         st->agentLoopActive = false;
         st->agentLoopStarted = false;
         Ai_StopThinkingTimer(hwnd);
@@ -8342,8 +8385,8 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
         Ai_EndBusyState(hwnd);
         Ai_SetThinkingStatusText(hwnd);
         st->liveReply =
-            L"The Agent stopped because it tried to repeat the same tool call "
-            L"with identical arguments. No further edit or AI-notes.txt rewrite was made.";
+            L"The Agent stopped because it repeated the same tool call after one recovery attempt. "
+            L"No further edit or AI-notes.txt rewrite was made.";
         st->liveRawReply = st->liveReply;
         st->liveTypingQueue.clear();
         st->liveTypingDone = true;
@@ -11916,6 +11959,16 @@ static void Ai_DoSend(HWND hwnd)
     }
     if (prompt.empty() && st->pendingImages.empty()) return;
 
+    // Each user-issued query gets a fresh replay-recovery allowance. Internal
+    // Agent loop sends reuse the existing loop state and must not reset it.
+    if (st->role == AiMenuRole::Agent) {
+        st->agentReplayRecoveryUsed = false;
+        st->agentToolFingerprints.clear();
+        st->agentLastToolResultFingerprint.clear();
+        st->agentRepeatedToolResultCount = 0;
+        st->agentNoChangeResultCount = 0;
+    }
+
     // Step 5: read-only Agent is public now.  It requires an active project;
     // the loop has no edit/script/git/web tool and cannot operate in no-project
     // mode.  This check happens before any worker or web request is started.
@@ -12252,6 +12305,7 @@ static void Ai_DoSend(HWND hwnd)
         st->agentLastToolResultFingerprint.clear();
         st->agentRepeatedToolResultCount = 0;
         st->agentNoChangeResultCount = 0;
+        st->agentReplayRecoveryUsed = false;
         ++st->agentLoopGeneration;
         st->agentLoopIteration = 0;
         st->agentLoopStartedMs = GetTickCount64();
