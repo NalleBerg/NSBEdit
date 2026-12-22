@@ -1,5 +1,14 @@
 # Changelog
 
+## v2026.12.22.10 (Edition 5 ß II — Agent milestone) - 22.12.2026 10:41
+- **Edition 5 ß II milestone.** This release promotes the Agent runtime fixes into a beta-II milestone: replay recovery, delete-file support, disk confirmation, script execution and focus-preserving continuations.
+- **Agent deletion uses Recycle Bin.** The new `delete_file` tool confirms the exact target, moves it to the Windows Recycle Bin and records original bytes for Agent Undo restoration.
+- **Disk-create confirmation names each file.** Creating new project files requires the localized Yes/No confirmation and lists the exact filename(s) before writing to disk.
+- **Temporary scripts run from disk.** In-memory `.py`, `.bat` and `.ps1` Agent files are saved before `run_script`; recognized code extensions open with the matching Scintilla lexer.
+- **Replay and build recovery continue.** Identical-tool replay and automatic turn/time checkpoints now recover the Agent instead of stopping the workflow.
+- **Continue-and-repeat does not steal focus.** Live spinners are non-activating and Continue/Compile choices return foreground to the main editor window.
+- **Operation logs are never trim-truncated.** The complete Agent operation log is kept in the SQLite `settings.value TEXT` field with no 250,000-character application trim.
+
 ## v2026.12.21.11 (Edition 5 ß — Ollama context compaction and Agent recovery) - 21.12.2026 11:58
 - **Oversized prompts stay bounded.** Local and cloud Ollama requests now compact prompts that exceed the active `num_ctx` budget, keeping a bounded beginning and newest tail while removing older middle context.
 - **Prompt compaction is safe.** UTF-8 sequence boundaries are preserved and a `[NSBEDIT CONTEXT COMPACTED]` marker identifies removed middle context.

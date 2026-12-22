@@ -1029,6 +1029,14 @@
                                                 and avoid identical rewrites. Notebook prompts
                                                 separate durable global rules from task-specific
                                                 test/build details.
+                                                Operation logs use settings.value TEXT storage
+                                                and have no application-side 250,000-character trim.
+                                                delete_file is a project-contained mutation that
+                                                confirms the exact target, uses SHFileOperationW
+                                                with FOF_ALLOWUNDO for Windows Recycle Bin deletion,
+                                                records original bytes for Agent Undo and removes only
+                                                the matching in-memory tab. Disk-create transactions
+                                                ask once per transaction and list exact new filenames.
                                                 Identical replay now gets one recovery turn per
                                                 fresh developer query: the replay is blocked, the
                                                 model receives revised-evidence/apply_edit instructions,

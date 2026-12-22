@@ -1,6 +1,17 @@
 <h2 style="text-align: center; background-color: #e8f4f8; padding: 15px; border-radius: 5px; margin-bottom: 20px;"><span style="color: #0066cc;">&#x1F4DD; NSBEdit &mdash; Standalone RTF Notepad and Programming Editor</span></h2>
 <h3 style="text-align: center;">&nbsp;</h3>
-<p style="text-align: center; font-size: 14px; color: #666; margin-bottom: 30px;"><strong>Latest Update:</strong> 21 December 2026 &mdash; 21.12.2026 (11:58)<br />Lightweight portable RTF notepad and programming editor for Windows. Drop the exe anywhere and run.</p>
+<p style="text-align: center; font-size: 14px; color: #666; margin-bottom: 30px;"><strong>Latest Update:</strong> 22 December 2026 &mdash; 22.12.2026 (10:41)<br />Lightweight portable RTF notepad and programming editor for Windows. Drop the exe anywhere and run.</p>
+
+<h3 style="text-align: center;"><span style="color: #ff0000;">NSBEdit Version 2026.12.22.10 (Edition 5 &szlig; II &mdash; Agent milestone)</span></h3>
+<p><strong>Agent deletion, continuity and operation-log milestone (22.12.2026 10:41):</strong></p>
+<ul>
+<li><strong>Edition 5 ß II.</strong> Agent replay, deletion, script execution, disk confirmations and focus-preserving continuation are part of this beta-II runtime milestone.</li>
+<li><strong>Deletion uses the Recycle Bin.</strong> <code>delete_file</code> confirms the exact project path, moves it to Windows Recycle Bin and stores original bytes for Agent Undo.</li>
+<li><strong>Disk creation asks before writing.</strong> New project files require a localized Yes/No confirmation and the dialog lists every exact new filename.</li>
+<li><strong>Temporary scripts are saved first.</strong> Unsaved <code>.py</code>, <code>.bat</code> and <code>.ps1</code> Agent files are written to disk before execution, and code tabs receive their matching lexer.</li>
+<li><strong>Replay and turn limits recover.</strong> Repeated calls and automatic checkpoints continue the workflow instead of terminating it, while the Stop button remains the only manual loop cancellation.</li>
+<li><strong>No operation-log trim.</strong> Complete Agent operation logs remain in SQLite <code>TEXT</code> storage without the former 250,000-character application limit.</li>
+</ul>
 
 <h3 style="text-align: center;"><span style="color: #ff0000;">NSBEdit Version 2026.12.21.11 (Edition 5 &szlig; &mdash; Ollama context compaction and Agent recovery)</span></h3>
 <p><strong>Prompt limits and repeated-tool recovery (21.12.2026 11:58):</strong></p>

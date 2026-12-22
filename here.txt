@@ -3,27 +3,17 @@ Written: 2026-12-21
 Repository: NalleBerg/NSBEdit
 Branch: main
 
-CURRENT ACHIEVEMENT 2026-12-21
-- Release version: 2026.12.21.11 (beta), Edition 5 ß.
-- Oversized Ollama prompts are now compacted to the requested context size.
-  The beginning and newest tail are retained, older middle context is removed,
-  a compaction marker is inserted, and visible/database conversation history remains intact.
-- The bound applies to local and cloud Ollama requests and keeps UTF-8 cuts valid.
-- Existing large-file/project map-reduce chunking remains unchanged.
-- Identical Agent tool replay now gets one recovery turn per new developer query.
-  The replay is blocked and the model is instructed to inspect different evidence,
-  read exact source before a revised apply_edit, revise update_notes content,
-  or stop honestly instead of replaying.
-- The replay fingerprint and recovery allowance reset at the start of every new
-  user-issued Agent query; internal loop continuation sends do not reset it.
-- If the model repeats the identical tool after recovery, the Agent stops safely
-  without further edit or AI-notes.txt rewrite.
-- AI-notes.txt writes use flush/close, synchronise open tabs and avoid identical rewrites.
-- Durable global notes are separated from task-specific note candidates.
-- The Undo dropdown opens explicitly as a native 48-pixel two-line popup showing up to
-  eight entries from the database.
-- The closed Undo control is moved slightly upward and uses a stable native bottom border.
-- All implementation, documentation and packaging steps are prepared for publication.
+CURRENT ACHIEVEMENT 2026-12-22
+- Release version: 2026.12.22.10 (beta), Edition 5 ß II.
+- Agent replay, deletion, script, disk-confirmation and focus fixes passed runtime testing.
+- Oversized Ollama prompts are compacted while displayed and persisted conversation history remains intact.
+- Identical Agent replay recovery continues the workflow instead of stopping for replay or turn/time limits.
+- A delete-only request is handled by delete_file, moves the exact target to Recycle Bin, and records Undo bytes.
+- Disk-create confirmations are localized and list the exact filename(s) before writing.
+- Unsaved Agent-created .py/.bat/.ps1 files are saved before run_script and recognize their Scintilla lexer.
+- Live spinners are non-activating and Continue/Compile restore focus to the main editor.
+- Operation logs remain stored in SQLite settings.value TEXT with no 250,000-character application trim.
+- About identifies Edition 5, ß II in all 14 locales.
 
 TODAY'S STOP POINT
 - OPERATION-LOG STORAGE — the 250,000-character in-memory/database trim has been removed.
