@@ -26,6 +26,10 @@ CURRENT ACHIEVEMENT 2026-12-21
 - All implementation, documentation and packaging steps are prepared for publication.
 
 TODAY'S STOP POINT
+- OPERATION-LOG STORAGE — the 250,000-character in-memory/database trim has been removed.
+  The log remains in SQLite settings.value TEXT, so no application text length
+  cap is applied by the operation-log append path. This must be runtime-tested
+  with a log much longer than 250,000 characters and copied/persisted across reopen.
 - SCRIPT-FILE BUG FOUND — temporary scripts must be saved before execution.
   An in-memory Agent-created delete_test_txt.py was opened as an unsaved text
   tab and run_script could not find it on disk. It was therefore never executed

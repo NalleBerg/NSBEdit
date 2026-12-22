@@ -5119,8 +5119,9 @@ static void Ai_OperationLogAppend(HWND hwnd, const std::wstring& text)
     if (!st->operationLog.empty())
         st->operationLog += section ? L"\r\n\r\n" : L"\r\n";
     st->operationLog += line;
-    if (st->operationLog.size() > 250000)
-        st->operationLog.erase(0, st->operationLog.size() - 250000);
+    // Operation-log history is persisted as SQLite TEXT and must never be
+    // silently shortened. Leave the complete value intact for the current
+    // operation, answers, copy/export and database recovery.
     NeProfiles_SetStrSetting("ai.operation_log", Ai_WideToUtf8(st->operationLog));
     if (st->spinner && st->spinner->IsCompleted())
         st->spinner->UpdateDetail(st->operationLog);

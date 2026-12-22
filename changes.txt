@@ -77,6 +77,10 @@ Temporary Agent scripts:
 - Unsaved .py/.bat/.ps1 files created in memory are now saved from the Agent transaction before run_script executes them.
 - .py and other recognized code extensions now open in Scintilla with the correct language lexer instead of plain RichEdit text.
 - In-memory Agent edits no longer foreground or activate the AI window.
+Operation-log storage:
+- The current Agent operation log is stored in SQLite as settings.value TEXT.
+- The former 250,000-character application trim is removed.
+- Operation-log text is not shortened or overwritten by an application-size limit.
 Disk create/delete confirmations and Recycle Bin:
 - The Norwegian create confirmation title is "Lagre filen til disken?" and the question is "Lagre filen(e) til disken nå?".
 - Create confirmations list the exact new filename(s), not only a generic request.
