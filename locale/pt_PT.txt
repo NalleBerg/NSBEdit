@@ -818,3 +818,5 @@ PROJECT_MISSING_CONFIRM = Este projeto não tem nenhuma pasta associada.\n\nElim
 PROJECT_DELETE_ENTRY = Eliminar entrada
 PROJECT_LOOKUP_DIRECTORY = Procurar pasta
 PROJECT_LEAVE_AS_IS = Deixar como está
+AI_AGENT_CREATE_DISK_TITLE = Escrever o novo ficheiro no disco?
+AI_AGENT_CREATE_DISK_MSG = O Agent pretende criar um ou mais novos ficheiros do projeto no disco.\n\nEscrevê-los agora no disco?

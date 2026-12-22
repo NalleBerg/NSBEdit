@@ -837,3 +837,5 @@ PROJECT_MISSING_CONFIRM = Ce projet n’a aucun dossier associé.\n\nSupprimer l
 PROJECT_DELETE_ENTRY = Supprimer l’entrée
 PROJECT_LOOKUP_DIRECTORY = Rechercher un dossier
 PROJECT_LEAVE_AS_IS = Laisser tel quel
+AI_AGENT_CREATE_DISK_TITLE = Écrire le nouveau fichier sur le disque ?
+AI_AGENT_CREATE_DISK_MSG = L’Agent souhaite créer un ou plusieurs nouveaux fichiers du projet sur le disque.\n\nLes écrire sur le disque maintenant ?

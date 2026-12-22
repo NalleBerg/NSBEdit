@@ -1,7 +1,5 @@
-Notebook for AI
-
-Also we must add some controls to set build type - they maight prefere makeit.ps1, compile,bat - even that the AI shall compile manually. After you havee fixed the two issues above and compiled, I want you to find out how we can implement that. In project creation this app has makeit.bat as default, but wee must not take any option from the dev. Power to thee developer!
-
-Fix new dialog if you press «Compile» and it fails.
-
-Tooltips for compile buttons
+Custom Open dialog: the Agent will implement it in Img-Viewer.
+Disk-create/delete confirmations: remain NSBEdit implementation tasks.
+Operation log: remain an NSBEdit fix.
+Build retry flow: remain an NSBEdit fix.
+Verification: includes both Img-Viewer and NSBEdit runtime testing.

@@ -4644,12 +4644,26 @@ bool NsbAi_GetInMemoryFileState(const std::wstring& fullPath,
 
 static void Ne_New(HWND hwnd);
 
+bool NsbAi_DeleteInMemoryFile(const std::wstring& fullPath)
+{
+    HWND main = NsbAi_FindMainWindow();
+    if (!main) return false;
+    int count = NeTabs_GetCount(main);
+    for (int i = count - 1; i >= 0; --i) {
+        NeTabDoc* doc = NeTabs_GetDocByIndex(main, i);
+        if (doc && NsbAi_PathMatch(doc->path, fullPath))
+            NeTabs_CloseTab(main, i, true);
+    }
+    Ne_UpdateTitle(main);
+    Ne_UpdateStatusText(main);
+    return true;
+}
+
 bool NsbAi_ApplyInMemoryEdit(const std::wstring& fullPath,
                              const std::wstring& content)
 {
     HWND main = NsbAi_FindMainWindow();
     if (!main) return false;
-    HWND aiWindow = FindWindowW(L"NSBEditAIWindow", NULL);
 
     int targetIndex = -1;
     int count = NeTabs_GetCount(main);
@@ -4683,7 +4697,8 @@ bool NsbAi_ApplyInMemoryEdit(const std::wstring& fullPath,
     if (dot != std::wstring::npos) {
         std::wstring ext = fullPath.substr(dot + 1);
         for (wchar_t& c : ext) c = (wchar_t)towlower(c);
-        if (ext == L"txt") {
+        int langId = Ne_LangFromExt(fullPath);
+        if (ext == L"txt" || langId != 0) {
             if (doc->hEdit && doc->hSci == NULL) {
                 RECT rcEdit;
                 GetWindowRect(doc->hEdit, &rcEdit);
@@ -4743,16 +4758,13 @@ bool NsbAi_ApplyInMemoryEdit(const std::wstring& fullPath,
     NeTabs_UpdateTabTitle(main, targetIndex);
     Ne_UpdateTitle(main);
     Ne_UpdateStatusText(main);
-    if (aiWindow && IsWindow(aiWindow)) {
-        AllowSetForegroundWindow(ASFW_ANY);
-        SetForegroundWindow(aiWindow);
-    }
     return true;
 }
 
 bool NsbAi_RestoreInMemoryFile(const std::wstring& fullPath,
                                const std::vector<uint8_t>& beforeBlob,
-                               bool wasNew)
+                               bool wasNew,
+                               int contentKind)
 {
     HWND main = NsbAi_FindMainWindow();
     if (!main) return false;
@@ -4773,6 +4785,20 @@ bool NsbAi_RestoreInMemoryFile(const std::wstring& fullPath,
         return true;
     }
 
+    if (contentKind == 2) {
+        size_t slash = fullPath.find_last_of(L"\\/");
+        if (slash != std::wstring::npos) {
+            std::wstring parent = fullPath.substr(0, slash);
+            CreateDirectoryW(parent.c_str(), NULL);
+        }
+        FILE* f = nullptr;
+        if (_wfopen_s(&f, fullPath.c_str(), L"wb") != 0 || !f)
+            return false;
+        if (!beforeBlob.empty())
+            fwrite(beforeBlob.data(), 1, beforeBlob.size(), f);
+        fclose(f);
+    }
+
     std::wstring before;
     if (!beforeBlob.empty()) {
         int len = MultiByteToWideChar(CP_UTF8, 0,
@@ -4789,12 +4815,40 @@ bool NsbAi_RestoreInMemoryFile(const std::wstring& fullPath,
     return NsbAi_ApplyInMemoryEdit(fullPath, before);
 }
 
-bool NsbAi_SaveAgentTransactionToDisk(int64_t editId)
+bool NsbAi_SaveAgentTransactionToDisk(HWND owner, int64_t editId)
 {
     if (editId <= 0) return false;
     std::vector<NeAgentEditFile> files;
     if (!NeAgentEdits_RestoreTransaction(editId, files))
         return false;
+
+    static std::set<int64_t> s_confirmedDiskCreations;
+    bool containsNewFile = false;
+    for (const NeAgentEditFile& file : files) {
+        if (file.wasNew) {
+            containsNewFile = true;
+            break;
+        }
+    }
+    if (containsNewFile && s_confirmedDiskCreations.find(editId) == s_confirmedDiskCreations.end()) {
+        if (!owner || !IsWindow(owner)) owner = FindWindowW(L"NSBEditWnd", NULL);
+        std::wstring title = Ls(L"AI_AGENT_CREATE_DISK_TITLE");
+        std::wstring message = Ls(L"AI_AGENT_CREATE_DISK_MSG");
+        message += L"\r\n\r\n";
+        message += Ls(L"AI_AGENT_CREATE_DISK_QUESTION");
+        for (const NeAgentEditFile& file : files) {
+            if (!file.wasNew) continue;
+            size_t slash = file.path.find_last_of(L"\\/");
+            std::wstring name = slash == std::wstring::npos
+                ? file.path
+                : file.path.substr(slash + 1);
+            message += L"\r\n\u2022 ";
+            message += name;
+        }
+        if (!Ne_ShowConfirmDialog(owner, title.c_str(), message.c_str(), false))
+            return false;
+        s_confirmedDiskCreations.insert(editId);
+    }
 
     for (const NeAgentEditFile& file : files) {
         if (file.path.empty()) return false;

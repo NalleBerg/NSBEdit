@@ -64,10 +64,12 @@ bool NsbAi_GetInMemoryFileState(const std::wstring& fullPath,
                                 bool openOnly = false);
 bool NsbAi_ApplyInMemoryEdit(const std::wstring& fullPath,
                              const std::wstring& content);
+bool NsbAi_DeleteInMemoryFile(const std::wstring& fullPath);
 bool NsbAi_RestoreInMemoryFile(const std::wstring& fullPath,
                                const std::vector<uint8_t>& beforeBlob,
-                               bool wasNew);
-bool NsbAi_SaveAgentTransactionToDisk(int64_t editId);
+                               bool wasNew,
+                               int contentKind = 1);
+bool NsbAi_SaveAgentTransactionToDisk(HWND owner, int64_t editId);
 bool NsbAi_ShowUndoConfirmationDialog(HWND parent,
                                       const std::wstring& title,
                                       const std::wstring& message);

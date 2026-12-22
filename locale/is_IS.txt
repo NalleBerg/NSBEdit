@@ -832,3 +832,5 @@ PROJECT_MISSING_CONFIRM = Þetta verkefni er ekki tengt við möppu.\n\nEyða va
 PROJECT_DELETE_ENTRY = Eyða valmyndarfærslu
 PROJECT_LOOKUP_DIRECTORY = Finna möppu
 PROJECT_LEAVE_AS_IS = Láta vera
+AI_AGENT_CREATE_DISK_TITLE = Skrifa nýja skrá á disk?
+AI_AGENT_CREATE_DISK_MSG = Agenturinn vill búa til eina eða fleiri nýjar verkefnisskrár á disknum.\n\nSkrifa þær á diskinn núna?

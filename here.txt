@@ -26,20 +26,42 @@ CURRENT ACHIEVEMENT 2026-12-21
 - All implementation, documentation and packaging steps are prepared for publication.
 
 TODAY'S STOP POINT
+- SCRIPT-FILE BUG FOUND — temporary scripts must be saved before execution.
+  An in-memory Agent-created delete_test_txt.py was opened as an unsaved text
+  tab and run_script could not find it on disk. It was therefore never executed
+  and the Python cleanup did not remove test.txt. The run_script path now saves
+  the Agent transaction to disk before execution, and recognized code extensions
+  such as .py are converted to Scintilla/Python instead of remaining RichEdit/plain text.
+  Agent in-memory edits also no longer foreground the AI window.
 - BIG ISSUE — Agent dialog/edit recovery is not working.
   Runtime test showed the Agent stopped with:
   "The Agent stopped because it repeated the same tool call after one recovery attempt.
   No further edit or AI-notes.txt rewrite was made."
-  This is a blocking defect: for a dialog or source edit request, the model must not
-  stop merely because it repeated an identical tool call. It must recover, reread
-  fresh source or query a useful different range, emit the revised apply_edit,
-  and continue until the developer's request is implemented or it gives an honest
-  final result. This problem MUST be fixed before further feature work or release publication.
-- The current identical-replay recovery attempt is insufficient. It has been tried once,
-  but the model repeated the call or could not progress, and the guard ended the Agent
-  loop. Do not merely extend the stop message or increase retry counts; diagnose and
-  fix the replay prompt/state/loop integration so recovery produces an actual useful
-  different tool call or revised edit.
+  This was a blocking defect. The replay guard has now been changed so a repeated
+  mutating tool call is evaluated against the live file/notebook state and becomes
+  a continuation, never an immediate Agent stop.
+- Repeated apply_edit and update_notes calls are now treated as idempotent when the
+  requested file content or AI-notes.txt content is already present. The Agent
+  receives an explicit ALREADY SATISFIED CONTINUATION result and continues with the
+  next remaining file/task instead of repeating the rewrite.
+- If a repeated mutation is not yet confirmed satisfied, it is still blocked and
+  converted into a continuation step; no additional rewrite is performed.
+- A second repeated non-mutating tool call is also no longer terminal. It is appended
+  as a blocked replay result and the Agent is instructed to use another tool or continue
+  the remaining request.
+- Automatic turn/time checkpoints now recover the Agent instead of ending the workflow.
+  Replay fingerprints and counters are reset, and the model is sent an explicit
+  continuation instruction to reach clean build verification.
+- The workflow must not stop for replay detection or turn/time limits. Automatic
+  stopping is now limited to the user's Stop action or explicit developer approval/rejection.
+- FOCUS ISSUE — Continue and repeat must not foreground the AI window or its spinner
+  while the developer works in the main editor. Live spinners are non-activating and
+  use WS_EX_NOACTIVATE; automatic edits in Continue-and-repeat mode must not open
+  per-subtask approval dialogs. After choosing Continue or Compile once, restore
+  foreground to hEditorParent (the main editor) instead of leaving the AI window
+  active above it.
+- Runtime verification is mandatory: repeat dialog/edit recovery must continue to
+  the next task, and a second repeated tool call must not produce the old stop message.
 - Test the 2026.12.21.11 installed build before further implementation.
 - Test a large/long prompt and confirm Ollama no longer reports prompt-too-long
   or context-exceeded; confirm the visible conversation and saved history are unchanged.

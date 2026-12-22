@@ -833,3 +833,5 @@ PROJECT_MISSING_CONFIRM = Αυτό το έργο δεν έχει συνδεδε�
 PROJECT_DELETE_ENTRY = Διαγραφή καταχώρισης
 PROJECT_LOOKUP_DIRECTORY = Αναζήτηση φακέλου
 PROJECT_LEAVE_AS_IS = Να μείνει ως έχει
+AI_AGENT_CREATE_DISK_TITLE = Να γραφεί το νέο αρχείο στον δίσκο;
+AI_AGENT_CREATE_DISK_MSG = Ο Agent θέλει να δημιουργήσει ένα ή περισσότερα νέα αρχεία έργου στον δίσκο.\n\nΝα γραφούν στον δίσκο τώρα;

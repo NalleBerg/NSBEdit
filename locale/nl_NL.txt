@@ -819,3 +819,5 @@ PROJECT_MISSING_CONFIRM = Dit project heeft geen gekoppelde map.\n\nMenu-item ve
 PROJECT_DELETE_ENTRY = Menu-item verwijderen
 PROJECT_LOOKUP_DIRECTORY = Map zoeken
 PROJECT_LEAVE_AS_IS = Ongewijzigd laten
+AI_AGENT_CREATE_DISK_TITLE = Nieuw bestand naar schijf schrijven?
+AI_AGENT_CREATE_DISK_MSG = De Agent wil een of meer nieuwe projectbestanden naar schijf schrijven.\n\nNu naar schijf schrijven?

@@ -123,6 +123,7 @@ static constexpr wchar_t kAiToolUpdateNotes[] = L"update_notes";
 static constexpr wchar_t kAiToolUpdateBuildSettings[] = L"update_build_settings";
 static constexpr wchar_t kAiToolGitPush[] = L"git_push";
 static constexpr wchar_t kAiToolRunScript[] = L"run_script";
+static constexpr wchar_t kAiToolDeleteFile[] = L"delete_file";
 static constexpr wchar_t kAiToolInstallToolchain[] = L"install_toolchain";
 static constexpr wchar_t kAiToolCheckUpdates[] = L"check_updates";
 
@@ -892,9 +893,13 @@ static bool Ai_AgentGetProjectRoot(std::wstring& root);
 static bool Ai_AgentResolveEditPath(const std::wstring& argsJson,
                                     std::wstring& fullPath,
                                     std::wstring& relPath);
+static bool Ai_AgentApplyEditAlreadySatisfied(const std::wstring& argsJson);
 struct AiWindowState;
 static std::wstring Ai_AgentApplyEdit(HWND hwnd, AiWindowState* st,
                                       const std::wstring& argsJson);
+static std::wstring Ai_AgentDeleteFile(HWND hwnd, AiWindowState* st,
+                                       const std::wstring& argsJson);
+static void Ai_RefreshUndoHistory(HWND hwnd);
 
 struct AiWindowState {
     HWND hEditorParent = NULL;
@@ -1174,6 +1179,7 @@ static std::optional<AiAgentToolCall> Ai_ParseToolCall(const std::wstring& reply
             tool != kAiToolUpdateBuildSettings &&
             tool != kAiToolGitPush &&
             tool != kAiToolRunScript &&
+            tool != kAiToolDeleteFile &&
             tool != kAiToolInstallToolchain &&
             tool != kAiToolCheckUpdates)
             return std::nullopt;
@@ -2457,6 +2463,68 @@ static std::wstring Ai_AgentGitPush(HWND hwnd,
     return state;
 }
 
+static std::wstring Ai_AgentDeleteFile(HWND hwnd, AiWindowState* st,
+                                      const std::wstring& argsJson)
+{
+    std::wstring fullPath, relPath;
+    if (!Ai_AgentResolveEditPath(argsJson, fullPath, relPath))
+        return L"[delete_file] [tool_error] invalid or outside-project path";
+    DWORD attrs = GetFileAttributesW(fullPath.c_str());
+    if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_DIRECTORY))
+        return L"[delete_file] file not found";
+
+    std::wstring title = Ne_Ls(L"AI_AGENT_DELETE_DISK_TITLE");
+    std::wstring message = Ai_FormatLocaleText(
+        Ne_Ls(L"AI_AGENT_DELETE_DISK_MSG"), relPath);
+    if (!Ne_ShowConfirmDialog(hwnd, title.c_str(), message.c_str(), false))
+        return L"[delete_file] rejected by user";
+
+    std::wstring before;
+    bool wasOpen = false;
+    if (!NeProjects_ReadTextFile(fullPath, before, 1024 * 1024) &&
+        !NsbAi_GetInMemoryFileState(fullPath, before, wasOpen))
+        return L"[delete_file] [tool_error] could not read file for Undo";
+
+    std::wstring from(fullPath);
+    from.push_back(L'\0');
+    SHFILEOPSTRUCTW op = {};
+    op.hwnd = hwnd;
+    op.wFunc = FO_DELETE;
+    op.pFrom = from.c_str();
+    op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT;
+    if (SHFileOperationW(&op) != 0 || op.fAnyOperationsAborted)
+        return L"[delete_file] [tool_error] Recycle Bin operation failed";
+    if (GetFileAttributesW(fullPath.c_str()) != INVALID_FILE_ATTRIBUTES)
+        return L"[delete_file] [tool_error] file remains after Recycle Bin operation";
+
+    int64_t editId = st ? st->agentEditTransactionId : 0;
+    std::wstring model = st ? (st->cloudMode
+        ? (st->cloudModel.empty() ? Ai_DefaultCloudModelName() : st->cloudModel)
+        : (st->model.empty() ? Ai_DefaultModelName() : st->model))
+        : L"";
+    if (editId <= 0) {
+        editId = NeAgentEdits_BeginTransaction(
+            st ? st->agentLoopOriginalPrompt : L"", model);
+        if (editId <= 0)
+            return L"[delete_file] [tool_error] could not record deletion";
+        if (st) st->agentEditTransactionId = editId;
+    }
+    int beforeLen = WideCharToMultiByte(CP_UTF8, 0, before.c_str(),
+                                        (int)before.size(), NULL, 0, NULL, NULL);
+    std::vector<uint8_t> beforeBlob(beforeLen > 0 ? (size_t)beforeLen : 0);
+    if (beforeLen > 0)
+        WideCharToMultiByte(CP_UTF8, 0, before.c_str(), (int)before.size(),
+                            (char*)beforeBlob.data(), beforeLen, NULL, NULL);
+    if (!NeAgentEdits_SnapshotBefore(editId, fullPath, beforeBlob,
+                                     false, 2) ||
+        !NeAgentEdits_RecordAfter(editId, fullPath, {}, 2))
+        return L"[delete_file] [tool_error] could not record deletion in Undo";
+
+    NsbAi_DeleteInMemoryFile(fullPath);
+    Ai_RefreshUndoHistory(hwnd);
+    return L"[delete_file] moved to Recycle Bin: " + relPath;
+}
+
 static std::wstring Ai_AgentRunScript(HWND hwnd, AiWindowState* st,
                                       const std::wstring& argsJson)
 {
@@ -2478,8 +2546,16 @@ static std::wstring Ai_AgentRunScript(HWND hwnd, AiWindowState* st,
         return L"[run_script] [tool_error] no active project";
     if (!NeProjects_IsPathInRoot(root, fullPath))
         return L"[run_script] [tool_error] script is outside the project root";
-    if (GetFileAttributesW(fullPath.c_str()) == INVALID_FILE_ATTRIBUTES)
-        return L"[run_script] [tool_error] script file not found";
+    if (GetFileAttributesW(fullPath.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        if (st && st->agentEditTransactionId > 0 &&
+            NsbAi_SaveAgentTransactionToDisk(hwnd, st->agentEditTransactionId) &&
+            GetFileAttributesW(fullPath.c_str()) != INVALID_FILE_ATTRIBUTES) {
+            Ai_OperationLogAppend(hwnd,
+                L"Script: saved approved in-memory transaction before execution");
+        } else {
+            return L"[run_script] [tool_error] script file is not saved to disk";
+        }
+    }
 
     bool automatic = st && (st->agentFixLoopActive ||
                             st->agentCompileOncePending ||
@@ -4744,6 +4820,12 @@ static std::wstring Ai_AgentActivitySummary(const AiAgentToolCall& call,
                (result.find(L"cleaned=true") != std::wstring::npos
                     ? L" — executed and cleaned up"
                     : L" — script result");
+    }
+
+    if (call.tool == kAiToolDeleteFile) {
+        std::wstring path;
+        Ai_JsonFindStringField(call.argsJson, L"path", path);
+        return L"Recycle Bin: " + (path.empty() ? L"?" : path);
     }
 
     if (call.tool == kAiToolInstallToolchain) {
@@ -8063,10 +8145,63 @@ static void Ai_AgentStartBuild(HWND hwnd, AiWindowState* st, bool askApproval)
     }).detach();
 }
 
+static bool Ai_PromptRequestsDeletion(const std::wstring& prompt)
+{
+    std::wstring lower = prompt;
+    for (wchar_t& c : lower) c = (wchar_t)towlower(c);
+    return lower.find(L"delete ") != std::wstring::npos ||
+           lower.find(L"delete the ") != std::wstring::npos ||
+           lower.find(L"remove file") != std::wstring::npos ||
+           lower.find(L"remove the file") != std::wstring::npos ||
+           (lower.find(L"move ") != std::wstring::npos &&
+            lower.find(L" recycle bin") != std::wstring::npos);
+}
+
+static std::wstring Ai_DeletionTarget(const std::wstring& prompt)
+{
+    std::wstring low = prompt;
+    for (wchar_t& c : low) c = (wchar_t)towlower(c);
+
+    const wchar_t* signals[] = { L"delete ", L"remove the file ", L"remove file ", L"remove " };
+    size_t start = std::wstring::npos;
+    for (const wchar_t* signal : signals) {
+        size_t p = low.find(signal);
+        if (p != std::wstring::npos) {
+            start = p + wcslen(signal);
+            break;
+        }
+    }
+    if (start == std::wstring::npos) return {};
+
+    while (start < prompt.size() &&
+           (prompt[start] == L' ' || prompt[start] == L'\t'))
+        ++start;
+    if (prompt.substr(start, 9) == L"the file " ||
+        prompt.substr(start, 9) == L"The file ") start += 9;
+    if (prompt.substr(start, 4) == L"the " ||
+        prompt.substr(start, 4) == L"The ") start += 4;
+
+    size_t end = prompt.find_first_of(L"\r\n", start);
+    if (end == std::wstring::npos) end = prompt.size();
+    while (end > start &&
+           (prompt[end - 1] == L'.' || prompt[end - 1] == L',' ||
+            prompt[end - 1] == L'!' || prompt[end - 1] == L'?' ||
+            prompt[end - 1] == L' ' || prompt[end - 1] == L'"' ||
+            prompt[end - 1] == L'`'))
+        --end;
+
+    std::wstring target = prompt.substr(start, end - start);
+    size_t sp = target.find_first_of(L" \t");
+    if (sp != std::wstring::npos) target.resize(sp);
+    return target;
+}
+
 static bool Ai_PromptRequestsEdit(const std::wstring& prompt)
 {
     std::wstring lower = prompt;
     for (wchar_t& c : lower) c = (wchar_t)towlower(c);
+    if (Ai_PromptRequestsDeletion(prompt))
+        return false;
     return lower.find(L"implement") != std::wstring::npos ||
            lower.find(L"add ") != std::wstring::npos ||
            lower.find(L"make ") != std::wstring::npos ||
@@ -8118,24 +8253,44 @@ static bool Ai_AgentToolFingerprintRepeated(AiWindowState* st,
 
 static void Ai_StopAgentLoopAtLimit(HWND hwnd, AiWindowState* st)
 {
-    st->agentLoopActive = false;
-    st->agentLoopStarted = false;
-    st->agentFixLoopActive = false;
-    st->agentFixLoopReviewPending = false;
-    st->agentFixVerificationActive = false;
-    st->agentFixVerificationReadDone = false;
-    st->agentCompileOncePending = false;
-    Ai_StopThinkingTimer(hwnd);
+    // Automatic turn/time ceilings are recovery checkpoints, not workflow
+    // termination points. The only UI action that ends the Agent loop is Stop;
+    // reset counters and force a useful continuation instead.
+    st->agentLoopIteration = 0;
+    st->agentLoopStartedMs = GetTickCount64();
+    st->agentReplayRecoveryUsed = false;
+    st->agentToolFingerprints.clear();
+    st->agentLastToolResultFingerprint.clear();
+    st->agentRepeatedToolResultCount = 0;
+    st->agentNoChangeResultCount = 0;
+    Ai_OperationLogAppend(hwnd,
+        L"Agent recovery: automatic turn/time checkpoint reset; continuing workflow");
+    std::wstring resend =
+        st->agentLoopPrompt +
+        L"\n\n[AUTOMATIC LOOP RECOVERY]\n"
+        L"An automatic turn/time checkpoint was reached. Do not stop or return an "
+        L"incomplete result. Continue the developer's original request from the "
+        L"latest verified state. Do not repeat an identical tool call. For an edit "
+        L"request, read fresh evidence and emit the next revised apply_edit, continue "
+        L"until all affected files are handled, and do not return success until a clean "
+        L"build has been verified. The only automatic stop mechanisms are developer "
+        L"rejection or the Stop button; never use an iteration/time/replay guard to stop.\n";
+    st->agentLoopPrompt = resend;
     Ai_StopLiveTypingTimer(hwnd);
-    Ai_OperationLogAppend(hwnd, L"Agent stopped: iteration or time limit reached");
-    Ai_EndBusyState(hwnd);
-    Ai_SetThinkingStatusText(hwnd);
-    st->liveReply = Ne_Ls(L"AI_AGENT_LIMIT_INCOMPLETE");
-    st->liveRawReply = st->liveReply;
-    st->liveTypingQueue.clear();
-    st->liveTypingDone = true;
-    st->liveTypingFinalRendered = false;
-    Ai_CommitLiveReply(hwnd);
+    Ai_StartSendWorker(
+        hwnd,
+        resend,
+        st->agentLoopOriginalPrompt,
+        st->agentLoopModel,
+        st->agentLoopFallback,
+        0,
+        {},
+        {},
+        st->agentLoopImages,
+        false,
+        {},
+        {},
+        false);
 }
 
 static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
@@ -8219,7 +8374,7 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
         if (st->agentBatchContinueActive) {
             st->agentBatchContinueActive = false;
             if (st->agentEditTransactionId > 0 &&
-                NsbAi_SaveAgentTransactionToDisk(st->agentEditTransactionId)) {
+                NsbAi_SaveAgentTransactionToDisk(hwnd, st->agentEditTransactionId)) {
                 Ai_OperationLogAppend(hwnd,
                     L"Continue batch: all approved edits saved; starting one build");
                 st->agentCompileOncePending = true;
@@ -8238,7 +8393,7 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
         }
         if (st->agentCompileOncePending) {
             if (st->agentEditTransactionId > 0 &&
-                NsbAi_SaveAgentTransactionToDisk(st->agentEditTransactionId)) {
+                NsbAi_SaveAgentTransactionToDisk(hwnd, st->agentEditTransactionId)) {
                 Ai_AgentStartBuild(hwnd, st, false);
                 if (st->agentBuildRunning)
                     return;
@@ -8279,7 +8434,21 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
             return;
         if (Ai_TryDeterministicFirstLineEdit(hwnd, st))
             return;
-        if (Ai_PromptRequestsEdit(st->agentLoopOriginalPrompt)) {
+        if (Ai_PromptRequestsDeletion(st->agentLoopOriginalPrompt)) {
+            st->agentLoopActive = false;
+            st->agentLoopStarted = false;
+            Ai_StopThinkingTimer(hwnd);
+            Ai_StopLiveTypingTimer(hwnd);
+            Ai_EndBusyState(hwnd);
+            Ai_SetThinkingStatusText(hwnd);
+            st->liveReply = reply.empty() ? L"The deletion request is complete." : reply;
+            st->liveRawReply = st->liveReply;
+            st->liveTypingQueue.clear();
+            st->liveTypingDone = true;
+            st->liveTypingFinalRendered = false;
+            Ai_CommitLiveReply(hwnd);
+            return;
+        } else if (Ai_PromptRequestsEdit(st->agentLoopOriginalPrompt)) {
             ++st->agentLoopIteration;
             if (st->agentLoopIteration > kAiAgentMaxTurns ||
                 GetTickCount64() - st->agentLoopStartedMs > kAiAgentMaxDurationMs) {
@@ -8333,7 +8502,132 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
         toolDetail += L" — query: " + query;
     Ai_OperationLogAppend(hwnd, toolDetail);
 
+    if (Ai_PromptRequestsDeletion(st->agentLoopOriginalPrompt)) {
+        std::wstring target = Ai_DeletionTarget(st->agentLoopOriginalPrompt);
+        if (call->tool == kAiToolApplyEdit) {
+            Ai_OperationLogAppend(hwnd,
+                L"Agent target guard: apply_edit is forbidden for a delete-only request");
+            st->agentTranscript.push_back({
+                AiAgentTranscriptKind::ToolResult,
+                L"[target_guard] This request is deletion-only. Do not emit apply_edit or edit another file. "
+                L"Use delete_file with the exact requested path."
+            });
+            std::wstring resend = st->agentLoopPrompt +
+                L"\n\n[DELETE-ONLY TARGET GUARD]\n"
+                L"This is a delete-only request. Do not emit apply_edit and do not edit any other file. "
+                L"Emit exactly one delete_file tool call";
+            if (!target.empty())
+                resend += L" with path \"" + target + L"\"";
+            resend += L". If the file is absent, report that it is not found without an edit.\n";
+            st->agentLoopPrompt = resend;
+            Ai_StopLiveTypingTimer(hwnd);
+            Ai_StartSendWorker(hwnd, resend, st->agentLoopOriginalPrompt,
+                st->agentLoopModel, st->agentLoopFallback, 0,
+                {}, {}, st->agentLoopImages, false, {}, {}, false);
+            return;
+        }
+        if (call->tool == kAiToolDeleteFile && !target.empty()) {
+            std::wstring requestedPath;
+            Ai_JsonFindStringField(call->argsJson, L"path", requestedPath);
+            std::wstring targetName = target;
+            std::wstring requestedName = requestedPath;
+            size_t p = targetName.find_last_of(L"\\/");
+            if (p != std::wstring::npos) targetName.erase(0, p + 1);
+            p = requestedName.find_last_of(L"\\/");
+            if (p != std::wstring::npos) requestedName.erase(0, p + 1);
+            if (_wcsicmp(requestedName.c_str(), targetName.c_str()) != 0) {
+                Ai_OperationLogAppend(hwnd,
+                    L"Agent target guard: delete_file path does not match the requested filename");
+                st->agentTranscript.push_back({
+                    AiAgentTranscriptKind::ToolResult,
+                    L"[target_guard] delete_file target mismatch. Delete only the requested file."
+                });
+                std::wstring resend = st->agentLoopPrompt +
+                    L"\n\n[DELETE TARGET GUARD]\n"
+                    L"Use delete_file only for the exact requested filename \"" + target +
+                    L"\". Do not delete or edit any other file.\n";
+                st->agentLoopPrompt = resend;
+                Ai_StopLiveTypingTimer(hwnd);
+                Ai_StartSendWorker(hwnd, resend, st->agentLoopOriginalPrompt,
+                    st->agentLoopModel, st->agentLoopFallback, 0,
+                    {}, {}, st->agentLoopImages, false, {}, {}, false);
+                return;
+            }
+        }
+    }
+
     if (Ai_AgentToolFingerprintRepeated(st, *call)) {
+        bool alreadySatisfied = false;
+        std::wstring satisfactionMessage;
+        if (call->tool == kAiToolApplyEdit) {
+            alreadySatisfied = Ai_AgentApplyEditAlreadySatisfied(call->argsJson);
+            if (alreadySatisfied) {
+                st->agentAppliedEdit = true;
+                satisfactionMessage =
+                    L"[apply_edit] already satisfied in the current file state; "
+                    L"no rewrite performed; continue the rest of the task";
+            }
+        } else if (call->tool == kAiToolUpdateNotes) {
+            std::wstring content;
+            Ai_JsonFindStringField(call->argsJson, L"content", content);
+            alreadySatisfied = AiNotes_Read() == content;
+            if (alreadySatisfied) {
+                st->notesWriteContent = content;
+                st->notesWriteUpdated = false;
+                NsbAi_SyncOpenNotesTab(content);
+                satisfactionMessage =
+                    L"[update_notes] already satisfied; AI-notes.txt content is unchanged; "
+                    L"continue the rest of the task";
+            }
+        }
+
+        // A repeated mutation must never terminate the user's request. If the
+        // live-state check did not confirm completion, treat this exact call as
+        // handled and move to the next remaining task rather than rewriting
+        // the file or notebook again.
+        if (!alreadySatisfied &&
+            (call->tool == kAiToolApplyEdit || call->tool == kAiToolUpdateNotes)) {
+            alreadySatisfied = true;
+            satisfactionMessage =
+                call->tool == kAiToolApplyEdit
+                    ? L"[apply_edit] repeated mutation blocked; no additional rewrite will be performed; continue the rest of the task"
+                    : L"[update_notes] repeated mutation blocked; no additional notebook rewrite will be performed; continue the rest of the task";
+        }
+
+        if (alreadySatisfied) {
+            Ai_OperationLogAppend(hwnd,
+                L"Agent loop guard: repeated mutation is already satisfied; continuing");
+            st->agentTranscript.push_back({
+                AiAgentTranscriptKind::ToolResult, satisfactionMessage
+            });
+
+            std::wstring resend =
+                st->agentLoopPrompt +
+                L"\n\n[ALREADY SATISFIED CONTINUATION]\n" +
+                satisfactionMessage +
+                L"\nDo not emit this same mutating tool call again. "
+                L"Continue with the next remaining file or task step. "
+                L"If the developer requested an edit and there is no remaining file to change, "
+                L"return a short final completion summary.\n";
+            st->agentLoopPrompt = resend;
+            Ai_StopLiveTypingTimer(hwnd);
+            Ai_StartSendWorker(
+                hwnd,
+                resend,
+                st->agentLoopOriginalPrompt,
+                st->agentLoopModel,
+                st->agentLoopFallback,
+                0,
+                {},
+                {},
+                st->agentLoopImages,
+                false,
+                {},
+                {},
+                false);
+            return;
+        }
+
         if (!st->agentReplayRecoveryUsed) {
             st->agentReplayRecoveryUsed = true;
             Ai_OperationLogAppend(hwnd,
@@ -8377,21 +8671,36 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
         }
 
         Ai_OperationLogAppend(hwnd,
-            L"Agent loop guard: stopped repeated identical tool replay after recovery");
-        st->agentLoopActive = false;
-        st->agentLoopStarted = false;
-        Ai_StopThinkingTimer(hwnd);
+            L"Agent loop guard: repeated tool replay is unchanged; continuing to next task");
+        st->agentTranscript.push_back({
+            AiAgentTranscriptKind::ToolResult,
+            L"[loop_recovery] The same tool call was repeated again. It was not executed "
+            L"again. Continue with the next remaining task step or return a short final answer."
+        });
+        std::wstring resend =
+            st->agentLoopPrompt +
+            L"\n\n[REPLAY CONTINUATION]\n"
+            L"The same tool call was repeated again and was blocked. Do not repeat it. "
+            L"Continue with another useful tool call or with the next remaining part of "
+            L"the developer request. For source/build changes, continue until the build "
+            L"is clean and verified. If no useful next step remains, return a short final "
+            L"summary instead of replaying a tool. Do not stop due to replay or turn limits.\n";
+        st->agentLoopPrompt = resend;
         Ai_StopLiveTypingTimer(hwnd);
-        Ai_EndBusyState(hwnd);
-        Ai_SetThinkingStatusText(hwnd);
-        st->liveReply =
-            L"The Agent stopped because it repeated the same tool call after one recovery attempt. "
-            L"No further edit or AI-notes.txt rewrite was made.";
-        st->liveRawReply = st->liveReply;
-        st->liveTypingQueue.clear();
-        st->liveTypingDone = true;
-        st->liveTypingFinalRendered = false;
-        Ai_CommitLiveReply(hwnd);
+        Ai_StartSendWorker(
+            hwnd,
+            resend,
+            st->agentLoopOriginalPrompt,
+            st->agentLoopModel,
+            st->agentLoopFallback,
+            0,
+            {},
+            {},
+            st->agentLoopImages,
+            false,
+            {},
+            {},
+            false);
         return;
     }
 
@@ -8432,6 +8741,11 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
         Ai_OperationLogAppend(hwnd, L"Action: Preparing Git commit and push");
     } else if (call->tool == kAiToolRunScript) {
         Ai_OperationLogAppend(hwnd, L"Action: Running temporary project script");
+    } else if (call->tool == kAiToolDeleteFile) {
+        std::wstring path;
+        Ai_JsonFindStringField(call->argsJson, L"path", path);
+        Ai_OperationLogAppend(hwnd, L"Action: Moving " +
+            (path.empty() ? L"file" : path) + L" to Recycle Bin");
     } else if (call->tool == kAiToolInstallToolchain) {
         Ai_OperationLogAppend(hwnd, L"Action: Installing approved toolchain");
     } else if (call->tool == kAiToolCheckUpdates) {
@@ -8524,6 +8838,9 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
     else if (call->tool == kAiToolRunScript) {
         result = Ai_AgentRunScript(hwnd, st, call->argsJson);
     }
+    else if (call->tool == kAiToolDeleteFile) {
+        result = Ai_AgentDeleteFile(hwnd, st, call->argsJson);
+    }
     else if (call->tool == kAiToolInstallToolchain) {
         result = Ai_AgentInstallToolchain(hwnd, st, call->argsJson);
     }
@@ -8586,30 +8903,6 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
     else
         st->agentNoChangeResultCount = 0;
 
-    bool repeatedResultGuard =
-        st->agentRepeatedToolResultCount >= 2 ||
-        ((call->tool == kAiToolApplyEdit ||
-          call->tool == kAiToolUpdateNotes) &&
-         st->agentNoChangeResultCount >= 2);
-    if (repeatedResultGuard) {
-        Ai_OperationLogAppend(hwnd,
-            L"Agent loop guard: stopped repeated identical or no-change result");
-        st->agentLoopActive = false;
-        st->agentLoopStarted = false;
-        Ai_StopThinkingTimer(hwnd);
-        Ai_StopLiveTypingTimer(hwnd);
-        Ai_EndBusyState(hwnd);
-        Ai_SetThinkingStatusText(hwnd);
-        st->liveReply =
-            L"The Agent stopped a repeated or no-change edit loop. "
-            L"No further file or AI-notes.txt rewrite was performed.";
-        st->liveRawReply = st->liveReply;
-        st->liveTypingQueue.clear();
-        st->liveTypingDone = true;
-        st->liveTypingFinalRendered = false;
-        Ai_CommitLiveReply(hwnd);
-        return;
-    }
 
     if (call->tool == kAiToolApplyEdit &&
         result.find(L"[tool_error] old_text not found") != std::wstring::npos) {
@@ -8727,16 +9020,7 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
         ++st->agentLoopIteration;
         if (st->agentLoopIteration > kAiAgentMaxTurns ||
             GetTickCount64() - st->agentLoopStartedMs > kAiAgentMaxDurationMs) {
-            st->agentLoopActive = false;
-            st->agentLoopStarted = false;
-            Ai_StopThinkingTimer(hwnd);
-            Ai_EndBusyState(hwnd);
-            Ai_SetThinkingStatusText(hwnd);
-            st->liveReply = Ne_Ls(L"AI_EDIT_REJECTED_FINAL");
-            st->liveRawReply = st->liveReply;
-            st->liveTypingQueue.clear();
-            st->liveTypingDone = true;
-            Ai_CommitLiveReply(hwnd);
+            Ai_StopAgentLoopAtLimit(hwnd, st);
             return;
         }
 
@@ -9627,7 +9911,7 @@ static bool Ai_UndoThroughSelected(HWND hwnd)
         }
         for (const NeAgentEditFile& file : files) {
             if (!NsbAi_RestoreInMemoryFile(file.path, file.beforeBlob,
-                                           file.wasNew)) {
+                                           file.wasNew, file.contentKind)) {
                 ok = false;
                 break;
             }
@@ -10954,6 +11238,69 @@ static bool Ai_AgentResolveEditPath(const std::wstring& argsJson,
     return NeProjects_IsPathInRoot(root, fullPath);
 }
 
+// Evaluate a repeated mutating tool call against the live file state. This is
+// intentionally conservative: only a complete content match or a replacement
+// whose result is already present is treated as already satisfied.
+static bool Ai_AgentApplyEditAlreadySatisfied(const std::wstring& argsJson)
+{
+    std::wstring fullPath, relPath;
+    if (!Ai_AgentResolveEditPath(argsJson, fullPath, relPath))
+        return false;
+
+    std::wstring before;
+    bool wasOpen = false;
+    if (!NsbAi_GetInMemoryFileState(fullPath, before, wasOpen)) {
+        DWORD attrs = GetFileAttributesW(fullPath.c_str());
+        if (attrs == INVALID_FILE_ATTRIBUTES)
+            before.clear();
+        else if (!NeProjects_ReadTextFile(fullPath, before, 1024 * 1024))
+            return false;
+    }
+
+    std::wstring desiredContent;
+    if (Ai_JsonFindStringField(argsJson, L"content", desiredContent)) {
+        return GetFileAttributesW(fullPath.c_str()) != INVALID_FILE_ATTRIBUTES &&
+               before == desiredContent;
+    }
+
+    std::wstring oldText, newText;
+    if (!Ai_JsonFindStringField(argsJson, L"old_text", oldText) ||
+        !Ai_JsonFindStringField(argsJson, L"new_text", newText) ||
+        oldText.empty())
+        return false;
+
+    size_t pos = before.find(oldText);
+    if (pos != std::wstring::npos) {
+        desiredContent = before;
+        desiredContent.replace(pos, oldText.size(), newText);
+        return before == desiredContent;
+    }
+
+    // CRLF/LF differences and an already-applied replacement both count as
+    // satisfied when the final text is already present.
+    auto normalizeLineEndings = [](const std::wstring& text) {
+        std::wstring out;
+        for (size_t i = 0; i < text.size(); ++i) {
+            if (text[i] == L'\r') {
+                out += L'\n';
+                if (i + 1 < text.size() && text[i + 1] == L'\n') ++i;
+            } else {
+                out += text[i];
+            }
+        }
+        return out;
+    };
+    std::wstring normalizedBefore = normalizeLineEndings(before);
+    std::wstring normalizedOld = normalizeLineEndings(oldText);
+    std::wstring normalizedNew = normalizeLineEndings(newText);
+    size_t normalizedPos = normalizedBefore.find(normalizedOld);
+    if (normalizedPos != std::wstring::npos) {
+        normalizedBefore.replace(normalizedPos, normalizedOld.size(), normalizedNew);
+        return normalizeLineEndings(before) == normalizedBefore;
+    }
+    return !newText.empty() && normalizedBefore.find(normalizedNew) != std::wstring::npos;
+}
+
 static std::vector<std::wstring> Ai_EditTextLines(const std::wstring& text)
 {
     std::vector<std::wstring> lines;
@@ -11218,9 +11565,18 @@ static std::wstring Ai_AgentApplyEdit(HWND hwnd, AiWindowState* st,
             st->agentLoopIteration = 0;
             st->agentLoopStartedMs = GetTickCount64();
             Ai_OperationLogAppend(hwnd, L"Fix loop: compile and repeat until success");
+            if (st->hEditorParent && IsWindow(st->hEditorParent)) {
+                AllowSetForegroundWindow(ASFW_ANY);
+                SetForegroundWindow(st->hEditorParent);
+            }
         }
-        if (NsbAi_EditApprovalRequestedCompile() && st)
+        if (NsbAi_EditApprovalRequestedCompile() && st) {
             st->agentCompileOncePending = true;
+            if (st->hEditorParent && IsWindow(st->hEditorParent)) {
+                AllowSetForegroundWindow(ASFW_ANY);
+                SetForegroundWindow(st->hEditorParent);
+            }
+        }
         Ai_OperationLogAppend(hwnd, L"Approval: approved " + relPath);
     } else {
         Ai_OperationLogAppend(hwnd, L"Fix loop: automatically applying " + relPath);
@@ -11293,14 +11649,14 @@ static std::wstring Ai_AgentApplyEdit(HWND hwnd, AiWindowState* st,
         Ai_OperationLogAppend(hwnd,
             L"Continue batch: edit applied; awaiting remaining task edits");
     } else if (st && st->agentFixLoopActive) {
-        if (!NsbAi_SaveAgentTransactionToDisk(st->agentEditTransactionId)) {
+        if (!NsbAi_SaveAgentTransactionToDisk(hwnd, st->agentEditTransactionId)) {
             st->agentFixLoopActive = false;
             Ai_OperationLogAppend(hwnd, L"Fix loop: could not save follow-up edit for build");
             return L"[tool_error] could not save follow-up edit for build";
         }
         Ai_AgentStartBuild(hwnd, st, false);
     } else if (st && reviewRequired && st->agentCompileOncePending) {
-        if (!NsbAi_SaveAgentTransactionToDisk(st->agentEditTransactionId)) {
+        if (!NsbAi_SaveAgentTransactionToDisk(hwnd, st->agentEditTransactionId)) {
             st->agentCompileOncePending = false;
             Ai_OperationLogAppend(hwnd, L"Compile: could not save reviewed edit");
             return L"[tool_error] could not save reviewed edit for build";
@@ -12194,6 +12550,7 @@ static void Ai_DoSend(HWND hwnd)
             L"{\"tool\":\"update_build_settings\",\"build_mode\":\"script|command|manual\",\"build_command\":\"script or exact command\",\"compiler\":\"compiler name\",\"compiler_path\":\"optional executable path\",\"git_remote_url\":\"optional origin URL\",\"git_push_policy\":\"never|ask|auto\"}\n"
             L"{\"tool\":\"git_push\",\"message\":\"concise commit message\"}\n"
             L"{\"tool\":\"run_script\",\"path\":\"relative/path.py\"}\n"
+            L"{\"tool\":\"delete_file\",\"path\":\"relative/file.txt\"}\n"
             L"{\"tool\":\"install_toolchain\",\"name\":\"Python\",\"winget_id\":\"Python.Python.3.12\"}\n"
             L"{\"tool\":\"check_updates\",\"name\":\"optional tool name, or leave empty for the full inventory\"}\n"
             L"Memory triggers: immediately update AI-notes.txt when the developer says to remember, always do this, "
@@ -12276,6 +12633,11 @@ static void Ai_DoSend(HWND hwnd)
             L"compile-and-repeat mode, ask for approval before running the script. "
             L"Inside compile-and-repeat, no extra script approval is needed. "
             L"Always delete the temporary script after it runs or fails.\n"
+            L"File deletion: use delete_file with the exact project-relative path. "
+            L"Never create a Python or batch script merely to delete a file. "
+            L"delete_file moves the file to the Windows Recycle Bin and requires "
+            L"the developer to confirm the deletion. If the developer asks for a "
+            L"deletion-only task, never emit apply_edit or modify another file.\n"
             L"Toolchain installs: if a script needs an unavailable interpreter or "
             L"build tool, emit install_toolchain with a recognized Winget package "
             L"id and ask the developer for approval outside compile-and-repeat. "

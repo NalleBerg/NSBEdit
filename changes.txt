@@ -1,6 +1,19 @@
 Latest Update: 21 December 2026 - 21.12.2026 (09:39)
 NSBEdit Version 2026.12.21.09 (Edition 5 ß)
 
+22 December 2026 Agent replay and focus continuation:
+- Repeated Agent tool calls no longer stop or refuse the workflow.
+- Repeated apply_edit mutations are checked against the live in-memory/disk file state.
+- If a repeated edit or AI-notes.txt update is already satisfied, the Agent receives an already-satisfied result and continues to the remaining task.
+- If a repeated mutation is not confirmed satisfied, it is blocked without rewriting and converted into a continuation result.
+- Repeated non-mutating tool calls are blocked and sent back as continuation evidence; the Agent uses another tool or proceeds to the remaining task.
+- Automatic turn/time checkpoints reset their counters and request recovery instead of stopping the Agent.
+- Replay detection, turn limits and time limits are recovery checkpoints, not terminal workflow stops.
+- The workflow continues toward clean build verification unless the developer presses Stop or explicitly rejects/approves a required approval step.
+- The live SpinnerDialog is marked WS_EX_NOACTIVATE and uses no-activate show/position calls.
+- Continue-and-repeat and Compile-once choices restore foreground to the main editor window instead of keeping the AI window in the foreground.
+- Automatic edit subtasks in Continue-and-repeat mode do not open another approval dialog.
+
 Undo dropdown popup fix:
 - CBN_DROPDOWN explicitly resizes the native ComboLBox to up to eight 48-pixel two-line entries.
 - Closed control height remains separate from popup height.
@@ -57,6 +70,19 @@ Plain-text and code font size:
 - Font normalization changes only style sizes; it no longer clears lexer styles or syntax colors.
 
 Next-session unresolved Agent loop issue:
+- Before an Agent transaction writes a new file to disk, NSBEdit asks one localized Yes/No confirmation for the transaction.
+- Confirmation is remembered once per transaction, so Continue and repeat does not repeatedly ask for the same disk-create operation.
+- New files remain in the open editor until Yes is selected; No cancels the disk write and build continuation.
+Temporary Agent scripts:
+- Unsaved .py/.bat/.ps1 files created in memory are now saved from the Agent transaction before run_script executes them.
+- .py and other recognized code extensions now open in Scintilla with the correct language lexer instead of plain RichEdit text.
+- In-memory Agent edits no longer foreground or activate the AI window.
+Disk create/delete confirmations and Recycle Bin:
+- The Norwegian create confirmation title is "Lagre filen til disken?" and the question is "Lagre filen(e) til disken nå?".
+- Create confirmations list the exact new filename(s), not only a generic request.
+- The Agent uses delete_file instead of creating a Python script to delete project files.
+- delete_file asks the localized confirmation and moves the file to the Windows Recycle Bin.
+- Deleted-file bytes are stored in the Agent transaction so Agent Undo restores the disk file and reopens it in the editor.
 - Open uses the native IFileOpenDialog instead of the legacy Explorer hook, restoring real title-bar controls and normal shell sizing.
 - File Open/Save dialogs no longer use the custom window hook that forced full-screen and hid title controls.
 - Native Explorer dialogs now provide minimize, maximize, resize and close controls and retain normal last-used shell sizing.

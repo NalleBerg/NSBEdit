@@ -823,3 +823,5 @@ PROJECT_MISSING_CONFIRM = Este proyecto no tiene ninguna carpeta asociada.\n\n¿
 PROJECT_DELETE_ENTRY = Eliminar entrada
 PROJECT_LOOKUP_DIRECTORY = Buscar carpeta
 PROJECT_LEAVE_AS_IS = Dejar como está
+AI_AGENT_CREATE_DISK_TITLE = ¿Escribir el archivo nuevo en el disco?
+AI_AGENT_CREATE_DISK_MSG = El Agent quiere crear uno o varios archivos nuevos del proyecto en el disco.\n\n¿Escribirlos en el disco ahora?

@@ -820,3 +820,5 @@ PROJECT_MISSING_CONFIRM = Цей проєкт не пов’язаний із п
 PROJECT_DELETE_ENTRY = Видалити пункт
 PROJECT_LOOKUP_DIRECTORY = Знайти папку
 PROJECT_LEAVE_AS_IS = Залишити як є
+AI_AGENT_CREATE_DISK_TITLE = Записати новий файл на диск?
+AI_AGENT_CREATE_DISK_MSG = Агент хоче створити один або кілька нових файлів проєкту на диску.\n\nЗаписати їх на диск зараз?

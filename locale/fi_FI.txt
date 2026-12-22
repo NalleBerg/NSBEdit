@@ -828,3 +828,5 @@ PROJECT_MISSING_CONFIRM = Tähän projektiin ei ole liitetty kansiota.\n\nPoiste
 PROJECT_DELETE_ENTRY = Poista valikkokohta
 PROJECT_LOOKUP_DIRECTORY = Etsi kansio
 PROJECT_LEAVE_AS_IS = Jätä ennalleen
+AI_AGENT_CREATE_DISK_TITLE = Kirjoitetaanko uusi tiedosto levylle?
+AI_AGENT_CREATE_DISK_MSG = Agentti haluaa luoda yhden tai useamman uuden projektitiedoston levylle.\n\nKirjoitetaanko ne levylle nyt?

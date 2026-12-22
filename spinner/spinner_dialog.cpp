@@ -276,7 +276,7 @@ void SpinnerDialog::CreateDialogWindow() {
     // above the owner window only and follows it to the background — it must not
     // sit on top of every other app.
     m_hDialog = CreateWindowExW(
-        WS_EX_DLGMODALFRAME,
+        WS_EX_DLGMODALFRAME | WS_EX_NOACTIVATE,
         L"SpinnerDialogClass",
         m_title.c_str(),
         WS_POPUP | WS_CAPTION,

@@ -804,3 +804,5 @@ PROJECT_MISSING_CONFIRM = Det här projektet har ingen mapp kopplad till sig.\n\
 PROJECT_DELETE_ENTRY = Ta bort menyalternativet
 PROJECT_LOOKUP_DIRECTORY = Leta upp mapp
 PROJECT_LEAVE_AS_IS = Lämna som det är
+AI_AGENT_CREATE_DISK_TITLE = Skriva ny fil till disk?
+AI_AGENT_CREATE_DISK_MSG = Agenten vill skapa en eller flera nya projektfiler på disken.\n\nSkriva dem till disken nu?
