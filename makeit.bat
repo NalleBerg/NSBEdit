@@ -58,7 +58,21 @@ echo [STEP_DONE 4/6]
 echo.
 
 :: ─────────────────────────────────────────────────────────────────────────────
-echo [STEP 5/6] cmark-gfm  --  vendored C sources  -^>  .o
+echo [STEP 5/8] nanosvg  --  nanosvg_impl.cpp  -^>  nanosvg_impl.o
+g++ -v -O2 -c nanosvg_impl.cpp -o nanosvg_impl.o
+@if !ERRORLEVEL! neq 0 ( echo [ERROR] nanosvg compile FAILED & exit /b 1 )
+echo [STEP_DONE 5/8]
+echo.
+
+:: ─────────────────────────────────────────────────────────────────────────────
+echo [STEP 5.5/8] FilePicker  --  FilePicker/filepicker.cpp  -^>  FilePicker/filepicker.o
+g++ -v -std=c++17 -O2 -Wall -municode -c FilePicker\filepicker.cpp -o FilePicker\filepicker.o
+@if !ERRORLEVEL! neq 0 ( echo [ERROR] FilePicker compile FAILED & exit /b 1 )
+echo [STEP_DONE 5.5/8]
+echo.
+
+:: ─────────────────────────────────────────────────────────────────────────────
+echo [STEP 6/8] cmark-gfm  --  vendored C sources  -^>  .o
 gcc -v -O2 -std=c99 -Ithird_party\cmark-gfm\src -c third_party\cmark-gfm\src\arena.c -o third_party\cmark-gfm\src\arena.o
 @if !ERRORLEVEL! neq 0 ( echo [ERROR] cmark-gfm arena compile FAILED & exit /b 1 )
 gcc -v -O2 -std=c99 -Ithird_party\cmark-gfm\src -c third_party\cmark-gfm\src\blocks.c -o third_party\cmark-gfm\src\blocks.o
@@ -113,11 +127,11 @@ gcc -v -O2 -std=c99 -Ithird_party\cmark-gfm\src -c third_party\cmark-gfm\src\utf
 @if !ERRORLEVEL! neq 0 ( echo [ERROR] cmark-gfm utf8 compile FAILED & exit /b 1 )
 gcc -v -O2 -std=c99 -Ithird_party\cmark-gfm\src -c third_party\cmark-gfm\src\xml.c -o third_party\cmark-gfm\src\xml.o
 @if !ERRORLEVEL! neq 0 ( echo [ERROR] cmark-gfm xml compile FAILED & exit /b 1 )
-echo [STEP_DONE 5/6]
+echo [STEP_DONE 6/8]
 echo.
 
 :: ─────────────────────────────────────────────────────────────────────────────
-echo [STEP 6/6] Compile ^& link  --  NSBEdit.cpp + all sources  -^>  NSBEdit.exe
+echo [STEP 7/8] Compile ^& link  --  NSBEdit.cpp + all sources  -^>  NSBEdit.exe
 g++ -v -std=c++17 -O2 -Wall -mwindows -municode ^
     -I. -Isqlite3 -Icurl\include -Ithird_party\cmark-gfm\src ^
     -DCURL_STATICLIB ^
@@ -143,8 +157,8 @@ g++ -v -std=c++17 -O2 -Wall -mwindows -municode ^
     third_party\cmark-gfm\src\references.o third_party\cmark-gfm\src\registry.o third_party\cmark-gfm\src\render.o ^
     third_party\cmark-gfm\src\scanners.o third_party\cmark-gfm\src\syntax_extension.o third_party\cmark-gfm\src\utf8.o ^
     third_party\cmark-gfm\src\xml.o ^
-    sqlite3\sqlite3.o curl\lib\quic_stubs.o NSBEdit.res ^
-    -lcomctl32 -lcomdlg32 -lshell32 -lole32 -luuid -luser32 -lgdi32 -lgdiplus -lwinspool -lmsimg32 -ldwmapi -luxtheme ^
+    sqlite3\sqlite3.o curl\lib\quic_stubs.o FilePicker\filepicker.o nanosvg_impl.o NSBEdit.res ^
+    -lcomctl32 -lcomdlg32 -lshell32 -lole32 -luuid -luser32 -lgdi32 -lgdiplus -lwinspool -lmsimg32 -ldwmapi -luxtheme -lshlwapi ^
     -Lscintilla_src\scintilla\bin -Llexilla_src\lexilla\bin -lscintilla -llexilla ^
     -limm32 -loleaut32 -ladvapi32 -lole32 -luuid -lwinmm ^
     -Lcurl\lib -lcurl -lssh2 -lssl -lcrypto -lz -lnghttp2 -lbrotlidec -lbrotlicommon -lpsl -lzstd ^
@@ -152,15 +166,15 @@ g++ -v -std=c++17 -O2 -Wall -mwindows -municode ^
     -static -static-libgcc -static-libstdc++ ^
     -o NSBEdit.exe
 @if !ERRORLEVEL! neq 0 ( echo. & echo [ERROR] Compile/link FAILED & exit /b 1 )
-echo [STEP_DONE 6/6]
+echo [STEP_DONE 7/8]
 echo.
 
 :: ─────────────────────────────────────────────────────────────────────────────
-echo [STEP 6/6] Package  --  zip release  +  prune to 3 zips
+echo [STEP 8/8] Package  --  zip release  +  prune to 3 zips
 powershell -NoProfile -File ".\pack.ps1"
 @if !ERRORLEVEL! neq 0 ( echo [ERROR] pack.ps1 FAILED & exit /b 1 )
 powershell -NoProfile -Command "Get-ChildItem zip\*.zip -File | Sort-Object LastWriteTime -Descending | Select-Object -Skip 3 | Remove-Item -Force; Get-ChildItem zip\*.zip -File | Sort-Object LastWriteTime -Descending | ForEach-Object { Write-Output \"  kept: $($_.Name)\" }"
-echo [STEP_DONE 6/6]
+echo [STEP_DONE 8/8]
 echo.
 
 :: ── Timer end + final banner ─────────────────────────────────────────────────

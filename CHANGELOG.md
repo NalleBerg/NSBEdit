@@ -1,5 +1,14 @@
 # Changelog
 
+## v2026.12.29.12 (Edition 5 ß II — FilePicker module redesign) - 29.12.2026 12:08
+- **FilePicker API completely redesigned.** Replaced complex wrapper functions and conflicting overloads with simple direct `Ne_PickFolder()` and `Ne_PickFile()` calls that take optional `PickerOptions` pointer.
+- **New PickerOptions structure.** Provides `PositionMode` enum (POS_ABSOLUTE, POS_CENTER_SCREEN, POS_CENTER_OWNER), `x`/`y` coordinates and `width`/`height` dimensions in pixels.
+- **Edge-aware positioning.** Dialogs are automatically adjusted to fit within screen boundaries; they never extend beyond the monitor work area.
+- **All calls updated.** Five `Ne_PickFolder()` calls in New Project dialog and Project menu now use 600x400 sizing and center-on-owner positioning, eliminating crash scenarios.
+- **Dialogs no longer crash.** Build succeeds, Open and Save As operations complete without crash (still using Windows default picker; custom UI pending next iteration).
+- **Comprehensive cross-project documentation.** `FilePicker/README.md` provides complete API reference with usage examples. `MyStyle/API/filepicker_API.txt` updated with v2.0 summary for future project reuse.
+- **Next milestone: custom folder picker.** Implement custom dialog UI without buttons, then add file filtering and UI enhancements.
+
 ## v2026.12.22.10 (Edition 5 ß II — Agent milestone) - 22.12.2026 10:41
 - **Edition 5 ß II milestone.** This release promotes the Agent runtime fixes into a beta-II milestone: replay recovery, delete-file support, disk confirmation, script execution and focus-preserving continuations.
 - **Agent deletion uses Recycle Bin.** The new `delete_file` tool confirms the exact target, moves it to the Windows Recycle Bin and records original bytes for Agent Undo restoration.

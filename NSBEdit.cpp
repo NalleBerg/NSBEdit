@@ -6,6 +6,7 @@
 #include "NSBEdit.h"
 #include "ne_agent_edits.h"
 #include "ne_version.h"
+#include "FilePicker/filepicker.h"
 #ifndef NE_UPDATE_CHANNEL
 #define NE_UPDATE_CHANNEL L"stable"
 #endif
@@ -40,6 +41,7 @@
 #include "ne_statusbar.h"
 #include "scroll/my_scrollbar_vscroll.h"
 #include "scroll/my_scrollbar_hscroll.h"
+#include "MyStyle/API/filepicker_api.h"
 #include "highlight/highlight.h"
 #include "checkbox.h"
 #include "regex_guide/regex_guide.h"
@@ -12939,21 +12941,22 @@ static void Ne_RebuildFtpMenu(HWND hwnd)
     }
 }
 
-// Prompt the user to pick a folder using Windows default picker.  Returns true and fills outPath on success.
-static bool Ne_PickFolder(HWND owner, const wchar_t* title, std::wstring& outPath)
-{
-    BROWSEINFOW bi = {};
-    bi.hwndOwner = owner;
-    bi.lpszTitle = title;
-    bi.ulFlags   = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE | BIF_EDITBOX;
-    LPITEMIDLIST pidl = SHBrowseForFolderW(&bi);
-    if (!pidl) return false;
-    wchar_t path[MAX_PATH] = {};
-    bool ok = SHGetPathFromIDListW(pidl, path) != FALSE;
-    CoTaskMemFree(pidl);
-    if (ok) outPath = path;
-    return ok && outPath[0];
-}
+// Prompt the user to pick a folder using NSBFilePicker custom dialog.  Returns true and fills outPath on success.
+// ============================================================================
+// FOLDER PICKER USAGE
+// ============================================================================
+// Simple syntax - no wrapper needed anymore!
+// Just call Ne_PickFolder directly with optional PickerOptions
+//
+// Examples:
+//   std::wstring folder;
+//   if (Ne_PickFolder(hwnd, L"Choose Folder", folder)) { }
+//
+//   PickerOptions opts = { POS_CENTER_OWNER, 0, 0, 500, 600 };
+//   if (Ne_PickFolder(hwnd, L"Choose Folder", folder, &opts)) { }
+// ============================================================================
+
+// (No static wrapper - use the functions from FilePicker/filepicker.h directly)
 
 // ── New Project dialog (Create New Project) ───────────────────────────────────
 // Collects Name / Parent folder / Type / Build command, shows a live full-path +
@@ -13277,9 +13280,12 @@ static LRESULT CALLBACK Ne_NewProjDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LP
         }
         if (code == BN_CLICKED) {
             if (id == IDC_NEWPROJ_BROWSE) {
-                std::wstring folder;
-                if (Ne_PickFolder(hwnd, Ls(L"NEWPROJ_PICK_PARENT"), folder)) {
+                static std::wstring s_lastParentPath;
+                std::wstring folder = s_lastParentPath;
+                PickerOptions opts = { POS_CENTER_OWNER, 0, 0, 600, 400 };
+                if (Ne_PickFolder(hwnd, Ls(L"NEWPROJ_PICK_PARENT"), folder, &opts)) {
                     SetWindowTextW(GetDlgItem(hwnd, IDC_NEWPROJ_PARENT), folder.c_str());
+                    s_lastParentPath = folder;
                     Ne_NewProjUpdatePreview(hwnd);
                 }
                 return 0;
@@ -13340,7 +13346,8 @@ static LRESULT CALLBACK Ne_NewProjDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LP
                 if (s_np.toolkit == L"qt6") {
                     static std::wstring s_lastQtPath;
                     std::wstring qt = s_lastQtPath;
-                    if (Ne_PickFolder(hwnd, Ls(L"NEWPROJ_PICK_QT"), qt)) {
+                    PickerOptions opts2 = { POS_CENTER_OWNER, 0, 0, 600, 400 };
+                    if (Ne_PickFolder(hwnd, Ls(L"NEWPROJ_PICK_QT"), qt, &opts2)) {
                         s_np.qtPath = qt;
                         s_lastQtPath = qt;
                     }
@@ -17924,7 +17931,8 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         // ── Project menu ──────────────────────────────────────────────────────
         if (wmId == IDM_PROJECT_ADD) {
             std::wstring folder;
-            if (Ne_PickFolder(hwnd, Ls(L"PROJECT_PICK_TITLE"), folder)) {
+            PickerOptions opts = { POS_CENTER_OWNER, 0, 0, 600, 400 };
+            if (Ne_PickFolder(hwnd, Ls(L"PROJECT_PICK_TITLE"), folder, &opts)) {
                 // Derive a display name from the last path component.
                 std::wstring name = folder;
                 size_t slash = name.find_last_of(L"\\/");
@@ -17969,7 +17977,8 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                         NeProjects_Delete(activeId);
                     } else if (choice == IDRETRY) {
                         std::wstring folder;
-                        if (Ne_PickFolder(hwnd, Ls(L"PROJECT_PICK_TITLE"), folder)) {
+                        PickerOptions opts = { POS_CENTER_OWNER, 0, 0, 600, 400 };
+                        if (Ne_PickFolder(hwnd, Ls(L"PROJECT_PICK_TITLE"), folder, &opts)) {
                             std::wstring name = folder;
                             size_t slash = name.find_last_of(L"\\/");
                             if (slash != std::wstring::npos && slash + 1 < name.size())
@@ -18012,7 +18021,8 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                         NeProjects_Delete(cur.id);
                     } else if (choice == IDRETRY) {
                         std::wstring folder;
-                        if (Ne_PickFolder(hwnd, Ls(L"PROJECT_PICK_TITLE"), folder)) {
+                        PickerOptions opts = { POS_CENTER_OWNER, 0, 0, 600, 400 };
+                        if (Ne_PickFolder(hwnd, Ls(L"PROJECT_PICK_TITLE"), folder, &opts)) {
                             std::wstring name = folder;
                             size_t slash = name.find_last_of(L"\\/");
                             if (slash != std::wstring::npos && slash + 1 < name.size())

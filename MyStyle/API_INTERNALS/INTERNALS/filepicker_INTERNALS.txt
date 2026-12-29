@@ -8,6 +8,30 @@ The caller supplies owner, mode, labels, initial/last folder and output buffers.
 Native controls are used only for address, folder list and file list data.
 Action buttons use BS_OWNERDRAW and dynamically measured localized text widths.
 
+Dependencies
+------------
+FilePicker requires the following toolbox components:
+- MyStyle/API/filepicker_api.h (API header)
+- MyStyle/my_scrollbar_vscroll.h (custom scrollbars)
+- tooltip/tooltip.h (tooltip system)
+- nanosvg.h, nanosvgrast.h, nanosvg_impl.cpp (SVG rendering)
+- resvg.h (reference SVG support header)
+- GDI+ (-lgdiplus link flag) for raster image preview
+- Windows Shell APIs (-lshlwapi, -lshell32, -lcomctl32 link flags)
+
+Build Integration
+-----------------
+1. Compile nanosvg_impl.cpp to nanosvg_impl.o (SVG rendering engine)
+   Command: g++ -O2 -c nanosvg_impl.cpp -o nanosvg_impl.o
+
+2. Compile FilePicker/filepicker.cpp as an object file
+   Command: g++ -std=c++17 -O2 -Wall -municode -c FilePicker/filepicker.cpp -o FilePicker/filepicker.o
+
+3. Link both .o files with main executable along with these libraries:
+   -lgdiplus -lcomctl32 -lcomdlg32 -lshell32 -lshlwapi -lole32 -luuid
+
+See NSBEdit/makeit.bat (STEP 5-7) or Img-Viewer/makeit.bat for reference implementation.
+
 File/folder modes
 -----------------
 selectFolder=false: list matching files and accept an existing selected/typed file.
@@ -43,7 +67,26 @@ Save As has no overwrite/suffix checkboxes. Prompt before overwrite and
 change-suffix behavior are always enabled. Existing destinations and
 suffix changes use the reusable MyStyle Yes/No confirmation dialog.
 
-Integration
------------
-Include MyStyle/API/filepicker_api.h, add filepicker.cpp to the build, then call
-NSBFilePickerOpen() with the application's owner window and localized labels.
+Integration Checklist
+---------------------
+✓ Copy nanosvg.h, nanosvgrast.h, nanosvg_impl.cpp, resvg.h from toolbox
+✓ Add #include "MyStyle/API/filepicker_api.h" to main source
+✓ Compile nanosvg_impl.cpp → nanosvg_impl.o
+✓ Compile FilePicker/filepicker.cpp → FilePicker/filepicker.o
+✓ Link both .o files + nanosvg_impl.o to final executable
+✓ Add -lgdiplus -lshlwapi -lcomctl32 to link flags
+✓ Call NSBFilePickerOpen() with localized NSBFilePickerLabels
+✓ Save/restore lastFolderOut for UX continuity
+✓ Test all three modes: Pick Folder, Open File, Save As
+
+Common Issues
+-------------
+- "undefined reference to `nsvgParseFromFile`": nanosvg_impl.o not linked
+- Dialog crashes on file selection: missing nanosvg_impl.o or stale .o file
+- Blank text in dialog: NSBFilePickerLabels not filled (use Ls() for localization)
+- Filter dropdown empty: filters array not passed or filterCount is 0
+
+Integration Examples
+--------------------
+See NSBEdit.cpp line 42 for #include example.
+See NSBEdit/MyStyle/FilePicker_Integration_Recipe.md for detailed usage patterns.

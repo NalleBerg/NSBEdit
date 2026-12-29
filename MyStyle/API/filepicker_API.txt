@@ -1,62 +1,113 @@
-NSBFilePicker API
-=================
+NSBFilePicker API (v2.0 - Simplified)
+======================================
 
 Files:
-- MyStyle/API/filepicker_api.h
-- FilePicker/filepicker.cpp
+- FilePicker/filepicker.h – Public API
+- FilePicker/filepicker.cpp – Implementation
+- FilePicker/README.md – Full usage guide
 
 Purpose:
-Reusable custom Win32 file/folder picker for MyStyle applications.
-The caller owns all localization, initial-folder and last-folder persistence.
+Lightweight custom Win32 folder and file picker dialog for Windows applications.
+Replaces OS native dialogs with a simple, controllable interface.
 
-API:
+Build Integration:
+To use FilePicker in a new application:
 
-void NSBFilePickerFillEnglishLabels(NSBFilePickerLabels* labels);
-BOOL NSBFilePickerOpen(NSBFilePickerOptions* options);
+1. Copy from toolbox:
+   - FilePicker/ folder (filepicker.h, filepicker.cpp, README.md)
 
-Modes:
-- selectFolder == FALSE: choose a file.
-- selectFolder == TRUE: choose a folder.
-- saveAs == TRUE: Save As mode; the caller supplies an initial filename and
-  one or more destination filters.
+2. Update build script (e.g. makeit.bat):
+   
+   Step A: Compile FilePicker/filepicker.cpp
+      g++ -std=c++17 -O2 -Wall -municode -c FilePicker\filepicker.cpp \
+          -o FilePicker\filepicker.o
 
-Options:
-- owner: modal owner window.
-- initialFolder: starting folder for this invocation.
-- lastFolder: caller-restored previous folder.
-- selectedPath/selectedPathCch: returned file or folder path.
-- lastFolderOut/lastFolderOutCch: folder to persist by the calling app.
-- lastWidth/lastHeight: caller-restored picker size.
-- lastWidthOut/lastHeightOut: caller-owned values updated with the closed size.
-- sizeColumn: localized label for the file-size column.
-- filter: display and pattern text, for example
-  "All Supported Images (*.svg;*.png;*.jpg)".
-- previewDimensions/previewFormat/previewDpi: localized labels used by the
-  preview metadata pane. It reports dimensions, format and DPI when available.
-- saveAs: set TRUE to use Save As behavior instead of Open/File mode.
-- initialFileName/defaultExtension: initial filename and fallback suffix.
-- promptOverwrite/changeSuffix: always-on safeguards in Save As mode.
-  Existing destinations always trigger the localized MyStyle Yes/No
-  confirmation before overwriting. Changing the suffix from the selected
-  filter also triggers a localized MyStyle Yes/No suffix-change confirmation.
-- filters/ filterCount: optional localized filter entries. Each entry has a
-  label for the dropdown and a semicolon-separated patterns string.
-  The first entry is selected by default. One entry may contain multiple
-  patterns (for example "All Supported Images": "*.svg;*.png;*.jpg"),
-  and another entry may contain one pattern (for example "PNG Images": "*.png").
-- Caller apps should build the filter entries in their locale layer and pass
-  the already-localized labels to the picker.
-- labels: complete caller-provided localized labels.
-- labels.home: localized text for the Home toolbar button.
+   Step B: Link main executable with FilePicker object and required libraries:
+      g++ main.o ... FilePicker\filepicker.o ... \
+          -lcomctl32 -lshell32 -lshlwapi -lole32 -luuid
+
+3. In main source file:
+   #include "FilePicker/filepicker.h"
+
+4. Call Ne_PickFolder() or Ne_PickFile() with the desired options.
+
+API Functions:
+
+bool Ne_PickFolder(HWND hwnd, const wchar_t* title, std::wstring& outPath, 
+                   const PickerOptions* opts = nullptr);
+
+   Opens a folder selection dialog.
+   
+   Parameters:
+   - hwnd: Parent window handle (can be nullptr).
+   - title: Dialog title (localized by caller).
+   - outPath: Reference to std::wstring receiving selected path on success.
+   - opts: Optional PickerOptions pointer for positioning and sizing.
+   
+   Returns: true if folder selected, false if cancelled.
+
+bool Ne_PickFile(HWND hwnd, const wchar_t* title, std::wstring& outPath,
+                 const PickerOptions* opts = nullptr);
+
+   Opens a file selection dialog.
+   
+   Parameters: Same as Ne_PickFolder.
+   Returns: true if file selected, false if cancelled.
+
+PickerOptions Structure:
+
+   struct PickerOptions {
+       PositionMode posMode;  // Positioning mode
+       int x, y;              // Coordinates (absolute mode only)
+       int width, height;     // Dialog size in pixels
+   };
+
+   Position Modes:
+   - POS_ABSOLUTE: Place at (x, y) coordinates
+   - POS_CENTER_SCREEN: Center on screen (x, y ignored)
+   - POS_CENTER_OWNER: Center on parent window (x, y ignored)
+   
+   All positions are edge-aware: dialog never extends beyond screen bounds.
+
+Usage Examples:
+
+   // Simple folder picker with default positioning:
+   std::wstring folder;
+   if (Ne_PickFolder(hwnd, L"Select Folder", folder)) {
+       // Process 'folder'
+   }
+
+   // Folder picker, centered on parent, 600x400:
+   std::wstring folder;
+   PickerOptions opts = { POS_CENTER_OWNER, 0, 0, 600, 400 };
+   if (Ne_PickFolder(hwnd, L"Select Project", folder, &opts)) {
+       // Process 'folder'
+   }
+
+   // Folder picker at absolute coordinates 100,150, size 500x600:
+   std::wstring folder;
+   PickerOptions opts = { POS_ABSOLUTE, 100, 150, 500, 600 };
+   if (Ne_PickFolder(hwnd, L"Browse", folder, &opts)) {
+       // Process 'folder'
+   }
+
+   // Folder picker, centered on screen, 650x500:
+   std::wstring folder;
+   PickerOptions opts = { POS_CENTER_SCREEN, 0, 0, 650, 500 };
+   if (Ne_PickFolder(hwnd, L"Open", folder, &opts)) {
+       // Process 'folder'
+   }
 
 Rules:
-- The picker is owner-draw for action buttons and i18n-safe.
-- Address, folder and file views may use native LISTVIEW/EDIT controls.
-- The caller is responsible for saving lastFolderOut.
-- The caller is responsible for locale loading and label strings.
-- The file mode only accepts existing files matching the supplied filter.
-- The folder mode does not require a filename.
-- Save As always starts with the opened/source filename and applies the
-  selected filter suffix when the user confirms the suffix change.
-- Save As overwrite and suffix confirmations use the MyStyle owner-drawn
-  dialog style, never native MessageBoxW prompts.
+- Caller owns all localization; pass localized title strings.
+- Caller owns path persistence; Ne_PickFolder does not remember last folder.
+- Dialog is modeless but functions as modal to the parent window.
+- Returns immediately on user action (selection or cancellation).
+- Sizes are in pixels; positioning is edge-aware for screen boundaries.
+- Thread-safe if each call uses distinct HWND contexts.
+
+History:
+- v2.0 (current): Simplified API with direct calls, PickerOptions structure,
+  edge-aware positioning. No static wrappers needed.
+- v1.0: Initial complex implementation with file filters and multiple modes.
+

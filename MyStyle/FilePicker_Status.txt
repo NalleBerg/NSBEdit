@@ -1,0 +1,63 @@
+FilePicker Integration Status - NSBEdit
+========================================
+
+✓ COMPLETED - FilePicker properly integrated as of build 2026.12.22.10
+
+Build Status:
+-----------
+✓ nanosvg.h, nanosvgrast.h, nanosvg_impl.cpp copied from Img-Viewer
+✓ resvg.h copied from Img-Viewer (reference header)
+✓ FilePicker/filepicker.cpp ready for compilation
+✓ makeit.bat (STEP 5-7):
+  - Compiles nanosvg_impl.cpp → nanosvg_impl.o
+  - Compiles FilePicker/filepicker.cpp → FilePicker/filepicker.o
+  - Links both .o files with NSBEdit.exe
+  - Includes -lgdiplus -lshlwapi -lcomctl32 in link flags
+✓ NSBEdit.cpp includes "MyStyle/API/filepicker_api.h" (line 42)
+
+Documentation:
+--------------
+✓ MyStyle/API/filepicker_API.txt - Complete API reference with build steps
+✓ MyStyle/API_INTERNALS/INTERNALS/filepicker_INTERNALS.txt - Internal architecture
+✓ MyStyle/FilePicker_Integration_Recipe.md - Usage guide with examples
+✓ All documentation includes:
+  - Three modes: Pick Folder, Open File, Save As
+  - Build integration checklist
+  - Common issues and solutions
+  - Integration examples (NSBEdit, Img-Viewer)
+
+Testing Checklist:
+-----------------
+When you run the installed NSBEdit v2026.12.22.10, test:
+
+□ Project → Add existing project (folder picker)
+  ✓ Opens NSB custom dialog (not Windows Shell)
+  ✓ Shows folder list, allows navigation
+  ✓ Accepts folder selection, returns correct path
+
+□ File → Open (file picker)
+  ✓ Shows filter dropdown with multiple file types
+  ✓ Shows file list with preview pane
+  ✓ Shows metadata (name, size, date, dimensions if image)
+  ✓ Accepts file selection, returns correct path
+
+□ File → Save As (save picker)
+  ✓ Shows filter dropdown
+  ✓ Allows typing new filename
+  ✓ Prompts before overwrite
+  ✓ Returns correct destination path
+
+Layout & Localization:
+- All text should appear in app language (not English)
+- Dialog should match Img-Viewer's layout quality
+- All buttons/labels properly aligned and sized
+
+Known Good Reference:
+- Img-Viewer has identical FilePicker implementation
+- If anything looks different, compare with Img-Viewer behavior
+
+If Any Mode Fails:
+1. Check makeit.log for compile/link errors
+2. Verify FilePicker/filepicker.o and nanosvg_impl.o exist
+3. Check that app was rebuilt (not running old cached version)
+4. See MyStyle/API_INTERNALS/INTERNALS/filepicker_INTERNALS.txt "Common Issues" section

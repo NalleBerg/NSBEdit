@@ -1,6 +1,18 @@
 <h2 style="text-align: center; background-color: #e8f4f8; padding: 15px; border-radius: 5px; margin-bottom: 20px;"><span style="color: #0066cc;">&#x1F4DD; NSBEdit &mdash; Standalone RTF Notepad and Programming Editor</span></h2>
 <h3 style="text-align: center;">&nbsp;</h3>
-<p style="text-align: center; font-size: 14px; color: #666; margin-bottom: 30px;"><strong>Latest Update:</strong> 22 December 2026 &mdash; 22.12.2026 (10:41)<br />Lightweight portable RTF notepad and programming editor for Windows. Drop the exe anywhere and run.</p>
+<p style="text-align: center; font-size: 14px; color: #666; margin-bottom: 30px;"><strong>Latest Update:</strong> 29 December 2026 &mdash; 29.12.2026 (12:08)<br />Lightweight portable RTF notepad and programming editor for Windows. Drop the exe anywhere and run.</p>
+
+<h3 style="text-align: center;"><span style="color: #ff0000;">NSBEdit Version 2026.12.29.12 (Edition 5 &szlig; II &mdash; FilePicker module redesign)</span></h3>
+<p><strong>FilePicker API v2.0 and dialog stability (29.12.2026 12:08):</strong></p>
+<ul>
+<li><strong>FilePicker module completely redesigned.</strong> Replaced complex wrapper functions and conflicting overloads with simple direct <code>Ne_PickFolder()</code> and <code>Ne_PickFile()</code> calls.</li>
+<li><strong>New PickerOptions structure.</strong> <code>PositionMode</code> enum (POS_ABSOLUTE, POS_CENTER_SCREEN, POS_CENTER_OWNER), <code>x</code>/<code>y</code> coordinates, <code>width</code>/<code>height</code> dimensions in pixels.</li>
+<li><strong>Edge-aware positioning.</strong> Dialogs never extend beyond screen boundaries; positions are automatically adjusted to fit within the monitor work area.</li>
+<li><strong>All calls updated.</strong> Five <code>Ne_PickFolder()</code> calls in New Project dialog and Project menu now use 600x400 sizing and center-on-owner positioning.</li>
+<li><strong>Dialogs no longer crash.</strong> Build succeeds, Open and Save As operations complete without crash (still using Windows default picker, custom UI pending).</li>
+<li><strong>Comprehensive documentation.</strong> <code>FilePicker/README.md</code> provides complete API reference with examples; <code>MyStyle/API/filepicker_API.txt</code> updated with v2.0 summary for cross-project reference.</li>
+<li><strong>Next milestone:</strong> Implement custom folder picker dialog UI without buttons, then enhance with file filtering and UI improvements.</li>
+</ul>
 
 <h3 style="text-align: center;"><span style="color: #ff0000;">NSBEdit Version 2026.12.22.10 (Edition 5 &szlig; II &mdash; Agent milestone)</span></h3>
 <p><strong>Agent deletion, continuity and operation-log milestone (22.12.2026 10:41):</strong></p>

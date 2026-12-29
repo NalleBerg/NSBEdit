@@ -1,5 +1,16 @@
-Latest Update: 22 December 2026 - 22.12.2026 (10:41)
-NSBEdit Version 2026.12.22.10 (Edition 5 ß II)
+Latest Update: 29 December 2026 - 29.12.2026 (12:08)
+NSBEdit Version 2026.12.29.12 (Edition 5 ß II)
+
+Edition 5 ß II milestone - 29 December 2026 - 29.12.2026 (12:08):
+- FilePicker module completely redesigned with simplified API.
+- Direct Ne_PickFolder() and Ne_PickFile() calls replace previous complex wrappers.
+- New PickerOptions structure provides positioning (absolute, center-screen, center-owner) and sizing.
+- Position mode awareness prevents dialogs from extending beyond screen boundaries.
+- All project calls updated to use new API with proper size configuration (600x400 pixels).
+- Build succeeds; dialogs no longer crash on Open/Save As - still Windows default picker, but no crashes.
+- Next iteration: implement custom UI for folder picker with no buttons, then enhance with features.
+- Comprehensive API documentation in FilePicker/README.md.
+- MyStyle/API/filepicker_API.txt updated with v2.0 simplified API.
 
 Edition 5 ß II milestone - 22 December 2026 - 22.12.2026 (10:41):
 - NSBEdit is now prepared and documented as Edition 5 ß II.
