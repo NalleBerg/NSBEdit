@@ -190,7 +190,7 @@ enum class NeEncoding {
 #define IDM_LANG_BASE        600  // Language menu: 600..600+NE_LANG_COUNT-1
 #define IDM_FTP_CONNECT_BASE 700  // FTP menu: profile entries 700..799
 #define IDM_LOCALE_BASE      800  // GUI language menu: locale entries 800..899
-#define IDM_PROJECT_ADD      142  // Project menu: "Add project..."
+#define IDM_PROJECT_ADD      146  // Project menu: "Add existing project..."
 #define IDM_PROJECT_REMOVE   143  // Project menu: "Remove current project"
 #define IDM_PROJECT_NONE     144  // Project menu: "(No project)"
 #define IDM_PROJECT_NEW      145  // Project menu: "New project..." (dev-gated: proj_new_dev)
@@ -12939,7 +12939,7 @@ static void Ne_RebuildFtpMenu(HWND hwnd)
     }
 }
 
-// Prompt the user to pick a folder.  Returns true and fills outPath on success.
+// Prompt the user to pick a folder using Windows default picker.  Returns true and fills outPath on success.
 static bool Ne_PickFolder(HWND owner, const wchar_t* title, std::wstring& outPath)
 {
     BROWSEINFOW bi = {};

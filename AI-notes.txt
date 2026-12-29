@@ -1,0 +1,15 @@
+Always use makeit.bat to compile
+Use .\MyStyle to check how things are done.
+Once an edit compile fine and the user has tested it and it works, update the files in .\MyStyle
+Index file in .\MyStyle: API-list.txt
+
+You are on a Windows environment. Direcories aree separated with \
+
+[Build settings]
+Build mode: script
+Build method/file/command: makeit.bat
+Compiler: g++
+Compiler path: C:\mingw64\bin\g++.exe
+Git remote: https://github.com/NalleBerg/NSBEdit
+Git push policy: ask
+[End build settings]

@@ -1,0 +1,62 @@
+NSBFilePicker API
+=================
+
+Files:
+- MyStyle/API/filepicker_api.h
+- FilePicker/filepicker.cpp
+
+Purpose:
+Reusable custom Win32 file/folder picker for MyStyle applications.
+The caller owns all localization, initial-folder and last-folder persistence.
+
+API:
+
+void NSBFilePickerFillEnglishLabels(NSBFilePickerLabels* labels);
+BOOL NSBFilePickerOpen(NSBFilePickerOptions* options);
+
+Modes:
+- selectFolder == FALSE: choose a file.
+- selectFolder == TRUE: choose a folder.
+- saveAs == TRUE: Save As mode; the caller supplies an initial filename and
+  one or more destination filters.
+
+Options:
+- owner: modal owner window.
+- initialFolder: starting folder for this invocation.
+- lastFolder: caller-restored previous folder.
+- selectedPath/selectedPathCch: returned file or folder path.
+- lastFolderOut/lastFolderOutCch: folder to persist by the calling app.
+- lastWidth/lastHeight: caller-restored picker size.
+- lastWidthOut/lastHeightOut: caller-owned values updated with the closed size.
+- sizeColumn: localized label for the file-size column.
+- filter: display and pattern text, for example
+  "All Supported Images (*.svg;*.png;*.jpg)".
+- previewDimensions/previewFormat/previewDpi: localized labels used by the
+  preview metadata pane. It reports dimensions, format and DPI when available.
+- saveAs: set TRUE to use Save As behavior instead of Open/File mode.
+- initialFileName/defaultExtension: initial filename and fallback suffix.
+- promptOverwrite/changeSuffix: always-on safeguards in Save As mode.
+  Existing destinations always trigger the localized MyStyle Yes/No
+  confirmation before overwriting. Changing the suffix from the selected
+  filter also triggers a localized MyStyle Yes/No suffix-change confirmation.
+- filters/ filterCount: optional localized filter entries. Each entry has a
+  label for the dropdown and a semicolon-separated patterns string.
+  The first entry is selected by default. One entry may contain multiple
+  patterns (for example "All Supported Images": "*.svg;*.png;*.jpg"),
+  and another entry may contain one pattern (for example "PNG Images": "*.png").
+- Caller apps should build the filter entries in their locale layer and pass
+  the already-localized labels to the picker.
+- labels: complete caller-provided localized labels.
+- labels.home: localized text for the Home toolbar button.
+
+Rules:
+- The picker is owner-draw for action buttons and i18n-safe.
+- Address, folder and file views may use native LISTVIEW/EDIT controls.
+- The caller is responsible for saving lastFolderOut.
+- The caller is responsible for locale loading and label strings.
+- The file mode only accepts existing files matching the supplied filter.
+- The folder mode does not require a filename.
+- Save As always starts with the opened/source filename and applies the
+  selected filter suffix when the user confirms the suffix change.
+- Save As overwrite and suffix confirmations use the MyStyle owner-drawn
+  dialog style, never native MessageBoxW prompts.

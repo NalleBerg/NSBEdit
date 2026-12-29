@@ -3,3 +3,5 @@ Disk-create/delete confirmations: remain NSBEdit implementation tasks.
 Operation log: remain an NSBEdit fix.
 Build retry flow: remain an NSBEdit fix.
 Verification: includes both Img-Viewer and NSBEdit runtime testing.
+
+Saerc in AI Op-log

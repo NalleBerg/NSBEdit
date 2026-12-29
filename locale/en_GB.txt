@@ -69,7 +69,7 @@ AI_MODEL_CHECK_FAILED_SIMPLE = Model %s could not be checked.
 AI_MODEL_CHECK_FAILED = Model %s could not be checked:
 AI_MODEL_CHECK_ALL_DONE = All models are now up to date! ✓
 AI_MODEL_CHECK_FINISHED_ERROR = Model check finished with errors.
-AI_LOG_NO_PROJECT = No active project — add one via Project → Add project so the AI can read and search your files.
+AI_LOG_NO_PROJECT = No active project — add one via Project → Add existing project so the AI can read and search your files.
 AI_SEARCH_FOR = 🔎 Searching project files for: %s
 AI_SEARCH_SCANNING = 🔎 Searching project files… (%s)
 AI_SEARCH_DONE = 🔎 Searched %s files — %s matches
@@ -646,7 +646,7 @@ CREDITS_OLLAMA     = Ollama is an open-source local AI runtime. NSBEdit uses it 
 
 # ── Project (AI workspace) ────────────────────────────────────────────────────
 MENU_PROJECT         = Project
-PROJECT_ADD          = Add project...
+PROJECT_ADD          = Add existing project...
 PROJECT_NEW          = Create new project...
 PROJECT_REMOVE       = Remove current project
 PROJECT_NONE         = (No project)

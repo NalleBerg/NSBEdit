@@ -1,0 +1,49 @@
+FilePicker Internal Notes
+=========================
+
+Architecture
+------------
+FilePicker/filepicker.cpp is a reusable custom Win32 modal dialog.
+The caller supplies owner, mode, labels, initial/last folder and output buffers.
+Native controls are used only for address, folder list and file list data.
+Action buttons use BS_OWNERDRAW and dynamically measured localized text widths.
+
+File/folder modes
+-----------------
+selectFolder=false: list matching files and accept an existing selected/typed file.
+selectFolder=true: hide filename/filter controls and accept the current folder.
+saveAs=true: use the same layout as file mode with Save As title and labels,
+start with initialFileName, apply filter suffix changes, and return the exact
+destination path.
+
+Persistence
+-----------
+The picker never owns application settings. It writes the last visited folder
+to lastFolderOut; the calling application persists and restores that value.
+
+Filter dropdown
+---------------
+The caller may supply NSBFilePickerFilter entries through filters/filterCount.
+Each entry contains a localized label and semicolon-separated wildcard patterns.
+The first entry is the default; a multi-pattern entry is one dropdown line
+(for example All Supported Images), while single-pattern entries are separate
+lines (for example PNG Images). When the selection changes, filterSpec is
+updated and the file list is reloaded.
+
+Preview and metadata
+--------------------
+File mode has a right-side preview pane and a lower metadata pane. Selection
+changes update both. Raster images use GDI+, SVG and SVGZ use NanoSVG rasterization.
+Metadata is generic: name, size and modified time; image files additionally
+report dimensions, format and DPI when available.
+
+Save As safeguards
+------------------
+Save As has no overwrite/suffix checkboxes. Prompt before overwrite and
+change-suffix behavior are always enabled. Existing destinations and
+suffix changes use the reusable MyStyle Yes/No confirmation dialog.
+
+Integration
+-----------
+Include MyStyle/API/filepicker_api.h, add filepicker.cpp to the build, then call
+NSBFilePickerOpen() with the application's owner window and localized labels.
