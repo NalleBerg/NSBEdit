@@ -1,14 +1,14 @@
-NSBFilePicker API (v2.0 - Simplified)
-======================================
+NSBEdit Folder/FilePicker API
+=============================
 
 Files:
 - FilePicker/filepicker.h – Public API
 - FilePicker/filepicker.cpp – Implementation
-- FilePicker/README.md – Full usage guide
+- FilePicker/SIMPLE_USAGE.md – Usage examples
 
 Purpose:
-Lightweight custom Win32 folder and file picker dialog for Windows applications.
-Replaces OS native dialogs with a simple, controllable interface.
+Provide a small, direct Win32 folder/file picker API that applications can call
+without COM setup or wrapper objects.
 
 Build Integration:
 To use FilePicker in a new application:
@@ -46,10 +46,11 @@ bool Ne_PickFolder(HWND hwnd, const wchar_t* title, std::wstring& outPath,
    
    Returns: true if folder selected, false if cancelled.
 
-bool Ne_PickFile(HWND hwnd, const wchar_t* title, std::wstring& outPath,
+bool Ne_PickFile(HWND hwnd, const wchar_t* title, const wchar_t* filters,
+                 std::wstring& outPath, bool saveAs = false,
                  const PickerOptions* opts = nullptr);
 
-   Opens a file selection dialog.
+   Opens a native Open or Save As dialog.
    
    Parameters: Same as Ne_PickFolder.
    Returns: true if file selected, false if cancelled.
@@ -57,13 +58,13 @@ bool Ne_PickFile(HWND hwnd, const wchar_t* title, std::wstring& outPath,
 PickerOptions Structure:
 
    struct PickerOptions {
-       PositionMode posMode;  // Positioning mode
+       PickerPosition posMode; // Positioning mode
        int x, y;              // Coordinates (absolute mode only)
        int width, height;     // Dialog size in pixels
    };
 
    Position Modes:
-   - POS_ABSOLUTE: Place at (x, y) coordinates
+   - POS_CUSTOM: Place at (x, y) coordinates
    - POS_CENTER_SCREEN: Center on screen (x, y ignored)
    - POS_CENTER_OWNER: Center on parent window (x, y ignored)
    

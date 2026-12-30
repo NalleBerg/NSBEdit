@@ -1,20 +1,19 @@
 NSBEdit resume handoff
-Written: 2026-12-29
+Written: 2026-12-30
 Repository: NalleBerg/NSBEdit
 Branch: main
 
-CURRENT ACHIEVEMENT 2026-12-29
-- Release version: 2026.12.29.12 (beta), Edition 5 ß II.
-- FilePicker API completely redesigned from complex wrappers to simple direct calls.
-- New PickerOptions struct: posMode (POS_ABSOLUTE, POS_CENTER_SCREEN, POS_CENTER_OWNER), x, y, width, height.
-- All five Ne_PickFolder() calls in NSBEdit.cpp updated with 600x400 sizing and POS_CENTER_OWNER positioning.
-- Removed duplicate static wrapper function and conflicting overloads that caused compilation errors.
-- Build succeeds (NSBEdit.exe 19MB, compiled 2026-12-29 12:00).
-- Dialogs no longer crash - still using Windows default folder picker, no custom UI yet.
-- Comprehensive API documentation: FilePicker/README.md (complete usage guide), MyStyle/API/filepicker_API.txt (v2.0 summary).
-- Position mode awareness prevents dialogs from extending beyond screen boundaries.
-- Thread-safe if each call uses distinct HWND contexts.
-- Next session: Implement custom folder picker UI (no buttons initially).
+CURRENT ACHIEVEMENT 2026-12-30
+- Release version: 2026.12.30.10 (beta), Edition 5 ß II.
+- FolderPicker milestone is complete: custom DPI-aware Win32 folder dialog with address bar, folder icons, navigation toolbar, localized MyStyle tooltips, edge-aware monitor work-area positioning and owner-drawn green Select/red Cancel buttons.
+- The three shell32 toolbar icons use 146 (Up), 296 (New Folder) and 238 (Refresh); Home uses Segoe UI Emoji and is fully localized.
+- Folder navigation works by double-click and address-bar Enter. Right-click a folder for localized Rename and Delete operations; Delete uses the Windows Recycle Bin and refreshes the list.
+- Selecting an existing folder in Project -> Add existing project now derives the folder name and opens a localized project-name input dialog with that name prefilled. The developer may choose a different project display name.
+- Ne_PickFolder() supports POS_CENTER_SCREEN, POS_CENTER_OWNER and POS_CUSTOM, arbitrary logical sizes, DPI scaling and edge clamping.
+- Ne_PickFile() remains a reliable native Open/Save As implementation until the next custom file-dialog milestone.
+- All 14 bundled locales include the picker labels/tooltips; Cancel uses the existing localized BTN_CANCEL key.
+- The direct ListView context menu is implemented through a window subclass.
+- Next milestone: replace the remaining native Open/Save As dialogs with a custom Img-Viewer-style file dialog, then move to the file list, filter dropdown and preview panes incrementally.
 
 PREVIOUS ACHIEVEMENT 2026-12-22
 - Release version: 2026.12.22.10 (beta), Edition 5 ß II.

@@ -13,7 +13,7 @@ if (-not $version) { throw "Could not read version from curver.txt" }
 
 $timestamp = Get-Date -Format 'HH-mm-ss'
 $zipStamp = Get-Date -Format 'yyyyMMdd-HH-mm-ss'
-$zipName = "NSBEdit_v${version}_$zipStamp.zip"
+$zipName = "NSBEdit_v${version}_FolderPicker_$zipStamp.zip"
 $folderName = "NSBEdit-$timestamp"
 $stagingRoot = "$PSScriptRoot\_pack_staging"
 $stagingDir = Join-Path $stagingRoot $folderName

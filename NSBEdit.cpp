@@ -10779,53 +10779,10 @@ static bool Ne_LoadPathIntoEditor(HWND hwnd, const std::wstring& path, bool acti
 
 static bool Ne_ModernOpenDialog(HWND owner, std::wstring& outPath)
 {
-    HRESULT hr = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
-    bool ownedCom = SUCCEEDED(hr);
-    IFileOpenDialog* dlg = NULL;
-    hr = CoCreateInstance(CLSID_FileOpenDialog, NULL, CLSCTX_INPROC_SERVER,
-                          IID_PPV_ARGS(&dlg));
-    if (FAILED(hr) || !dlg) {
-        if (ownedCom) CoUninitialize();
-        return false;
-    }
-
-    DWORD options = 0;
-    dlg->GetOptions(&options);
-    dlg->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST |
-                    FOS_PATHMUSTEXIST);
-    dlg->SetTitle(Ls(L"DLG_OPEN"));
-
-    COMDLG_FILTERSPEC filters[3] = {};
-    filters[0].pszName = L"All files";
-    filters[0].pszSpec = L"*.*";
-    filters[1].pszName = L"Text files";
-    filters[1].pszSpec = L"*.txt";
-    filters[2].pszName = L"NSBEdit documents";
-    filters[2].pszSpec = L"*.rtf;*.txt";
-    dlg->SetFileTypes(3, filters);
-    dlg->SetFileTypeIndex(1);
-
-    hr = dlg->Show(owner);
-    if (SUCCEEDED(hr)) {
-        IShellItem* item = NULL;
-        hr = dlg->GetResult(&item);
-        if (SUCCEEDED(hr) && item) {
-            PWSTR psz = NULL;
-            hr = item->GetDisplayName(SIGDN_FILESYSPATH, &psz);
-            if (SUCCEEDED(hr) && psz) {
-                outPath = psz;
-                CoTaskMemFree(psz);
-                item->Release();
-                dlg->Release();
-                if (ownedCom) CoUninitialize();
-                return true;
-            }
-            item->Release();
-        }
-    }
-    dlg->Release();
-    if (ownedCom) CoUninitialize();
-    return false;
+    PickerOptions opts(POS_CENTER_OWNER, 0, 0, 600, 400);
+    return Ne_PickFile(owner, Ls(L"DLG_OPEN"),
+                       L"NSBEdit documents|*.rtf;*.txt|Text files|*.txt|All files|*.*",
+                       outPath, false, &opts);
 }
 
 static void Ne_Open(HWND hwnd)
@@ -11078,28 +11035,15 @@ static bool Ne_SaveToPath(HWND hwnd, const std::wstring& path)
 
 static bool Ne_SaveAs(HWND hwnd)
 {
-    wchar_t path[MAX_PATH] = {};
+    std::wstring path;
     NeTabDoc* doc = NeTabs_GetActiveDoc(hwnd);
     if (doc && !doc->path.empty())
-        wcsncpy_s(path, doc->path.c_str(), _TRUNCATE);
+        path = doc->path;
 
-    OPENFILENAMEW ofn = {}; ofn.lStructSize = sizeof(ofn);
-    ofn.hwndOwner   = hwnd;
-    auto filtSave = Ne_Filter(L"FILTER_SAVEAS");
-    ofn.lpstrFilter = filtSave.c_str();
-    ofn.lpstrFile   = path;
-    ofn.nMaxFile    = MAX_PATH;
-    // A new, non-converted document is plain text: default it to .txt and
-    // preselect the Text filter. Only a document that is actually RTF (converted
-    // via Convert → Add formatting, or an opened .rtf) defaults to .rtf.
-    // FILTER_SAVEAS order is 1=RTF, 2=Text, 3=All.
-    bool docIsRtf = Ne_DocIsRtf(doc);
-    ofn.lpstrDefExt  = docIsRtf ? L"rtf" : L"txt";
-    ofn.nFilterIndex = docIsRtf ? 1 : 2;
-    ofn.Flags       = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
-    ofn.lpstrTitle  = Ls(L"DLG_SAVEAS");
-    Ne_EnableFileDialogControls(ofn);
-    if (!GetSaveFileNameW(&ofn)) return false;
+    PickerOptions opts(POS_CENTER_OWNER, 0, 0, 600, 400);
+    if (!Ne_PickFile(hwnd, Ls(L"DLG_SAVEAS"),
+                     L"NSBEdit documents|*.rtf;*.txt|Text files|*.txt|All files|*.*",
+                     path, true, &opts)) return false;
 
     // Remember whether the tab was using RichEdit (RTF) before the save.
     bool wasRtfTab = doc && doc->hEdit && IsWindowVisible(doc->hEdit);
@@ -17931,13 +17875,22 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         // ── Project menu ──────────────────────────────────────────────────────
         if (wmId == IDM_PROJECT_ADD) {
             std::wstring folder;
-            PickerOptions opts = { POS_CENTER_OWNER, 0, 0, 600, 400 };
+            PickerOptions opts(POS_CENTER_OWNER, 0, 0, 600, 400);
             if (Ne_PickFolder(hwnd, Ls(L"PROJECT_PICK_TITLE"), folder, &opts)) {
                 // Derive a display name from the last path component.
                 std::wstring name = folder;
                 size_t slash = name.find_last_of(L"\\/");
                 if (slash != std::wstring::npos && slash + 1 < name.size())
                     name = name.substr(slash + 1);
+                if (!Ne_ShowInputDialog(hwnd,
+                                        Ls(L"NEWPROJ_TITLE"),
+                                        Ls(L"NEWPROJ_NAME"),
+                                        name,
+                                        name.empty() ? L"Project" : name))
+                    return 0;
+                while (!name.empty() && (name.back() == L' ' || name.back() == L'.'))
+                    name.pop_back();
+                if (name.empty()) return 0;
                 NeProject p;
                 p.name     = name.empty() ? folder : name;
                 p.rootPath = folder;
@@ -17977,7 +17930,7 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                         NeProjects_Delete(activeId);
                     } else if (choice == IDRETRY) {
                         std::wstring folder;
-                        PickerOptions opts = { POS_CENTER_OWNER, 0, 0, 600, 400 };
+                        PickerOptions opts(POS_CENTER_OWNER, 0, 0, 600, 400);
                         if (Ne_PickFolder(hwnd, Ls(L"PROJECT_PICK_TITLE"), folder, &opts)) {
                             std::wstring name = folder;
                             size_t slash = name.find_last_of(L"\\/");

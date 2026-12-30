@@ -3,7 +3,7 @@
 
 # NSBEdit
 
-A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.29.12 — Edition 5 ß II**
+A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.30.10 — Edition 5 ß II**
 
 
 ## Download
@@ -12,7 +12,7 @@ Just grab **[NSBEdit.exe](NSBEdit.exe)** — no installer, no extra files, no de
 
 ## Features
 
-- **FilePicker module redesigned (v2.0)** — Simplified API with direct `Ne_PickFolder()` and `Ne_PickFile()` calls, `PickerOptions` struct for positioning (absolute, center-screen, center-owner) and sizing (width/height), and edge-aware boundary checks. All dialogs no longer crash on Open/Save As. Next: custom folder picker UI implementation.
+- **Custom FolderPicker milestone (v2026.12.30.10)** — NSBEdit now uses its own DPI-aware folder dialog with a toolbar, address bar, folder icons, localized tooltips and text, a centered green/red action row, shell32 navigation icons, folder navigation by double-click/address bar, and right-click Rename/Delete operations. Folder selection is followed by a localized project-name dialog that defaults to the selected folder name. Open and Save As remain Windows-native dialogs while the custom folder dialog is completed.
 
 - **Edition 5 ß II Agent milestone** — Agent replay recovery, delete-file support, disk-create confirmations, script-to-disk execution, non-activating spinners and focused Continue-and-repeat behavior are now runtime-tested. Operation logs use SQLite TEXT with no application-size trim, and Recycle Bin deletion is tracked for Agent Undo.
 - **Ollama prompt compaction and Agent replay recovery** — oversized local/cloud Ollama prompts now retain the beginning and newest tail while automatically removing older middle context, with UTF-8-safe cuts and a visible compaction marker. The Agent gets one recovery turn for an identical tool replay in each new developer query, so it can reread or revise an edit instead of stopping immediately; repeating the same replay after recovery stops safely.

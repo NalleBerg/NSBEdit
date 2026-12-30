@@ -1,5 +1,14 @@
 # Changelog
 
+## v2026.12.30.10 (Edition 5 ß II — Custom FolderPicker milestone) - 30.12.2026 10:12
+- **Custom folder picker is complete.** The NSBEdit folder dialog provides navigation, address-bar entry, folder icons, parent/Home/New/Refresh controls and DPI-aware edge-safe sizing.
+- **Navigation controls use MyStyle and shell32 icons.** Up, New Folder and Refresh use shell32.dll icons; Home uses Segoe UI Emoji and the toolbar uses the shared multilingual tooltip system.
+- **Folder operations are available.** Double-click enters a folder, Enter accepts an address-bar path, and right-click provides localized Rename and Delete actions.
+- **Folder and project naming are separate.** Selecting an existing folder opens a project-name dialog with the folder name as the default, while allowing a different project display name.
+- **Complete locale coverage.** Picker text and toolbar tooltips use active-locale strings across all bundled languages.
+- **The bottom action row is stable.** Select and Cancel are centered owner-drawn green/red controls.
+- **Next milestone: file and Save As custom dialogs.** The remaining Open and Save As dialogs continue to use Windows-native implementations until the matching custom UI is added.
+
 ## v2026.12.29.12 (Edition 5 ß II — FilePicker module redesign) - 29.12.2026 12:08
 - **FilePicker API completely redesigned.** Replaced complex wrapper functions and conflicting overloads with simple direct `Ne_PickFolder()` and `Ne_PickFile()` calls that take optional `PickerOptions` pointer.
 - **New PickerOptions structure.** Provides `PositionMode` enum (POS_ABSOLUTE, POS_CENTER_SCREEN, POS_CENTER_OWNER), `x`/`y` coordinates and `width`/`height` dimensions in pixels.

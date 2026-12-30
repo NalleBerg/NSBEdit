@@ -1859,6 +1859,13 @@
                                                 toolbar, i18n string fields, comdlg32 colour
                                                 picker, DPI-aware layout.
 
+  API\filepicker_API.txt                       Direct Ne_PickFolder()/Ne_PickFile() API,
+                                               custom DPI-aware folder dialog, native file
+                                               dialogs, localization and PickerOptions modes.
+  API_INTERNALS\INTERNALS\filepicker_INTERNALS.txt
+                                               Folder ListView navigation, shell icons,
+                                               owner-drawn controls, context-menu actions,
+                                               modal-loop and DPI/edge-aware implementation.
   API_INTERNALS\API\vfs_picker_API.txt          Reusable VFS-backed file/folder picker dialog —
                                                 ShowVfsPicker() entry point, VfsPickerParams config
                                                 struct (singleSelect, showFilePane, allowFolderPick,

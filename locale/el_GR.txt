@@ -290,6 +290,14 @@ DLG_SAVE_CHANGES  = Αποθήκευση αλλαγών
 BTN_SAVE          = Αποθήκευση
 BTN_DONT_SAVE     = Χωρίς αποθήκευση
 BTN_CANCEL        = Ακύρωση
+PICKER_SELECT     = Επιλογή
+PICKER_FOLDER_COLUMN = Φάκελος
+PICKER_UP_TIP     = Μετάβαση στον γονικό φάκελο
+PICKER_NEW_FOLDER_TIP = Δημιουργία νέου φακέλου
+PICKER_HOME_TIP   = Μετάβαση στον προσωπικό φάκελο
+PICKER_REFRESH_TIP = Ανανέωση λίστας φακέλων
+PICKER_NEW_FOLDER_TITLE = Νέος φάκελος
+PICKER_NEW_FOLDER_PROMPT = Όνομα φακέλου:
 DLG_DISCARD_CHANGES = Απόρριψη αλλαγών
 MSG_DISCARD_AND_RELOAD = Έχετε μη αποθηκευμένες αλλαγές σε αυτό το αρχείο.\n\nΝα απορριφθούν και να επαναφορτωθεί το αρχείο;
 BTN_OK            = ΟΚBTN_CONTINUE      = Συνέχεια

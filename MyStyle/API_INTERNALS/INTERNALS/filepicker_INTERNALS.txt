@@ -3,42 +3,42 @@ FilePicker Internal Notes
 
 Architecture
 ------------
-FilePicker/filepicker.cpp is a reusable custom Win32 modal dialog.
-The caller supplies owner, mode, labels, initial/last folder and output buffers.
-Native controls are used only for address, folder list and file list data.
-Action buttons use BS_OWNERDRAW and dynamically measured localized text widths.
+FilePicker/filepicker.cpp provides a reusable custom Win32 folder dialog and
+native Open/Save As file dialogs. The public API uses direct HWND, title,
+std::wstring and PickerOptions parameters.
 
 Dependencies
 ------------
 FilePicker requires the following toolbox components:
-- MyStyle/API/filepicker_api.h (API header)
-- MyStyle/my_scrollbar_vscroll.h (custom scrollbars)
-- tooltip/tooltip.h (tooltip system)
-- nanosvg.h, nanosvgrast.h, nanosvg_impl.cpp (SVG rendering)
-- resvg.h (reference SVG support header)
-- GDI+ (-lgdiplus link flag) for raster image preview
-- Windows Shell APIs (-lshlwapi, -lshell32, -lcomctl32 link flags)
+- FilePicker/filepicker.h (public API header)
+- tooltip/tooltip.h (multilingual control tooltips)
+- NSBEdit.h (shared localization and input/confirmation dialogs)
+- Windows Common Controls (-lcomctl32)
+- Windows Shell APIs (-lshell32, -lshlwapi)
 
 Build Integration
 -----------------
-1. Compile nanosvg_impl.cpp to nanosvg_impl.o (SVG rendering engine)
-   Command: g++ -O2 -c nanosvg_impl.cpp -o nanosvg_impl.o
-
-2. Compile FilePicker/filepicker.cpp as an object file
+1. Compile FilePicker/filepicker.cpp as an object file
    Command: g++ -std=c++17 -O2 -Wall -municode -c FilePicker/filepicker.cpp -o FilePicker/filepicker.o
-
-3. Link both .o files with main executable along with these libraries:
-   -lgdiplus -lcomctl32 -lcomdlg32 -lshell32 -lshlwapi -lole32 -luuid
+2. Link the object with the executable and Windows libraries:
+   -lcomctl32 -lcomdlg32 -lshell32 -lshlwapi -lole32 -luuid
 
 See NSBEdit/makeit.bat (STEP 5-7) or Img-Viewer/makeit.bat for reference implementation.
 
-File/folder modes
------------------
-selectFolder=false: list matching files and accept an existing selected/typed file.
-selectFolder=true: hide filename/filter controls and accept the current folder.
-saveAs=true: use the same layout as file mode with Save As title and labels,
-start with initialFileName, apply filter suffix changes, and return the exact
-destination path.
+Folder mode
+-----------
+The custom folder dialog is a self-contained Win32 window.
+It provides address-bar navigation, a folder ListView with system shell icons,
+Up/Home/New/Refresh owner-drawn controls, right-click Rename/Delete operations,
+localized text/tooltips, DPI-scaled fonts/layout and edge-safe monitor clamping.
+Select and Cancel are owner-drawn controls using the project green/red palette.
+The close path must not post PostQuitMessage; it destroys only the picker window
+and returns through st->accepted/st->done.
+
+File mode
+---------
+Ne_PickFile currently uses GetOpenFileNameW/GetSaveFileNameW for reliable Open
+and Save As behavior. Filter strings use pipe-separated labels and patterns.
 
 Persistence
 -----------

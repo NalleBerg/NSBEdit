@@ -55,6 +55,14 @@ UPDATE_OPEN_DOWNLOAD = Åpne nedlasting
 # ── Dialogs ────────────────────────────────────────────────────────────────────
 BTN_OK          = OK
 BTN_CANCEL      = Avbryt
+PICKER_SELECT     = Velg
+PICKER_FOLDER_COLUMN = Mappe
+PICKER_UP_TIP     = Gå til overordnet mappe
+PICKER_NEW_FOLDER_TIP = Opprett en ny mappe
+PICKER_HOME_TIP   = Gå til hjemmemappen
+PICKER_REFRESH_TIP = Oppdater mappelisten
+PICKER_NEW_FOLDER_TITLE = Ny mappe
+PICKER_NEW_FOLDER_PROMPT = Mappenavn:
 BTN_CLOSE       = Lukk
 BTN_DISMISS     = Lukk
 BTN_YES         = Ja
