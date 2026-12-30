@@ -298,6 +298,15 @@ PICKER_HOME_TIP   = Μετάβαση στον προσωπικό φάκελο
 PICKER_REFRESH_TIP = Ανανέωση λίστας φακέλων
 PICKER_NEW_FOLDER_TITLE = Νέος φάκελος
 PICKER_NEW_FOLDER_PROMPT = Όνομα φακέλου:
+PICKER_ALL_SUPPORTED = Όλοι οι υποστηριζόμενοι τύποι
+PICKER_ALL_FILES = Όλα τα αρχεία (*.*)
+PICKER_FILE_COLUMN = Όνομα
+PICKER_SIZE_LABEL = Μέγεθος
+PICKER_MODIFIED_LABEL = Τροποποιήθηκε
+PICKER_FILE_NAME = Όνομα αρχείου:
+PICKER_FILE_TYPE = Τύπος αρχείου:
+PICKER_DIMENSIONS_LABEL = Διαστάσεις
+PICKER_FORMAT_LABEL = Μορφή
 DLG_DISCARD_CHANGES = Απόρριψη αλλαγών
 MSG_DISCARD_AND_RELOAD = Έχετε μη αποθηκευμένες αλλαγές σε αυτό το αρχείο.\n\nΝα απορριφθούν και να επαναφορτωθεί το αρχείο;
 BTN_OK            = ΟΚBTN_CONTINUE      = Συνέχεια

@@ -1792,6 +1792,18 @@ const wchar_t* Ne_Ls(const wchar_t* key)
     return Ls(key);
 }
 
+int Ne_GetPickerLanguageFilters(NePickerLanguageFilter* out, int capacity)
+{
+    if (!out || capacity <= 0) return NE_LANG_COUNT;
+    int count = 0;
+    for (int i = 0; i < NE_LANG_COUNT && count < capacity; ++i) {
+        out[count].name = s_langs[i].name;
+        out[count].patterns = s_langs[i].exts;
+        ++count;
+    }
+    return count;
+}
+
 // Builds a double-null-terminated filter string from a locale key using '|' as pair separator.
 static std::wstring Ne_Filter(const wchar_t* key)
 {
@@ -10779,7 +10791,7 @@ static bool Ne_LoadPathIntoEditor(HWND hwnd, const std::wstring& path, bool acti
 
 static bool Ne_ModernOpenDialog(HWND owner, std::wstring& outPath)
 {
-    PickerOptions opts(POS_CENTER_OWNER, 0, 0, 600, 400);
+    PickerOptions opts(POS_CENTER_OWNER, 0, 0, 1050, 540);
     return Ne_PickFile(owner, Ls(L"DLG_OPEN"),
                        L"NSBEdit documents|*.rtf;*.txt|Text files|*.txt|All files|*.*",
                        outPath, false, &opts);

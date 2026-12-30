@@ -10,6 +10,13 @@
 
 const wchar_t* Ne_Ls(const wchar_t* key);
 
+struct NePickerLanguageFilter {
+    const wchar_t* name;
+    const wchar_t* patterns;
+};
+
+int Ne_GetPickerLanguageFilters(NePickerLanguageFilter* out, int capacity);
+
 // ── AI code-block syntax highlighting ─────────────────────────────────────────
 // One colored run of code text (concatenated runs reproduce the input exactly).
 struct NsbCodeStyleRun {

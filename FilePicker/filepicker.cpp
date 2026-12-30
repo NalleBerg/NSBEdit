@@ -33,17 +33,22 @@
 #include "filepicker.h"
 #include "../NSBEdit.h"
 #include "../tooltip/tooltip.h"
+#include "../scroll/my_scrollbar_vscroll.h"
 #include <windows.h>
 #include <shlobj.h>
 #include <commctrl.h>
+#include <richedit.h>
+#include <gdiplus.h>
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <cwctype>
 
 /// Global: Last folder selected by user
 /// Automatically updated after each folder selection
 /// Used as starting point for next picker invocation
 static std::wstring g_lastFolderPath;
+static std::wstring g_lastOpenFolder;
 
 /// Window class name for custom picker dialog
 static const wchar_t* kWindowClass = L"NSBFilePickerWindow";
@@ -108,6 +113,7 @@ struct PickerState {
 
 static std::wstring JoinPath(const std::wstring& dir, const std::wstring& name);
 static void RefreshFolderList(PickerState* st);
+static void NavigateTo(PickerState* st, const std::wstring& path);
 
 static LRESULT CALLBACK PickerFolderListProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
                                              UINT_PTR id, DWORD_PTR ref) {
@@ -149,6 +155,7 @@ static LRESULT CALLBACK PickerFolderListProc(HWND hwnd, UINT msg, WPARAM wp, LPA
 
             if (pt.x != -1 && pt.y != -1) {
                 HMENU menu = CreatePopupMenu();
+                AppendMenuW(menu, MF_STRING, 0, Ne_Ls(L"DLG_OPEN"));
                 AppendMenuW(menu, MF_STRING, 1, Ne_Ls(L"FTP_CTX_RENAME"));
                 AppendMenuW(menu, MF_STRING, 2, Ne_Ls(L"FTP_CTX_DELETE"));
                 int cmd = TrackPopupMenu(menu,
@@ -156,7 +163,9 @@ static LRESULT CALLBACK PickerFolderListProc(HWND hwnd, UINT msg, WPARAM wp, LPA
                                          pt.x, pt.y, 0, GetParent(hwnd), nullptr);
                 DestroyMenu(menu);
 
-                if (cmd == 1) {
+                if (cmd == 0) {
+                    NavigateTo(st, folderPath);
+                } else if (cmd == 1) {
                     std::wstring newName = folderName;
                     if (Ne_ShowInputDialog(GetParent(hwnd),
                                            Ne_Ls(L"FTP_CTX_RENAME"),
@@ -281,6 +290,463 @@ static void NavigateTo(PickerState* st, const std::wstring& path) {
     }
 }
 
+static std::wstring AddressFolderFromPoint(HWND hAddress, LPARAM lp) {
+    wchar_t path[32768] = {};
+    GetWindowTextW(hAddress, path, 32768);
+    std::wstring text(path);
+    if (text.empty()) return L"";
+
+    POINT pt = { (short)LOWORD(lp), (short)HIWORD(lp) };
+    LRESULT charPos = SendMessageW(hAddress, EM_CHARFROMPOS, 0, MAKELPARAM(pt.x, pt.y));
+    int index = LOWORD(charPos);
+    if (index < 0) index = 0;
+    if (index >= (int)text.size()) index = (int)text.size() - 1;
+
+    size_t pos = (size_t)index;
+    size_t before = text.find_last_of(L"\\/", pos);
+    size_t after = text.find_first_of(L"\\/", pos);
+
+    if (before == std::wstring::npos) before = 0;
+    else if (before == pos) {
+        before = text.find_last_of(L"\\/", pos > 0 ? pos - 1 : pos);
+    }
+
+    size_t end = after == std::wstring::npos ? text.size() : after;
+    if (before == std::wstring::npos) before = 0;
+
+    std::wstring candidate;
+    if (before == 0 && text.size() > 1 && text[1] == L':') {
+        candidate = text.substr(0, end);
+    } else if (before > 0) {
+        candidate = text.substr(0, end);
+    } else {
+        candidate = text.substr(0, end);
+    }
+
+    while (!candidate.empty() && candidate.back() == L'\\')
+        candidate.pop_back();
+    if (candidate.size() == 2 && candidate[1] == L':')
+        candidate += L"\\";
+    return candidate;
+}
+
+// ============================================================================
+// CUSTOM OPEN FILE DIALOG
+// ============================================================================
+
+struct OpenFilter {
+    std::wstring label;
+    std::wstring patterns;
+};
+
+struct OpenPickerState {
+    HWND hwnd;
+    HWND hAddress;
+    HWND hFolderList;
+    HWND hFileList;
+    HWND hFileName;
+    HWND hFileNameLabel;
+    HWND hFilter;
+    HWND hFilterLabel;
+    HWND hPreview;
+    HWND hPreviewText;
+    HWND hPreviewMeta;
+    HWND hPreviewDivider;
+    HWND hUp;
+    HWND hNew;
+    HWND hHome;
+    HWND hRefresh;
+    HWND hOpen;
+    HWND hCancel;
+    HMSB hFolderScroll;
+    HMSB hFileScroll;
+    HMSB hPreviewScroll;
+    HFONT hFont;
+    HFONT hBold;
+    HBRUSH hBg;
+    HIMAGELIST hImageList;
+    int folderIcon;
+    UINT dpi;
+    std::wstring currentDir;
+    std::wstring selectedFile;
+    std::wstring filterSpec;
+    std::wstring filterText;
+    std::vector<OpenFilter> filters;
+    Gdiplus::Image* previewImage;
+    ULONG_PTR gdiplusToken;
+    bool done;
+    bool accepted;
+    bool dividerDragging;
+    int previewPercent;
+};
+
+static std::wstring LowerCopy(std::wstring s) {
+    for (wchar_t& c : s) c = (wchar_t)towlower(c);
+    return s;
+}
+
+static std::wstring OpenExtension(const std::wstring& path) {
+    size_t dot = path.find_last_of(L'.');
+    size_t slash = path.find_last_of(L"\\/");
+    if (dot == std::wstring::npos ||
+        (slash != std::wstring::npos && dot < slash)) return L"";
+    return LowerCopy(path.substr(dot));
+}
+
+static bool OpenWildcardMatch(const std::wstring& pattern,
+                              const std::wstring& name) {
+    size_t pi = 0, ni = 0, star = std::wstring::npos, match = 0;
+    while (ni < name.size()) {
+        if (pi < pattern.size() &&
+            (towupper(pattern[pi]) == towupper(name[ni]) || pattern[pi] == L'?')) {
+            ++pi;
+            ++ni;
+        } else if (pi < pattern.size() && pattern[pi] == L'*') {
+            star = pi++;
+            match = ni;
+        } else if (star != std::wstring::npos) {
+            pi = star + 1;
+            ni = ++match;
+        } else {
+            return false;
+        }
+    }
+    while (pi < pattern.size() && pattern[pi] == L'*') ++pi;
+    return pi == pattern.size();
+}
+
+static bool OpenFileMatches(const std::wstring& name,
+                            const std::wstring& patterns) {
+    if (patterns.empty()) return true;
+    size_t start = 0;
+    while (start <= patterns.size()) {
+        size_t end = patterns.find(L';', start);
+        if (end == std::wstring::npos) end = patterns.size();
+        std::wstring pat = patterns.substr(start, end - start);
+        while (!pat.empty() && iswspace(pat.front())) pat.erase(pat.begin());
+        while (!pat.empty() && iswspace(pat.back())) pat.pop_back();
+        if (OpenWildcardMatch(pat, name)) return true;
+        if (end == patterns.size()) break;
+        start = end + 1;
+    }
+    return false;
+}
+
+static std::wstring OpenFormatSize(DWORD64 bytes) {
+    wchar_t buf[64];
+    if (bytes >= 1024ULL * 1024ULL * 1024ULL)
+        swprintf(buf, 64, L"%.1f GB", (double)bytes / (1024.0 * 1024.0 * 1024.0));
+    else if (bytes >= 1024ULL * 1024ULL)
+        swprintf(buf, 64, L"%.1f MB", (double)bytes / (1024.0 * 1024.0));
+    else if (bytes >= 1024ULL)
+        swprintf(buf, 64, L"%llu KB", (unsigned long long)((bytes + 1023) / 1024));
+    else
+        swprintf(buf, 64, L"%llu B", (unsigned long long)bytes);
+    return buf;
+}
+
+static std::wstring OpenFormatDate(const FILETIME& ft) {
+    FILETIME local;
+    SYSTEMTIME st;
+    if (!FileTimeToLocalFileTime(&ft, &local) ||
+        !FileTimeToSystemTime(&local, &st)) return L"";
+    wchar_t buf[64];
+    swprintf(buf, 64, L"%04u-%02u-%02u %02u:%02u",
+             st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute);
+    return buf;
+}
+
+static std::vector<OpenFilter> ParseOpenFilters(const wchar_t* filters) {
+    std::vector<OpenFilter> result;
+    NePickerLanguageFilter languages[64] = {};
+    int languageCount = Ne_GetPickerLanguageFilters(languages, 64);
+    std::wstring allPatterns;
+    for (int i = 0; i < languageCount; ++i) {
+        std::wstring patterns = languages[i].patterns;
+        std::vector<std::wstring> extensions;
+        size_t start = 0;
+        while (start <= patterns.size()) {
+            size_t bar = patterns.find(L'|', start);
+            std::wstring ext = bar == std::wstring::npos
+                ? patterns.substr(start) : patterns.substr(start, bar - start);
+            if (!ext.empty()) {
+                if (ext == L"makefile")
+                    extensions.push_back(L"*makefile");
+                else
+                    extensions.push_back(L"*." + ext);
+                if (!allPatterns.empty()) allPatterns += L";";
+                allPatterns += extensions.back();
+            }
+            if (bar == std::wstring::npos) break;
+            start = bar + 1;
+        }
+        std::wstring combined;
+        for (size_t j = 0; j < extensions.size(); ++j) {
+            if (j) combined += L";";
+            combined += extensions[j];
+        }
+        if (!combined.empty())
+            result.push_back({ languages[i].name, combined });
+    }
+    if (!result.empty()) {
+        std::vector<OpenFilter> final;
+        final.push_back({ Ne_Ls(L"PICKER_ALL_SUPPORTED"), allPatterns });
+        for (const OpenFilter& filter : result)
+            final.push_back(filter);
+        final.push_back({ Ne_Ls(L"PICKER_ALL_FILES"), L"*.*" });
+        return final;
+    }
+
+    std::wstring text = filters && *filters ? filters : L"";
+    std::vector<std::wstring> parts;
+    size_t start = 0;
+    while (start <= text.size()) {
+        size_t bar = text.find(L'|', start);
+        std::wstring part = bar == std::wstring::npos
+            ? text.substr(start) : text.substr(start, bar - start);
+        parts.push_back(part);
+        if (bar == std::wstring::npos) break;
+        start = bar + 1;
+    }
+    std::wstring fallbackAllPatterns;
+    for (size_t i = 0; i + 1 < parts.size(); i += 2) {
+        std::wstring label = parts[i];
+        std::wstring patterns = parts[i + 1];
+        while (!label.empty() && iswspace(label.front())) label.erase(label.begin());
+        while (!label.empty() && iswspace(label.back())) label.pop_back();
+        if (label.empty()) continue;
+        result.push_back({ label, patterns });
+        if (!fallbackAllPatterns.empty() && !patterns.empty()) fallbackAllPatterns += L";";
+        fallbackAllPatterns += patterns;
+    }
+    if (result.empty()) result.push_back({ Ne_Ls(L"PICKER_ALL_FILES"), L"*.*" });
+    std::vector<OpenFilter> final;
+    final.push_back({ Ne_Ls(L"PICKER_ALL_SUPPORTED"), fallbackAllPatterns.empty() ? L"*.*" : fallbackAllPatterns });
+    for (const OpenFilter& filter : result)
+        final.push_back(filter);
+    bool hasAll = false;
+    for (const OpenFilter& filter : final)
+        if (LowerCopy(filter.patterns) == L"*.*") hasAll = true;
+    if (!hasAll)
+        final.push_back({ Ne_Ls(L"PICKER_ALL_FILES"), L"*.*" });
+    return final;
+}
+
+static bool OpenIsImageExtension(const std::wstring& ext) {
+    static const wchar_t* exts[] = {
+        L".bmp", L".dib", L".jpg", L".jpeg", L".jpe", L".jfif",
+        L".png", L".gif", L".tif", L".tiff", L".webp", L".ico", L".emf", L".wmf"
+    };
+    for (const wchar_t* candidate : exts)
+        if (ext == candidate) return true;
+    return false;
+}
+
+static bool OpenIsTextExtension(const std::wstring& ext) {
+    static const wchar_t* exts[] = {
+        L".txt", L".text", L".log", L".rtf", L".md", L".markdown",
+        L".c", L".cpp", L".cxx", L".cc", L".h", L".hpp", L".hxx",
+        L".cs", L".java", L".js", L".mjs", L".cjs", L".ts", L".tsx",
+        L".html", L".htm", L".xml", L".json", L".jsonc", L".yaml", L".yml",
+        L".css", L".scss", L".less", L".sql", L".py", L".pyi",
+        L".rb", L".php", L".lua", L".pl", L".ps1", L".bat", L".cmd",
+        L".sh", L".ini", L".cfg", L".conf", L".makefile", L".mak", L".mk"
+    };
+    for (const wchar_t* candidate : exts)
+        if (ext == candidate) return true;
+    return false;
+}
+
+static void OpenSetPreviewText(OpenPickerState* st, const std::wstring& path) {
+    ShowWindow(st->hPreview, SW_HIDE);
+    ShowWindow(st->hPreviewText, SW_SHOW);
+    HANDLE hFile = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                               nullptr, OPEN_EXISTING, 0, nullptr);
+    if (hFile == INVALID_HANDLE_VALUE) {
+        SetWindowTextW(st->hPreviewText, L"");
+        return;
+    }
+    DWORD size = GetFileSize(hFile, nullptr);
+    DWORD read = 0;
+    std::vector<unsigned char> data((size < 2 * 1024 * 1024) ? size : 2 * 1024 * 1024);
+    if (!data.empty())
+        ReadFile(hFile, data.data(), (DWORD)data.size(), &read, nullptr);
+    CloseHandle(hFile);
+    int wideLen = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                      (const char*)data.data(), (int)read, nullptr, 0);
+    std::wstring text;
+    if (wideLen > 0) {
+        text.resize(wideLen);
+        MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                            (const char*)data.data(), (int)read, text.data(), wideLen);
+    } else {
+        int chars = (int)read;
+        text.resize(chars);
+        for (int i = 0; i < chars; ++i) text[i] = (wchar_t)data[i];
+    }
+    if (text.size() > 100000) text.resize(100000);
+    SetWindowTextW(st->hPreviewText, text.c_str());
+
+    // Basic syntax coloring: comments, strings and keywords.
+    CHARRANGE range = { 0, (LONG)text.size() };
+    SendMessageW(st->hPreviewText, EM_EXSETSEL, 0, (LPARAM)&range);
+    CHARFORMAT2W normal = {};
+    normal.cbSize = sizeof(normal);
+    normal.dwMask = CFM_COLOR;
+    normal.crTextColor = RGB(35, 35, 35);
+    SendMessageW(st->hPreviewText, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&normal);
+
+    static const wchar_t* keywords[] = {
+        L"auto", L"bool", L"break", L"case", L"catch", L"class", L"const",
+        L"continue", L"default", L"else", L"enum", L"for", L"if", L"int",
+        L"long", L"namespace", L"new", L"private", L"protected", L"public",
+        L"return", L"static", L"struct", L"switch", L"template", L"this",
+        L"true", L"typedef", L"unsigned", L"void", L"while", L"using",
+        L"def", L"import", L"from", L"with", L"as", L"try", L"except"
+    };
+    for (const wchar_t* keyword : keywords) {
+        std::wstring needle(keyword);
+        size_t pos = text.find(needle);
+        while (pos != std::wstring::npos) {
+            bool leftOk = pos == 0 ||
+                          (!iswalnum(text[pos - 1]) && text[pos - 1] != L'_');
+            size_t end = pos + needle.size();
+            bool rightOk = end == text.size() ||
+                           (!iswalnum(text[end]) && text[end] != L'_');
+            if (leftOk && rightOk) {
+                CHARRANGE kr = { (LONG)pos, (LONG)end };
+                SendMessageW(st->hPreviewText, EM_EXSETSEL, 0, (LPARAM)&kr);
+                CHARFORMAT2W cf = {};
+                cf.cbSize = sizeof(cf);
+                cf.dwMask = CFM_COLOR;
+                cf.crTextColor = RGB(0, 70, 180);
+                SendMessageW(st->hPreviewText, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&cf);
+            }
+            pos = text.find(needle, pos + 1);
+        }
+    }
+    SendMessageW(st->hPreviewText, EM_SETSEL, 0, 0);
+}
+
+static void OpenClearPreview(OpenPickerState* st) {
+    if (st->previewImage) {
+        delete st->previewImage;
+        st->previewImage = nullptr;
+    }
+    SetWindowTextW(st->hPreviewText, L"");
+    SetWindowTextW(st->hPreviewMeta, L"");
+    ShowWindow(st->hPreview, SW_SHOW);
+    ShowWindow(st->hPreviewText, SW_HIDE);
+    InvalidateRect(st->hPreview, nullptr, TRUE);
+}
+
+static void OpenLoadPreview(OpenPickerState* st, const std::wstring& path) {
+    OpenClearPreview(st);
+    WIN32_FIND_DATAW fd = {};
+    HANDLE hFind = FindFirstFileW(path.c_str(), &fd);
+    DWORD64 bytes = 0;
+    std::wstring date;
+    if (hFind != INVALID_HANDLE_VALUE) {
+        ULARGE_INTEGER size;
+        size.HighPart = fd.nFileSizeHigh;
+        size.LowPart = fd.nFileSizeLow;
+        bytes = size.QuadPart;
+        date = OpenFormatDate(fd.ftLastWriteTime);
+        FindClose(hFind);
+    }
+    std::wstring ext = OpenExtension(path);
+    std::wstring name = path;
+    size_t slash = name.find_last_of(L"\\/");
+    if (slash != std::wstring::npos) name = name.substr(slash + 1);
+
+    std::wstring meta = name + L"\r\n" +
+                        Ne_Ls(L"PICKER_SIZE_LABEL") + L": " + OpenFormatSize(bytes);
+    if (!date.empty())
+        meta += std::wstring(L"\r\n") + Ne_Ls(L"PICKER_MODIFIED_LABEL") + L": " + date;
+
+    if (OpenIsImageExtension(ext)) {
+        Gdiplus::Image* image = Gdiplus::Image::FromFile(path.c_str(), FALSE);
+        if (image && image->GetLastStatus() == Gdiplus::Ok) {
+            st->previewImage = image;
+            wchar_t dims[128];
+            swprintf(dims, 128, L"%Iu x %Iu",
+                     (size_t)image->GetWidth(), (size_t)image->GetHeight());
+            meta += std::wstring(L"\r\n") + Ne_Ls(L"PICKER_DIMENSIONS_LABEL") + L": " + dims;
+            ShowWindow(st->hPreview, SW_SHOW);
+            ShowWindow(st->hPreviewText, SW_HIDE);
+            InvalidateRect(st->hPreview, nullptr, TRUE);
+        } else {
+            if (image) delete image;
+            st->previewImage = nullptr;
+        }
+    } else if (OpenIsTextExtension(ext)) {
+        OpenSetPreviewText(st, path);
+        meta += std::wstring(L"\r\n") + Ne_Ls(L"PICKER_FORMAT_LABEL") + L": " + ext;
+    } else {
+        meta += std::wstring(L"\r\n") + Ne_Ls(L"PICKER_FORMAT_LABEL") + L": " +
+                (ext.empty() ? std::wstring(L"File") : ext);
+    }
+    SetWindowTextW(st->hPreviewMeta, meta.c_str());
+}
+
+static void OpenRefreshFolders(OpenPickerState* st) {
+    ListView_DeleteAllItems(st->hFolderList);
+    std::vector<std::wstring> folders;
+    EnumFolders(st->currentDir, folders);
+    for (size_t i = 0; i < folders.size(); ++i) {
+        LVITEMW item = {};
+        item.mask = LVIF_TEXT | LVIF_IMAGE;
+        item.iItem = (int)i;
+        item.pszText = const_cast<LPWSTR>(folders[i].c_str());
+        item.iImage = st->folderIcon;
+        ListView_InsertItem(st->hFolderList, &item);
+    }
+}
+
+static void OpenRefreshFiles(OpenPickerState* st) {
+    ListView_DeleteAllItems(st->hFileList);
+    WIN32_FIND_DATAW fd = {};
+    HANDLE hFind = FindFirstFileW((st->currentDir + L"\\*").c_str(), &fd);
+    if (hFind == INVALID_HANDLE_VALUE) return;
+    do {
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        if (!OpenFileMatches(fd.cFileName, st->filterSpec)) continue;
+        std::wstring name(fd.cFileName);
+        ULARGE_INTEGER size;
+        size.HighPart = fd.nFileSizeHigh;
+        size.LowPart = fd.nFileSizeLow;
+        std::wstring sizeText = OpenFormatSize(size.QuadPart);
+        std::wstring date = OpenFormatDate(fd.ftLastWriteTime);
+
+        SHFILEINFOW sfi = {};
+        std::wstring full = JoinPath(st->currentDir, name);
+        SHGetFileInfoW(full.c_str(), 0, &sfi, sizeof(sfi),
+                       SHGFI_SYSICONINDEX | SHGFI_SMALLICON | SHGFI_USEFILEATTRIBUTES);
+        LVITEMW item = {};
+        item.mask = LVIF_TEXT | LVIF_IMAGE;
+        item.iItem = ListView_GetItemCount(st->hFileList);
+        item.iImage = sfi.iIcon;
+        item.pszText = const_cast<LPWSTR>(name.c_str());
+        int index = ListView_InsertItem(st->hFileList, &item);
+        if (index >= 0) {
+            ListView_SetItemText(st->hFileList, index, 1, const_cast<LPWSTR>(sizeText.c_str()));
+            ListView_SetItemText(st->hFileList, index, 2, const_cast<LPWSTR>(date.c_str()));
+        }
+    } while (FindNextFileW(hFind, &fd));
+    FindClose(hFind);
+}
+
+static void OpenNavigate(OpenPickerState* st, const std::wstring& path) {
+    if (!DirExists(path)) return;
+    st->currentDir = path;
+    g_lastOpenFolder = path;
+    SetWindowTextW(st->hAddress, path.c_str());
+    OpenRefreshFolders(st);
+    OpenRefreshFiles(st);
+    OpenClearPreview(st);
+}
+
+
 // ============================================================================
 // CUSTOM BUTTON DRAWING
 // ============================================================================
@@ -350,6 +816,11 @@ static LRESULT CALLBACK PickerAddressProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
         wchar_t buf[32768] = {};
         GetWindowTextW(hwnd, buf, 32768);
         NavigateTo(st, std::wstring(buf));
+        return 0;
+    }
+    if (msg == WM_LBUTTONDBLCLK) {
+        std::wstring folder = AddressFolderFromPoint(hwnd, lp);
+        if (!folder.empty()) NavigateTo(st, folder);
         return 0;
     }
     if (msg == WM_NCDESTROY)
@@ -732,6 +1203,668 @@ static LRESULT CALLBACK PickerProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return 0;
 }
 
+// OPEN DIALOG CONTROLS
+static const wchar_t* kOpenWindowClass = L"NSBOpenFilePickerWindow";
+
+static LRESULT CALLBACK OpenAddressProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
+                                        UINT_PTR id, DWORD_PTR ref) {
+    OpenPickerState* st = (OpenPickerState*)ref;
+    if (msg == WM_KEYDOWN && wp == VK_RETURN) {
+        wchar_t buf[32768] = {};
+        GetWindowTextW(hwnd, buf, 32768);
+        OpenNavigate(st, std::wstring(buf));
+        return 0;
+    }
+    if (msg == WM_LBUTTONDBLCLK) {
+        std::wstring folder = AddressFolderFromPoint(hwnd, lp);
+        if (!folder.empty()) OpenNavigate(st, folder);
+        return 0;
+    }
+    if (msg == WM_NCDESTROY)
+        RemoveWindowSubclass(hwnd, OpenAddressProc, id);
+    return DefSubclassProc(hwnd, msg, wp, lp);
+}
+
+static LRESULT CALLBACK OpenFileListProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
+                                         UINT_PTR id, DWORD_PTR ref) {
+    OpenPickerState* st = (OpenPickerState*)ref;
+    if (msg == WM_CONTEXTMENU) {
+        POINT pt = { (short)LOWORD(lp), (short)HIWORD(lp) };
+        int item = -1;
+        if (pt.x == -1 && pt.y == -1) {
+            item = ListView_GetNextItem(hwnd, -1, LVNI_SELECTED);
+            if (item >= 0) {
+                RECT rc = {};
+                if (ListView_GetItemRect(hwnd, item, &rc, LVIR_BOUNDS)) {
+                    pt = { rc.left + 4, rc.top + 4 };
+                    ClientToScreen(hwnd, &pt);
+                }
+            }
+        } else {
+            POINT clientPt = pt;
+            ScreenToClient(hwnd, &clientPt);
+            LVHITTESTINFO hit = {};
+            hit.pt = clientPt;
+            ListView_HitTest(hwnd, &hit);
+            item = hit.iItem;
+        }
+        if (item >= 0) {
+            ListView_SetItemState(hwnd, item,
+                                  LVIS_SELECTED | LVIS_FOCUSED,
+                                  LVIS_SELECTED | LVIS_FOCUSED);
+            wchar_t name[MAX_PATH] = {};
+            ListView_GetItemText(hwnd, item, 0, name, MAX_PATH);
+            std::wstring fileName(name);
+            std::wstring filePath = JoinPath(st->currentDir, fileName);
+
+            HMENU menu = CreatePopupMenu();
+            AppendMenuW(menu, MF_STRING, 0, Ne_Ls(L"DLG_OPEN"));
+            AppendMenuW(menu, MF_STRING, 1, Ne_Ls(L"FTP_CTX_RENAME"));
+            AppendMenuW(menu, MF_STRING, 2, Ne_Ls(L"FTP_CTX_DELETE"));
+            int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                                     pt.x, pt.y, 0, GetParent(hwnd), nullptr);
+            DestroyMenu(menu);
+
+            if (cmd == 0) {
+                st->selectedFile = filePath;
+                st->accepted = true;
+                st->done = true;
+                PostMessageW(GetParent(hwnd), WM_CLOSE, 0, 0);
+            } else if (cmd == 1) {
+                std::wstring newName = fileName;
+                if (Ne_ShowInputDialog(GetParent(hwnd),
+                                       Ne_Ls(L"FTP_CTX_RENAME"),
+                                       Ne_Ls(L"FTP_INPUT_RENAME"),
+                                       newName, fileName, false)) {
+                    if (!newName.empty() &&
+                        newName.find_first_of(L"\\/<>:\"|?*") == std::wstring::npos &&
+                        newName != fileName) {
+                        std::wstring newPath = JoinPath(st->currentDir, newName);
+                        if (MoveFileW(filePath.c_str(), newPath.c_str()))
+                            OpenRefreshFiles(st);
+                    }
+                }
+            } else if (cmd == 2) {
+                std::wstring confirm = Ne_Ls(L"FTP_CTX_DELETE");
+                confirm += L": " + fileName + L"?";
+                if (Ne_ShowConfirmDialog(GetParent(hwnd),
+                                         Ne_Ls(L"FTP_CTX_DELETE"),
+                                         confirm.c_str(), false)) {
+                    std::wstring from = filePath;
+                    from.push_back(L'\0');
+                    SHFILEOPSTRUCTW op = {};
+                    op.hwnd = GetParent(hwnd);
+                    op.wFunc = FO_DELETE;
+                    op.pFrom = from.c_str();
+                    op.fFlags = FOF_ALLOWUNDO | FOF_SILENT | FOF_NOCONFIRMATION;
+                    if (SHFileOperationW(&op) == 0)
+                        OpenRefreshFiles(st);
+                }
+            }
+        }
+        return 0;
+    }
+    if (msg == WM_NCDESTROY)
+        RemoveWindowSubclass(hwnd, OpenFileListProc, id);
+    return DefSubclassProc(hwnd, msg, wp, lp);
+}
+
+static LRESULT CALLBACK OpenDividerProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
+                                        UINT_PTR id, DWORD_PTR ref) {
+    OpenPickerState* st = (OpenPickerState*)ref;
+    if (msg == WM_SETCURSOR) {
+        SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
+        return TRUE;
+    }
+    if (msg == WM_LBUTTONDOWN) {
+        st->dividerDragging = true;
+        SetCapture(hwnd);
+        return 0;
+    }
+    if (msg == WM_MOUSEMOVE && st->dividerDragging) {
+        POINT pt = { (short)LOWORD(lp), (short)HIWORD(lp) };
+        ClientToScreen(hwnd, &pt);
+        HWND parent = GetParent(hwnd);
+        ScreenToClient(parent, &pt);
+        RECT rc;
+        GetClientRect(parent, &rc);
+        int previewWidth = rc.right - pt.x;
+        int percent = previewWidth * 100 / rc.right;
+        if (percent < 20) percent = 20;
+        if (percent > 50) percent = 50;
+        st->previewPercent = percent;
+        SendMessageW(parent, WM_SIZE, 0, 0);
+        return 0;
+    }
+    if (msg == WM_LBUTTONUP) {
+        st->dividerDragging = false;
+        ReleaseCapture();
+        return 0;
+    }
+    if (msg == WM_NCDESTROY)
+        RemoveWindowSubclass(hwnd, OpenDividerProc, id);
+    return DefSubclassProc(hwnd, msg, wp, lp);
+}
+
+static LRESULT CALLBACK OpenFolderListProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
+                                           UINT_PTR id, DWORD_PTR ref) {
+    OpenPickerState* st = (OpenPickerState*)ref;
+    if (msg == WM_CONTEXTMENU) {
+        POINT pt = {};
+        pt.x = (short)LOWORD(lp);
+        pt.y = (short)HIWORD(lp);
+        int item = -1;
+        if (pt.x == -1 && pt.y == -1) {
+            item = ListView_GetNextItem(hwnd, -1, LVNI_SELECTED);
+            if (item >= 0) {
+                RECT rc = {};
+                if (ListView_GetItemRect(hwnd, item, &rc, LVIR_BOUNDS)) {
+                    pt = { rc.left + 4, rc.top + 4 };
+                    ClientToScreen(hwnd, &pt);
+                }
+            }
+        } else {
+            POINT clientPt = pt;
+            ScreenToClient(hwnd, &clientPt);
+            LVHITTESTINFO hit = {};
+            hit.pt = clientPt;
+            ListView_HitTest(hwnd, &hit);
+            item = hit.iItem;
+        }
+        if (item >= 0) {
+            ListView_SetItemState(hwnd, item,
+                                  LVIS_SELECTED | LVIS_FOCUSED,
+                                  LVIS_SELECTED | LVIS_FOCUSED);
+            wchar_t name[MAX_PATH] = {};
+            ListView_GetItemText(hwnd, item, 0, name, MAX_PATH);
+            std::wstring folderName(name);
+            std::wstring folderPath = JoinPath(st->currentDir, folderName);
+
+            HMENU menu = CreatePopupMenu();
+            AppendMenuW(menu, MF_STRING, 0, Ne_Ls(L"DLG_OPEN"));
+            AppendMenuW(menu, MF_STRING, 1, Ne_Ls(L"FTP_CTX_RENAME"));
+            AppendMenuW(menu, MF_STRING, 2, Ne_Ls(L"FTP_CTX_DELETE"));
+            int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                                     pt.x, pt.y, 0, GetParent(hwnd), nullptr);
+            DestroyMenu(menu);
+
+            if (cmd == 0) {
+                OpenNavigate(st, folderPath);
+            } else if (cmd == 1) {
+                std::wstring newName = folderName;
+                if (Ne_ShowInputDialog(GetParent(hwnd),
+                                       Ne_Ls(L"FTP_CTX_RENAME"),
+                                       Ne_Ls(L"FTP_INPUT_RENAME"),
+                                       newName, folderName, false)) {
+                    if (!newName.empty() &&
+                        newName.find_first_of(L"\\/<>:\"|?*") == std::wstring::npos &&
+                        newName != folderName) {
+                        std::wstring newPath = JoinPath(st->currentDir, newName);
+                        if (MoveFileW(folderPath.c_str(), newPath.c_str()))
+                            OpenRefreshFolders(st);
+                    }
+                }
+            } else if (cmd == 2) {
+                std::wstring confirm = Ne_Ls(L"FTP_CTX_DELETE");
+                confirm += L": " + folderName + L"?";
+                if (Ne_ShowConfirmDialog(GetParent(hwnd),
+                                         Ne_Ls(L"FTP_CTX_DELETE"),
+                                         confirm.c_str(), false)) {
+                    std::wstring from = folderPath;
+                    from.push_back(L'\0');
+                    SHFILEOPSTRUCTW op = {};
+                    op.hwnd = GetParent(hwnd);
+                    op.wFunc = FO_DELETE;
+                    op.pFrom = from.c_str();
+                    op.fFlags = FOF_ALLOWUNDO | FOF_SILENT | FOF_NOCONFIRMATION;
+                    if (SHFileOperationW(&op) == 0)
+                        OpenRefreshFolders(st);
+                }
+            }
+        }
+        return 0;
+    }
+    if (msg == WM_NCDESTROY)
+        RemoveWindowSubclass(hwnd, OpenFolderListProc, id);
+    return DefSubclassProc(hwnd, msg, wp, lp);
+}
+
+static LRESULT CALLBACK OpenPickerProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    OpenPickerState* st = (OpenPickerState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    switch (msg) {
+    case WM_CREATE: {
+        CREATESTRUCTW* cs = (CREATESTRUCTW*)lp;
+        st = (OpenPickerState*)cs->lpCreateParams;
+        st->hwnd = hwnd;
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)st);
+        HINSTANCE inst = GetModuleHandleW(nullptr);
+
+        HDC dc = GetDC(nullptr);
+        st->dpi = dc ? (UINT)GetDeviceCaps(dc, LOGPIXELSX) : 96;
+        if (dc) ReleaseDC(nullptr, dc);
+        if (!st->dpi) st->dpi = 96;
+        auto S = [st](int value) -> int {
+            return MulDiv(value, (int)st->dpi, 96);
+        };
+
+        int pt12 = -MulDiv(12, (int)st->dpi, 72);
+        st->hFont = CreateFontW(pt12, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                                DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                                CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+        st->hBold = CreateFontW(pt12, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+                                DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                                CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+        st->hBg = CreateSolidBrush(RGB(245, 246, 248));
+
+        int y = S(8), h = S(36), w = S(44), x = S(8);
+        st->hUp = CreateWindowW(L"BUTTON", L"", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+                                x, y, w, h, hwnd, (HMENU)7001, inst, nullptr);
+        x += w + S(4);
+        st->hNew = CreateWindowW(L"BUTTON", L"", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+                                 x, y, w, h, hwnd, (HMENU)7002, inst, nullptr);
+        x += w + S(4);
+        st->hHome = CreateWindowW(L"BUTTON", L"", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+                                  x, y, w, h, hwnd, (HMENU)7003, inst, nullptr);
+        x += w + S(4);
+        st->hRefresh = CreateWindowW(L"BUTTON", L"", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+                                     x, y, w, h, hwnd, (HMENU)7004, inst, nullptr);
+
+        st->hAddress = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+                                       WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
+                                       S(210), y, S(600), S(28),
+                                       hwnd, (HMENU)7005, inst, nullptr);
+        SetWindowSubclass(st->hAddress, OpenAddressProc, 7005, (DWORD_PTR)st);
+
+        st->hFolderList = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"",
+                                          WS_CHILD | WS_VISIBLE | LVS_REPORT |
+                                          LVS_SINGLESEL | LVS_SHOWSELALWAYS,
+                                          S(8), S(48), S(220), S(300),
+                                          hwnd, (HMENU)7006, inst, nullptr);
+        SetWindowSubclass(st->hFolderList, OpenFolderListProc, 7006, (DWORD_PTR)st);
+        st->hFileList = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"",
+                                        WS_CHILD | WS_VISIBLE | LVS_REPORT |
+                                        LVS_SINGLESEL | LVS_SHOWSELALWAYS,
+                                        S(232), S(48), S(340), S(300),
+                                        hwnd, (HMENU)7007, inst, nullptr);
+        SetWindowSubclass(st->hFileList, OpenFileListProc, 7007, (DWORD_PTR)st);
+
+        ListView_SetExtendedListViewStyle(st->hFolderList,
+                                          LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
+        ListView_SetExtendedListViewStyle(st->hFileList,
+                                          LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
+
+        SHFILEINFOW sfi = {};
+        st->hImageList = (HIMAGELIST)SHGetFileInfoW(L"C:\\",
+                                                     FILE_ATTRIBUTE_DIRECTORY,
+                                                     &sfi, sizeof(sfi),
+                                                     SHGFI_SYSICONINDEX |
+                                                     SHGFI_SMALLICON |
+                                                     SHGFI_USEFILEATTRIBUTES);
+        if (st->hImageList) {
+            ListView_SetImageList(st->hFolderList, st->hImageList, LVSIL_SMALL);
+            ListView_SetImageList(st->hFileList, st->hImageList, LVSIL_SMALL);
+        }
+        ZeroMemory(&sfi, sizeof(sfi));
+        SHGetFileInfoW(L"x", FILE_ATTRIBUTE_DIRECTORY, &sfi, sizeof(sfi),
+                       SHGFI_SYSICONINDEX | SHGFI_SMALLICON |
+                       SHGFI_USEFILEATTRIBUTES);
+        st->folderIcon = sfi.iIcon;
+
+        LVCOLUMNW col = {};
+        col.mask = LVCF_TEXT | LVCF_WIDTH;
+        static wchar_t folderColumn[] = L"Folders";
+        col.pszText = folderColumn;
+        col.cx = S(220);
+        ListView_InsertColumn(st->hFolderList, 0, &col);
+
+        col.pszText = const_cast<LPWSTR>(Ne_Ls(L"PICKER_FILE_COLUMN"));
+        col.cx = S(220);
+        ListView_InsertColumn(st->hFileList, 0, &col);
+        col.pszText = const_cast<LPWSTR>(Ne_Ls(L"PICKER_SIZE_LABEL"));
+        col.cx = S(80);
+        ListView_InsertColumn(st->hFileList, 1, &col);
+        col.pszText = const_cast<LPWSTR>(Ne_Ls(L"PICKER_MODIFIED_LABEL"));
+        col.cx = S(140);
+        ListView_InsertColumn(st->hFileList, 2, &col);
+
+        st->hPreview = CreateWindowExW(WS_EX_CLIENTEDGE, L"STATIC", L"",
+                                       WS_CHILD | WS_VISIBLE | SS_OWNERDRAW,
+                                       S(580), S(48), S(260), S(220),
+                                       hwnd, (HMENU)7008, inst, nullptr);
+
+        LoadLibraryW(L"Msftedit.dll");
+        st->hPreviewText = CreateWindowExW(WS_EX_CLIENTEDGE, L"RICHEDIT50W", L"",
+                                           WS_CHILD | ES_MULTILINE | ES_READONLY |
+                                           ES_AUTOVSCROLL | WS_VSCROLL,
+                                           S(580), S(48), S(260), S(220),
+                                           hwnd, (HMENU)7009, inst, nullptr);
+        st->hPreviewMeta = CreateWindowExW(WS_EX_CLIENTEDGE, L"STATIC", L"",
+                                           WS_CHILD | WS_VISIBLE | SS_LEFT,
+                                           S(580), S(272), S(260), S(76),
+                                           hwnd, (HMENU)7010, inst, nullptr);
+        st->hPreviewDivider = CreateWindowExW(0, L"STATIC", L"",
+                                              WS_CHILD | WS_VISIBLE,
+                                              0, 0, S(6), S(300),
+                                              hwnd, (HMENU)7017, inst, nullptr);
+        SetWindowSubclass(st->hPreviewDivider, OpenDividerProc, 7017, (DWORD_PTR)st);
+
+        st->hFileNameLabel = CreateWindowW(L"STATIC", Ne_Ls(L"PICKER_FILE_NAME"),
+                                       WS_CHILD | WS_VISIBLE | SS_LEFT,
+                                       S(8), S(355), S(80), S(24),
+                                       hwnd, (HMENU)7011, inst, nullptr);
+        st->hFileName = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+                                        WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
+                                        S(90), S(352), S(420), S(28),
+                                        hwnd, (HMENU)7012, inst, nullptr);
+        st->hFilterLabel = CreateWindowW(L"STATIC", Ne_Ls(L"PICKER_FILE_TYPE"),
+                                         WS_CHILD | WS_VISIBLE | SS_LEFT,
+                                         S(520), S(355), S(90), S(24),
+                                         hwnd, (HMENU)7013, inst, nullptr);
+        st->hFilter = CreateWindowExW(WS_EX_CLIENTEDGE, WC_COMBOBOXW, L"",
+                                      WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST |
+                                      CBS_HASSTRINGS | WS_VSCROLL,
+                                      S(610), S(352), S(230), S(28),
+                                      hwnd, (HMENU)7014, inst, nullptr);
+
+        st->hOpen = CreateWindowW(L"BUTTON", Ne_Ls(L"DLG_OPEN"),
+                                  WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+                                  S(520), S(390), S(110), S(32),
+                                  hwnd, (HMENU)7015, inst, nullptr);
+        st->hCancel = CreateWindowW(L"BUTTON", Ne_Ls(L"BTN_CANCEL"),
+                                    WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+                                    S(650), S(390), S(110), S(32),
+                                    hwnd, (HMENU)7016, inst, nullptr);
+
+        HWND fontControls[] = {
+            st->hAddress, st->hFolderList, st->hFileList, st->hFileName,
+            st->hFilter, st->hPreviewMeta, st->hPreviewText, st->hOpen,
+            st->hCancel, st->hFileNameLabel, st->hFilterLabel
+        };
+        for (HWND control : fontControls)
+            if (control) SendMessageW(control, WM_SETFONT,
+                                      (WPARAM)st->hFont, TRUE);
+
+        st->filters = ParseOpenFilters(st->filterText.c_str());
+        for (size_t i = 0; i < st->filters.size(); ++i)
+            SendMessageW(st->hFilter, CB_ADDSTRING, 0,
+                         (LPARAM)st->filters[i].label.c_str());
+        SendMessageW(st->hFilter, CB_SETCURSEL, 0, 0);
+        st->filterSpec = st->filters[0].patterns;
+
+        st->hFolderScroll = msb_attach(st->hFolderList, MSB_VERTICAL | MSB_NOHIDE);
+        st->hFileScroll = msb_attach(st->hFileList, MSB_VERTICAL | MSB_NOHIDE);
+        st->hPreviewScroll = msb_attach(st->hPreviewText, MSB_VERTICAL | MSB_NOHIDE);
+
+        SetWindowTextW(st->hAddress, st->currentDir.c_str());
+        OpenNavigate(st, st->currentDir);
+        return 0;
+    }
+    case WM_SIZE: {
+        if (!st) break;
+        RECT rc;
+        GetClientRect(hwnd, &rc);
+        int w = rc.right, h = rc.bottom;
+        auto S = [st](int value) -> int {
+            return MulDiv(value, (int)(st->dpi ? st->dpi : 96), 96);
+        };
+        if (st->hAddress) SetWindowPos(st->hAddress, nullptr, S(210), S(8),
+                                       w - S(220), S(28), SWP_NOZORDER);
+        int bodyTop = S(48);
+        int footerH = S(84);
+        int bodyH = h - bodyTop - footerH;
+        if (bodyH < S(180)) bodyH = S(180);
+        int folderW = w * 26 / 100;
+        if (st->previewPercent < 20) st->previewPercent = 20;
+        if (st->previewPercent > 50) st->previewPercent = 50;
+        int previewW = w * st->previewPercent / 100;
+        int fileW = w - folderW - previewW - S(24);
+        if (fileW < S(180)) fileW = S(180);
+        if (st->hFolderList)
+            SetWindowPos(st->hFolderList, nullptr, S(8), bodyTop,
+                         folderW, bodyH, SWP_NOZORDER);
+        if (st->hFileList)
+            SetWindowPos(st->hFileList, nullptr, S(12) + folderW, bodyTop,
+                         fileW, bodyH, SWP_NOZORDER);
+        int previewX = S(16) + folderW + fileW;
+        if (st->hPreview)
+            SetWindowPos(st->hPreview, nullptr, previewX, bodyTop,
+                         previewW - S(8), bodyH / 2, SWP_NOZORDER);
+        if (st->hPreviewText)
+            SetWindowPos(st->hPreviewText, nullptr, previewX, bodyTop,
+                         previewW - S(8), bodyH / 2, SWP_NOZORDER);
+        if (st->hPreviewMeta)
+            SetWindowPos(st->hPreviewMeta, nullptr, previewX,
+                         bodyTop + bodyH / 2,
+                         previewW - S(8), bodyH - bodyH / 2, SWP_NOZORDER);
+        if (st->hPreviewDivider)
+            SetWindowPos(st->hPreviewDivider, nullptr,
+                         previewX - S(6), bodyTop, S(6), bodyH, SWP_NOZORDER);
+        int nameY = h - S(82);
+        int filterY = h - S(82);
+        if (st->hFileNameLabel)
+            SetWindowPos(st->hFileNameLabel, nullptr, S(8), nameY,
+                         S(80), S(24), SWP_NOZORDER);
+        if (st->hFileName)
+            SetWindowPos(st->hFileName, nullptr, S(90), nameY,
+                         w - S(520), S(28), SWP_NOZORDER);
+        if (st->hFilterLabel)
+            SetWindowPos(st->hFilterLabel, nullptr, w - S(360), filterY,
+                         S(100), S(24), SWP_NOZORDER);
+        if (st->hFilter)
+            SetWindowPos(st->hFilter, nullptr, w - S(250), filterY,
+                         S(250), S(28), SWP_NOZORDER);
+        int buttonsY = h - S(44);
+        int selectW = S(110), cancelW = S(110), gap = S(12);
+        int bx = (w - (selectW + cancelW + gap)) / 2;
+        if (st->hOpen)
+            SetWindowPos(st->hOpen, nullptr, bx, buttonsY,
+                         selectW, S(32), SWP_NOZORDER);
+        if (st->hCancel)
+            SetWindowPos(st->hCancel, nullptr, bx + selectW + gap, buttonsY,
+                         cancelW, S(32), SWP_NOZORDER);
+        return 0;
+    }
+    case WM_DRAWITEM: {
+        LPDRAWITEMSTRUCT dis = (LPDRAWITEMSTRUCT)lp;
+        if (dis->CtlType == ODT_BUTTON) {
+            bool pressed = (dis->itemState & ODS_SELECTED) != 0;
+            bool hot = (dis->itemState & ODS_HOTLIGHT) != 0;
+            int type = dis->CtlID >= 7015 ? (dis->CtlID == 7015 ? 1 : 2) : 0;
+            DrawCustomButton(dis->hDC, dis->rcItem, pressed, hot, type);
+            if (dis->CtlID >= 7015) {
+                wchar_t text[128];
+                GetWindowTextW(dis->hwndItem, text, 128);
+                SetBkMode(dis->hDC, TRANSPARENT);
+                HFONT old = (HFONT)SelectObject(dis->hDC, st->hFont);
+                DrawTextW(dis->hDC, text, -1, &dis->rcItem,
+                          DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                SelectObject(dis->hDC, old);
+            } else {
+                int shellIcon = dis->CtlID == 7001 ? 146 :
+                                dis->CtlID == 7002 ? 296 :
+                                dis->CtlID == 7004 ? 238 : -1;
+                if (dis->CtlID == 7003) {
+                    HFONT emoji = CreateFontW(-MulDiv(28, (int)st->dpi, 96),
+                                              0, 0, 0, FW_NORMAL, 0, 0, 0,
+                                              DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                                              CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                                              DEFAULT_PITCH, L"Segoe UI Emoji");
+                    HFONT old = (HFONT)SelectObject(dis->hDC, emoji);
+                    DrawTextW(dis->hDC, L"\U0001F3E0", -1, &dis->rcItem,
+                              DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                    SelectObject(dis->hDC, old);
+                    DeleteObject(emoji);
+                } else if (shellIcon > 0) {
+                    HICON icon = nullptr;
+                    int sz = MulDiv(40, (int)st->dpi, 96);
+                    if (PrivateExtractIconsW(L"shell32.dll", shellIcon,
+                                             sz, sz, &icon, nullptr, 1, 0) > 0 && icon) {
+                        int x = dis->rcItem.left + (dis->rcItem.right - dis->rcItem.left - sz) / 2;
+                        int y = dis->rcItem.top + (dis->rcItem.bottom - dis->rcItem.top - sz) / 2;
+                        DrawIconEx(dis->hDC, x, y, icon, sz, sz, 0, nullptr, DI_NORMAL);
+                        DestroyIcon(icon);
+                    }
+                }
+            }
+            return TRUE;
+        }
+        if (dis->CtlType == ODT_STATIC && dis->CtlID == 7008) {
+            RECT rc = dis->rcItem;
+            HBRUSH bg = CreateSolidBrush(RGB(255, 255, 255));
+            FillRect(dis->hDC, &rc, bg);
+            DeleteObject(bg);
+            HPEN border = CreatePen(PS_SOLID, 1, RGB(170, 170, 170));
+            HPEN oldPen = (HPEN)SelectObject(dis->hDC, border);
+            HBRUSH oldBrush = (HBRUSH)SelectObject(dis->hDC, GetStockObject(NULL_BRUSH));
+            Rectangle(dis->hDC, rc.left, rc.top, rc.right, rc.bottom);
+            SelectObject(dis->hDC, oldBrush);
+            SelectObject(dis->hDC, oldPen);
+            DeleteObject(border);
+            if (st->previewImage) {
+                Gdiplus::Graphics graphics(dis->hDC);
+                graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+                UINT iw = st->previewImage->GetWidth();
+                UINT ih = st->previewImage->GetHeight();
+                int cw = rc.right - rc.left - 10;
+                int ch = rc.bottom - rc.top - 10;
+                if (iw && ih && cw > 0 && ch > 0) {
+                    double scale = (double)cw / iw;
+                    if ((double)ch / ih < scale) scale = (double)ch / ih;
+                    int dw = (int)(iw * scale);
+                    int dh = (int)(ih * scale);
+                    int x = rc.left + (rc.right - rc.left - dw) / 2;
+                    int y = rc.top + (rc.bottom - rc.top - dh) / 2;
+                    graphics.DrawImage(st->previewImage, x, y, dw, dh);
+                }
+            } else {
+                SetBkMode(dis->hDC, TRANSPARENT);
+                SetTextColor(dis->hDC, RGB(120, 120, 120));
+                HFONT oldFont = (HFONT)SelectObject(dis->hDC, st->hFont);
+                DrawTextW(dis->hDC, Ne_Ls(L"PICKER_NO_PREVIEW"),
+                          -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                SelectObject(dis->hDC, oldFont);
+            }
+            return TRUE;
+        }
+        break;
+    }
+    case WM_NOTIFY: {
+        if (!st) break;
+        NMHDR* nm = (NMHDR*)lp;
+        if (nm->hwndFrom == st->hFolderList && nm->code == NM_DBLCLK) {
+            NMITEMACTIVATE* ia = (NMITEMACTIVATE*)lp;
+            wchar_t name[MAX_PATH] = {};
+            if (ia->iItem >= 0) {
+                ListView_GetItemText(st->hFolderList, ia->iItem, 0, name, MAX_PATH);
+                OpenNavigate(st, JoinPath(st->currentDir, name));
+            }
+        } else if (nm->hwndFrom == st->hFileList &&
+                   (nm->code == LVN_ITEMCHANGED || nm->code == NM_DBLCLK)) {
+            int item = ListView_GetNextItem(st->hFileList, -1, LVNI_SELECTED);
+            if (item >= 0) {
+                wchar_t name[MAX_PATH] = {};
+                ListView_GetItemText(st->hFileList, item, 0, name, MAX_PATH);
+                std::wstring path = JoinPath(st->currentDir, name);
+                SetWindowTextW(st->hFileName, name);
+                OpenLoadPreview(st, path);
+                if (nm->code == NM_DBLCLK) {
+                    st->selectedFile = path;
+                    st->accepted = true;
+                    st->done = true;
+                    PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                }
+            }
+        }
+        return 0;
+    }
+    case WM_COMMAND: {
+        if (!st) break;
+        int id = LOWORD(wp);
+        if (id == 7001) {
+            std::wstring parent = GetParent(st->currentDir);
+            if (parent != st->currentDir) OpenNavigate(st, parent);
+        } else if (id == 7002) {
+            std::wstring name;
+            if (Ne_ShowInputDialog(hwnd, Ne_Ls(L"PICKER_NEW_FOLDER_TITLE"),
+                                   Ne_Ls(L"PICKER_NEW_FOLDER_PROMPT"),
+                                   name, L"", false)) {
+                if (!name.empty() &&
+                    name.find_first_of(L"\\/<>:\"|?*") == std::wstring::npos) {
+                    std::wstring path = JoinPath(st->currentDir, name);
+                    if (CreateDirectoryW(path.c_str(), nullptr))
+                        OpenNavigate(st, path);
+                }
+            }
+        } else if (id == 7003) {
+            OpenNavigate(st, GetUserHome());
+        } else if (id == 7004) {
+            OpenRefreshFolders(st);
+            OpenRefreshFiles(st);
+        } else if (id == 7014) {
+            UINT code = HIWORD(wp);
+            if (code == CBN_SELCHANGE) {
+                int index = (int)SendMessageW(st->hFilter, CB_GETCURSEL, 0, 0);
+                if (index >= 0 && index < (int)st->filters.size()) {
+                    st->filterSpec = st->filters[index].patterns;
+                    OpenRefreshFiles(st);
+                }
+            }
+        } else if (id == 7015) {
+            wchar_t name[MAX_PATH * 2] = {};
+            GetWindowTextW(st->hFileName, name, MAX_PATH * 2);
+            if (name[0]) {
+                st->selectedFile = name[0] == L'\\' || wcschr(name, L':')
+                    ? std::wstring(name)
+                    : JoinPath(st->currentDir, name);
+                DWORD attrs = GetFileAttributesW(st->selectedFile.c_str());
+                if (attrs != INVALID_FILE_ATTRIBUTES &&
+                    !(attrs & FILE_ATTRIBUTE_DIRECTORY)) {
+                    st->accepted = true;
+                    st->done = true;
+                    PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                }
+            }
+        } else if (id == 7016) {
+            st->accepted = false;
+            st->done = true;
+            PostMessageW(hwnd, WM_CLOSE, 0, 0);
+        }
+        return 0;
+    }
+    case WM_CLOSE:
+        DestroyWindow(hwnd);
+        return 0;
+    case WM_DESTROY:
+        if (st) {
+            if (st->previewImage) delete st->previewImage;
+            if (st->hFont) DeleteObject(st->hFont);
+            if (st->hBold) DeleteObject(st->hBold);
+            if (st->hBg) DeleteObject(st->hBg);
+        }
+        return 0;
+    case WM_ERASEBKGND: {
+        if (!st) break;
+        RECT rc;
+        GetClientRect(hwnd, &rc);
+        FillRect((HDC)wp, &rc, st->hBg);
+        return 1;
+    }
+    default:
+        return DefWindowProcW(hwnd, msg, wp, lp);
+    }
+    return 0;
+}
+
+static ATOM RegisterOpenClass() {
+    WNDCLASSW wc = {};
+    wc.lpfnWndProc = OpenPickerProc;
+    wc.hInstance = GetModuleHandleW(nullptr);
+    wc.lpszClassName = kOpenWindowClass;
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
+    return RegisterClassW(&wc);
+}
+
 static ATOM RegisterClass() {
     WNDCLASSW wc = {};
     wc.lpfnWndProc = PickerProc;
@@ -946,9 +2079,102 @@ bool Ne_PickFolder(HWND hwnd, const wchar_t* title, std::wstring& outPath,
 ///   Will be upgraded to custom dialog matching folder picker in future.
 bool Ne_PickFile(HWND hwnd, const wchar_t* title, const wchar_t* filters,
                  std::wstring& outPath, bool saveAs, const PickerOptions* opts) {
-    // Windows standard dialogs - reliable and familiar to users
-    // Edge-aware positioning is handled by Windows
-    // Future: replace with custom dialog matching Ne_PickFolder style
+    if (!saveAs) {
+        static ATOM openClassAtom = 0;
+        if (!openClassAtom) {
+            openClassAtom = RegisterOpenClass();
+            if (!openClassAtom) return false;
+        }
+
+        OpenPickerState* st = new OpenPickerState();
+        if (!st) return false;
+        st->done = false;
+        st->accepted = false;
+        st->previewImage = nullptr;
+        st->dividerDragging = false;
+        st->previewPercent = 36;
+        st->filterText = filters ? filters : L"";
+        st->currentDir = g_lastOpenFolder;
+        if (g_lastFolderPath.empty() && !outPath.empty()) {
+            std::wstring p = outPath;
+            size_t slash = p.find_last_of(L"\\/");
+            if (slash != std::wstring::npos)
+                p = p.substr(0, slash);
+            if (DirExists(p)) st->currentDir = p;
+        }
+        if (st->currentDir.empty() || !DirExists(st->currentDir))
+            st->currentDir = GetUserHome();
+
+        Gdiplus::GdiplusStartupInput gdiInput;
+        Gdiplus::GdiplusStartup(&st->gdiplusToken, &gdiInput, nullptr);
+
+        int w = opts ? opts->width : 1050;
+        int h = opts ? opts->height : 540;
+        if (w < 349) w = 349;
+        if (h < 300) h = 300;
+        POINT origin = { GetSystemMetrics(SM_CXSCREEN) / 2,
+                         GetSystemMetrics(SM_CYSCREEN) / 2 };
+        if (opts && opts->posMode == POS_CENTER_OWNER && hwnd) {
+            RECT rc;
+            GetWindowRect(hwnd, &rc);
+            origin = { (rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2 };
+        } else if (opts && opts->posMode == POS_CUSTOM) {
+            origin = { opts->x, opts->y };
+        }
+        UINT dpi = PickerDpiForPoint(origin);
+        w = MulDiv(w, (int)dpi, 96);
+        h = MulDiv(h, (int)dpi, 96);
+        HMONITOR monitor = MonitorFromPoint(origin, MONITOR_DEFAULTTONEAREST);
+        MONITORINFO mi = {};
+        mi.cbSize = sizeof(mi);
+        GetMonitorInfoW(monitor, &mi);
+        int screenW = mi.rcWork.right - mi.rcWork.left;
+        int screenH = mi.rcWork.bottom - mi.rcWork.top;
+        int workLeft = mi.rcWork.left;
+        int workTop = mi.rcWork.top;
+        if (w > screenW) w = screenW;
+        if (h > screenH) h = screenH;
+        int x = workLeft + (screenW - w) / 2;
+        int y = workTop + (screenH - h) / 2;
+        if (opts && opts->posMode == POS_CENTER_OWNER && hwnd) {
+            RECT rc;
+            GetWindowRect(hwnd, &rc);
+            x = rc.left + (rc.right - rc.left - w) / 2;
+            y = rc.top + (rc.bottom - rc.top - h) / 2;
+        } else if (opts && opts->posMode == POS_CUSTOM) {
+            x = workLeft + MulDiv(opts->x, (int)dpi, 96);
+            y = workTop + MulDiv(opts->y, (int)dpi, 96);
+        }
+        if (x < workLeft) x = workLeft;
+        if (y < workTop) y = workTop;
+        if (x + w > mi.rcWork.right) x = mi.rcWork.right - w;
+        if (y + h > mi.rcWork.bottom) y = mi.rcWork.bottom - h;
+
+        HWND hDlg = CreateWindowExW(0, kOpenWindowClass, title,
+                                    WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+                                    x, y, w, h, hwnd, nullptr,
+                                    GetModuleHandleW(nullptr), st);
+        if (!hDlg) {
+            Gdiplus::GdiplusShutdown(st->gdiplusToken);
+            delete st;
+            return false;
+        }
+
+        MSG msg = {};
+        while (GetMessageW(&msg, nullptr, 0, 0)) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+            if (st->done) break;
+        }
+        bool result = st->accepted && !st->selectedFile.empty();
+        if (result) outPath = st->selectedFile;
+        if (hDlg) DestroyWindow(hDlg);
+        Gdiplus::GdiplusShutdown(st->gdiplusToken);
+        delete st;
+        return result;
+    }
+
+    // Windows Save As dialog - custom Open milestone leaves Save As native
     std::wstring filterStr;
     if (filters && *filters) {
         filterStr = filters;
