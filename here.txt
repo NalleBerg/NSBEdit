@@ -3,8 +3,23 @@ Written: 2026-12-30
 Repository: NalleBerg/NSBEdit
 Branch: main
 
-CURRENT ACHIEVEMENT 2026-12-30
-- Release version: 2026.12.31.13 (beta), Edition 5 ß II.
+CURRENT ACHIEVEMENT 2026-12-31
+- Release version: 2026.12.31.15 (beta), Edition 5 ß III — New Year's release.
+- Save As is now custom and matches Open: folders, address bar, file ListView,
+  preview, metadata, file filters, scrollbar, right-click actions and filename
+  field.
+- Open and Save As file-type popup selection is crash-safe. Popup teardown and
+  MyStyle detach occur safely after filter selection.
+- Folder, Open and Save As now restore the NSBEdit owner window and focus after
+  accept or cancel.
+- The About dialog is Edition 5 ß III in all 14 locales, with a localized 9pt
+  bold New Year's release line.
+- A complete C++ tutorial is in FilePicker/README.md.
+- Remaining work: runtime-test Save As, file-type selection and focus retention
+  in the installed build; then publish the 2026.12.31.15 release.
+
+PREVIOUS ACHIEVEMENT 2026-12-30
+- Release version: 2026.12.31.13 (beta), Edition 5 ß III.
 - The custom Open filter popup is complete: a single-column ListView supplies
   single-click row selection, a MyStyle vertical scrollbar, mouse-wheel and
   thumb dragging, monitor-edge-aware upward placement and stable outside-click

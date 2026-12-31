@@ -1860,8 +1860,8 @@
                                                 picker, DPI-aware layout.
 
   API\filepicker_API.txt                       Direct Ne_PickFolder()/Ne_PickFile() API,
-                                               custom DPI-aware folder dialog, native file
-                                               dialogs, localization and PickerOptions modes.
+                                               custom DPI-aware folder/Open/Save As dialog,
+                                               localization and PickerOptions modes.
   API_INTERNALS\INTERNALS\filepicker_INTERNALS.txt
                                                Folder ListView navigation, shell icons,
                                                owner-drawn controls, context-menu actions,

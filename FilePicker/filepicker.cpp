@@ -25,7 +25,7 @@
 // ✓ Optional custom sizing and positioning
 //
 // FILE OPEN/SAVE:
-// ✓ Uses Windows standard dialogs (reliable, familiar to users)
+// ✓ Uses custom Win32 Open/Save As dialogs
 // ✓ Custom filter support: "Text|*.txt|All|*.*"
 //
 // ============================================================================
@@ -341,6 +341,7 @@ struct OpenFilter {
 
 struct OpenPickerState {
     HWND hwnd;
+    bool saveAs;
     HWND hAddress;
     HWND hFolderList;
     HWND hFileList;
@@ -1268,50 +1269,21 @@ static LRESULT CALLBACK OpenFilterPopupProc(HWND hwnd, UINT msg, WPARAM wp, LPAR
                 SetWindowTextW(st->hFilter, st->filters[index].label.c_str());
                 OpenRefreshFiles(st);
             }
-            if (st->hFilterPopupSb) {
-                msb_detach(st->hFilterPopupSb);
-                st->hFilterPopupSb = nullptr;
-            }
-            DestroyWindow(hwnd);
-            st->hFilterPopup = nullptr;
+            PostMessageW(hwnd, WM_CLOSE, 0, 0);
         }
         return 0;
     }
-    case WM_LBUTTONUP: {
-        if (!st || !st->hFilterPopupList) break;
-        POINT pt = { (short)LOWORD(lp), (short)HIWORD(lp) };
-        LVHITTESTINFO hit = {};
-        hit.pt = pt;
-        ListView_HitTest(st->hFilterPopupList, &hit);
-        int index = hit.iItem;
-        if (index >= 0 && index < (int)st->filters.size()) {
-            st->filterSpec = st->filters[index].patterns;
-            SetWindowTextW(st->hFilter, st->filters[index].label.c_str());
-            OpenRefreshFiles(st);
-            if (st->hFilterPopupSb) {
-                msb_detach(st->hFilterPopupSb);
-                st->hFilterPopupSb = nullptr;
-            }
-            DestroyWindow(hwnd);
-            st->hFilterPopup = nullptr;
-        }
+    case WM_CLOSE:
+        DestroyWindow(hwnd);
         return 0;
-    }
-    case WM_ACTIVATEAPP:
-        if (wp) break;
+    case WM_DESTROY:
         if (st && st->hFilterPopupSb) {
             msb_detach(st->hFilterPopupSb);
             st->hFilterPopupSb = nullptr;
         }
-        if (IsWindow(hwnd)) DestroyWindow(hwnd);
-        if (st) st->hFilterPopup = nullptr;
+        st->hFilterPopup = nullptr;
+        st->hFilterPopupList = nullptr;
         return 0;
-    case WM_NCDESTROY:
-        if (st && st->hFilterPopupSb) {
-            msb_detach(st->hFilterPopupSb);
-            st->hFilterPopupSb = nullptr;
-        }
-        break;
     default:
         return DefWindowProcW(hwnd, msg, wp, lp);
     }
@@ -1388,10 +1360,14 @@ static LRESULT CALLBACK OpenFileListProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
             DestroyMenu(menu);
 
             if (cmd == 100) {
-                st->selectedFile = filePath;
-                st->accepted = true;
-                st->done = true;
-                PostMessageW(GetParent(hwnd), WM_CLOSE, 0, 0);
+                if (st->saveAs) {
+                    SetWindowTextW(st->hFileName, fileName.c_str());
+                } else {
+                    st->selectedFile = filePath;
+                    st->accepted = true;
+                    st->done = true;
+                    PostMessageW(GetParent(hwnd), WM_CLOSE, 0, 0);
+                }
             } else if (cmd == 101) {
                 std::wstring newName = fileName;
                 if (Ne_ShowInputDialog(GetParent(hwnd),
@@ -1700,7 +1676,8 @@ static LRESULT CALLBACK OpenPickerProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
                                     S(610), S(352), S(230), S(28),
                                     hwnd, (HMENU)7014, inst, nullptr);
 
-        st->hOpen = CreateWindowW(L"BUTTON", Ne_Ls(L"DLG_OPEN"),
+        st->hOpen = CreateWindowW(L"BUTTON",
+                                  st->saveAs ? Ne_Ls(L"DLG_SAVEAS") : Ne_Ls(L"DLG_OPEN"),
                                   WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
                                   S(520), S(390), S(110), S(32),
                                   hwnd, (HMENU)7015, inst, nullptr);
@@ -1905,7 +1882,7 @@ static LRESULT CALLBACK OpenPickerProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
                 std::wstring path = JoinPath(st->currentDir, name);
                 SetWindowTextW(st->hFileName, name);
                 OpenLoadPreview(st, path);
-                if (nm->code == NM_DBLCLK) {
+                if (nm->code == NM_DBLCLK && !st->saveAs) {
                     st->selectedFile = path;
                     st->accepted = true;
                     st->done = true;
@@ -1978,12 +1955,48 @@ static LRESULT CALLBACK OpenPickerProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
                 st->selectedFile = name[0] == L'\\' || wcschr(name, L':')
                     ? std::wstring(name)
                     : JoinPath(st->currentDir, name);
-                DWORD attrs = GetFileAttributesW(st->selectedFile.c_str());
-                if (attrs != INVALID_FILE_ATTRIBUTES &&
-                    !(attrs & FILE_ATTRIBUTE_DIRECTORY)) {
+                if (st->saveAs) {
+                    if (st->selectedFile.find_first_of(L"\\/<>:\"|?*") != std::wstring::npos &&
+                        !(wcschr(name, L':') || name[0] == L'\\'))
+                        break;
+                    size_t slash = st->selectedFile.find_last_of(L"\\/");
+                    std::wstring leaf = slash == std::wstring::npos
+                        ? st->selectedFile
+                        : st->selectedFile.substr(slash + 1);
+                    size_t dot = leaf.find_last_of(L'.');
+                    if (dot == std::wstring::npos && st->filterSpec != L"*.*") {
+                        std::wstring first = st->filterSpec;
+                        size_t semicolon = first.find(L';');
+                        if (semicolon != std::wstring::npos)
+                            first = first.substr(0, semicolon);
+                        while (!first.empty() && iswspace(first.front()))
+                            first.erase(first.begin());
+                        size_t star = first.find(L'*');
+                        if (star != std::wstring::npos)
+                            first.erase(star, 1);
+                        if (!first.empty() && first.front() == L'.')
+                            st->selectedFile += first;
+                    }
+                    DWORD attrs = GetFileAttributesW(st->selectedFile.c_str());
+                    if (attrs != INVALID_FILE_ATTRIBUTES &&
+                        !(attrs & FILE_ATTRIBUTE_DIRECTORY)) {
+                        std::wstring message = st->selectedFile +
+                            L"\n\n" + Ne_Ls(L"MSG_SAVE_PROMPT");
+                        if (!Ne_ShowConfirmDialog(hwnd, Ne_Ls(L"DLG_SAVEAS"),
+                                                  message.c_str(), false))
+                            break;
+                    }
                     st->accepted = true;
                     st->done = true;
                     PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                } else {
+                    DWORD attrs = GetFileAttributesW(st->selectedFile.c_str());
+                    if (attrs != INVALID_FILE_ATTRIBUTES &&
+                        !(attrs & FILE_ATTRIBUTE_DIRECTORY)) {
+                        st->accepted = true;
+                        st->done = true;
+                        PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                    }
                 }
             }
         } else if (id == 7016) {
@@ -2040,6 +2053,23 @@ static ATOM RegisterClass() {
 // ============================================================================
 // PUBLIC API - Simple & Easy!
 // ============================================================================
+
+static void PickerSetModalOwner(HWND owner, HWND dialog) {
+    if (owner && IsWindow(owner)) {
+        EnableWindow(owner, FALSE);
+        SetForegroundWindow(dialog);
+        SetActiveWindow(dialog);
+        SetFocus(dialog);
+    }
+}
+
+static void PickerRestoreOwnerFocus(HWND owner) {
+    if (!owner || !IsWindow(owner)) return;
+    EnableWindow(owner, TRUE);
+    SetActiveWindow(owner);
+    SetForegroundWindow(owner);
+    SetFocus(owner);
+}
 
 /// Ne_PickFolder - Open folder selection dialog
 ///
@@ -2173,6 +2203,7 @@ bool Ne_PickFolder(HWND hwnd, const wchar_t* title, std::wstring& outPath,
         delete st;
         return false;
     }
+    PickerSetModalOwner(hwnd, hDlg);
 
     MSG msg = {};
     while (GetMessageW(&msg, nullptr, 0, 0)) {
@@ -2189,6 +2220,7 @@ bool Ne_PickFolder(HWND hwnd, const wchar_t* title, std::wstring& outPath,
     }
 
     if (hDlg) DestroyWindow(hDlg);
+    PickerRestoreOwnerFocus(hwnd);
     delete st;
     return success;
 }
@@ -2214,7 +2246,7 @@ bool Ne_PickFolder(HWND hwnd, const wchar_t* title, std::wstring& outPath,
 ///   }
 ///
 /// FEATURES:
-///   ✓ Uses Windows standard Open/Save dialogs (reliable, familiar)
+///   ✓ Uses custom Open/Save As dialog layout
 ///   ✓ Custom file type filters
 ///   ✓ File validation (must exist for Open, can overwrite for Save)
 ///   ✓ Edge-aware positioning: NEVER goes off-screen
@@ -2237,35 +2269,35 @@ bool Ne_PickFolder(HWND hwnd, const wchar_t* title, std::wstring& outPath,
 ///   false - User cancelled or file validation failed
 ///
 /// NOTE:
-///   Currently uses Windows standard dialogs as baseline.
-///   Will be upgraded to custom dialog matching folder picker in future.
+///   Open and Save As share the custom folder/file layout with preview,
+///   filters, scrollbars and owner-focus restoration.
 bool Ne_PickFile(HWND hwnd, const wchar_t* title, const wchar_t* filters,
                  std::wstring& outPath, bool saveAs, const PickerOptions* opts) {
-    if (!saveAs) {
-        static ATOM openClassAtom = 0;
-        if (!openClassAtom) {
-            openClassAtom = RegisterOpenClass();
-            if (!openClassAtom) return false;
-        }
+    static ATOM openClassAtom = 0;
+    if (!openClassAtom) {
+        openClassAtom = RegisterOpenClass();
+        if (!openClassAtom) return false;
+    }
 
-        OpenPickerState* st = new OpenPickerState();
-        if (!st) return false;
-        st->done = false;
-        st->accepted = false;
-        st->previewImage = nullptr;
-        st->dividerDragging = false;
-        st->previewPercent = 36;
-        st->filterText = filters ? filters : L"";
-        st->currentDir = g_lastOpenFolder;
-        if (g_lastFolderPath.empty() && !outPath.empty()) {
-            std::wstring p = outPath;
-            size_t slash = p.find_last_of(L"\\/");
-            if (slash != std::wstring::npos)
-                p = p.substr(0, slash);
-            if (DirExists(p)) st->currentDir = p;
-        }
-        if (st->currentDir.empty() || !DirExists(st->currentDir))
-            st->currentDir = GetUserHome();
+    OpenPickerState* st = new OpenPickerState();
+    if (!st) return false;
+    st->done = false;
+    st->accepted = false;
+    st->saveAs = saveAs;
+    st->previewImage = nullptr;
+    st->dividerDragging = false;
+    st->previewPercent = 36;
+    st->filterText = filters ? filters : L"";
+    st->currentDir = g_lastOpenFolder;
+    if (!outPath.empty()) {
+        size_t slash = outPath.find_last_of(L"\\/");
+        std::wstring p = slash == std::wstring::npos ? L"" :
+                        outPath.substr(0, slash);
+        if (DirExists(p)) st->currentDir = p;
+    }
+    if (st->currentDir.empty() || !DirExists(st->currentDir)) {
+        st->currentDir = GetUserHome();
+    }
 
         Gdiplus::GdiplusStartupInput gdiInput;
         Gdiplus::GdiplusStartup(&st->gdiplusToken, &gdiInput, nullptr);
@@ -2321,6 +2353,15 @@ bool Ne_PickFile(HWND hwnd, const wchar_t* title, const wchar_t* filters,
             delete st;
             return false;
         }
+        PickerSetModalOwner(hwnd, hDlg);
+        if (saveAs && st->hFileName && !outPath.empty()) {
+            size_t slash = outPath.find_last_of(L"\\/");
+            std::wstring initialName = slash == std::wstring::npos
+                ? outPath
+                : outPath.substr(slash + 1);
+            if (!initialName.empty())
+                SetWindowTextW(st->hFileName, initialName.c_str());
+        }
 
         MSG msg = {};
         while (GetMessageW(&msg, nullptr, 0, 0)) {
@@ -2328,36 +2369,11 @@ bool Ne_PickFile(HWND hwnd, const wchar_t* title, const wchar_t* filters,
             DispatchMessageW(&msg);
             if (st->done) break;
         }
-        bool result = st->accepted && !st->selectedFile.empty();
-        if (result) outPath = st->selectedFile;
-        if (hDlg) DestroyWindow(hDlg);
-        Gdiplus::GdiplusShutdown(st->gdiplusToken);
-        delete st;
-        return result;
-    }
-
-    // Windows Save As dialog - custom Open milestone leaves Save As native
-    std::wstring filterStr;
-    if (filters && *filters) {
-        filterStr = filters;
-        for (auto& c : filterStr) if (c == L'|') c = L'\0';
-    } else {
-        filterStr = L"All Files\0*.*\0\0";
-    }
-
-    wchar_t pathBuf[MAX_PATH * 2] = {};
-    if (!outPath.empty()) wcsncpy_s(pathBuf, outPath.c_str(), _TRUNCATE);
-
-    OPENFILENAMEW ofn = {};
-    ofn.lStructSize = sizeof(ofn);
-    ofn.hwndOwner = hwnd;
-    ofn.lpstrFilter = filterStr.c_str();
-    ofn.lpstrFile = pathBuf;
-    ofn.nMaxFile = MAX_PATH * 2;
-    ofn.lpstrTitle = title;
-    ofn.Flags = OFN_PATHMUSTEXIST | (saveAs ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
-
-    bool result = saveAs ? GetSaveFileNameW(&ofn) : GetOpenFileNameW(&ofn);
-    if (result) outPath = pathBuf;
+    bool result = st->accepted && !st->selectedFile.empty();
+    if (result) outPath = st->selectedFile;
+    if (hDlg) DestroyWindow(hDlg);
+    PickerRestoreOwnerFocus(hwnd);
+    Gdiplus::GdiplusShutdown(st->gdiplusToken);
+    delete st;
     return result;
 }

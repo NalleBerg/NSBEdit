@@ -1,6 +1,14 @@
 # Changelog
 
-## v2026.12.31.13 (Edition 5 ß II — Custom Open dialog completion) - 31.12.2026 13:24
+## v2026.12.31.15 (Edition 5 ß III — New Year's custom FilePicker release) - 31.12.2026 15:28
+- **New Year's Edition 5 ß III release.** The About dialog now promotes Edition 5 ß III and shows a 9pt bold localized New Year's release line.
+- **Custom Save As is complete.** Save As now shares the advanced custom Open layout with folder navigation, file preview, metadata, filters, scrollbar, right-click actions and owner-focus restoration.
+- **File type popup stability is complete.** Open and Save As no longer terminate the app when selecting a file type; popup teardown is deferred and MyStyle is detached safely.
+- **All custom dialogs retain application focus.** Folder, Open and Save As restore the NSBEdit owner window after accept or cancel.
+- **The right-click dismissal fix remains included.** Clicking outside a file/folder context menu closes the menu and never opens or saves by mistake.
+- **A complete FilePicker README is included.** The module now documents C++ integration, filter syntax, positioning, Open/Save As behavior and working code examples.
+
+## v2026.12.31.13 (Edition 5 ß III — Custom Open dialog completion) - 31.12.2026 13:24
 - **The custom Open filter popup is complete.** A single-column ListView now provides single-click selection, standard mouse-wheel scrolling and a visible MyStyle vertical scrollbar.
 - **Filter access is complete.** All Supported Types and All Files (*.*) are available alongside the localized language filters, and every row can be reached by wheel, drag or scrollbar.
 - **Outside-popup dismissal is stable.** Clicking outside the filter popup closes it without selecting or opening a file.

@@ -188,7 +188,7 @@ bool Ne_PickFolder(HWND hwnd, const wchar_t* title, std::wstring& outPath,
 ///   }
 ///
 /// FEATURES:
-///   ✓ Uses Windows standard Open/Save dialogs (reliable, familiar UI)
+///   ✓ Uses the custom Open/Save As dialog layout
 ///   ✓ Custom file type filters with descriptions
 ///   ✓ File validation for Open: file must exist
 ///   ✓ File validation for Save: prompts if file exists
@@ -215,8 +215,8 @@ bool Ne_PickFolder(HWND hwnd, const wchar_t* title, std::wstring& outPath,
 ///   false - User cancelled or file validation failed
 ///
 /// NOTE:
-///   Currently uses Windows standard dialogs as baseline for reliability.
-///   Will be upgraded to custom dialog matching Ne_PickFolder style in future.
+///   Open and Save As use the custom folder/file layout with preview,
+///   filters, scrollbars and owner-focus restoration.
 ///
 bool Ne_PickFile(HWND hwnd, const wchar_t* title, const wchar_t* filters,
                  std::wstring& outPath, bool saveAs = false,

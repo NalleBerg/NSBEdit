@@ -141,3 +141,10 @@ Disk create/delete confirmations and Recycle Bin:
 - AI-notes.txt was updated successfully once, then repeated apply/edit loops deleted and rewrote the note instead of finishing.
 - Fix repeated identical apply_edit/no-change detection and unbounded loop termination before the next feature work.
 - Retest test-file creation and AI-notes.txt as separate one-shot cases.
+31 December 2026 Edition 5 ß III - New Year's custom FilePicker release:
+- Edition 5 ß III is shown in the About dialog across all 14 locales.
+- A localized 9pt bold New Year's release line appears below the edition value.
+- Save As now uses the advanced custom Open layout.
+- Open and Save As file-type popup teardown is crash-safe.
+- Folder, Open and Save As restore owner-window focus after accept or cancel.
+- FilePicker/README.md now contains a complete C++ tutorial.

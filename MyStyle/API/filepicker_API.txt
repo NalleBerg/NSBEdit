@@ -50,9 +50,11 @@ bool Ne_PickFile(HWND hwnd, const wchar_t* title, const wchar_t* filters,
                  std::wstring& outPath, bool saveAs = false,
                  const PickerOptions* opts = nullptr);
 
-   Opens a native Open or Save As dialog.
+   Opens the custom Open or Save As dialog.
    
-   Parameters: Same as Ne_PickFolder.
+   Open mode provides preview and existing-file selection. Save As mode
+   provides the initial filename, filter suffix handling and overwrite
+   confirmation. Both share folder navigation, file filters and scrollbars.
    Returns: true if file selected, false if cancelled.
 
 PickerOptions Structure:

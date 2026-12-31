@@ -11052,7 +11052,7 @@ static bool Ne_SaveAs(HWND hwnd)
     if (doc && !doc->path.empty())
         path = doc->path;
 
-    PickerOptions opts(POS_CENTER_OWNER, 0, 0, 600, 400);
+    PickerOptions opts(POS_CENTER_OWNER, 0, 0, 1050, 540);
     if (!Ne_PickFile(hwnd, Ls(L"DLG_SAVEAS"),
                      L"NSBEdit documents|*.rtf;*.txt|Text files|*.txt|All files|*.*",
                      path, true, &opts)) return false;
@@ -16409,6 +16409,7 @@ static void ShowNsbAboutDialog(HWND parent)
     AppendNsbRich(hEdit, (version   + L"\r\n").c_str(), false, RGB(60,60,60), 11, true);
     AppendNsbRich(hEdit, Ls(L"ABOUT_EDITION"),   true,  RGB(60,60,60), 11, true);
     AppendNsbRich(hEdit, Ls(L"ABOUT_EDITION_VALUE"), false, RGB(60,60,60), 11, true);
+    AppendNsbRich(hEdit, Ls(L"ABOUT_NEW_YEAR"), true, RGB(180,20,20), 9, true);
     AppendNsbRich(hEdit, L"\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\r\n\r\n", false, RGB(180,20,20), 8, true);
 
     // ── RTF editing section ───────────────────────────────────────────────────

@@ -3,8 +3,8 @@ FilePicker Internal Notes
 
 Architecture
 ------------
-FilePicker/filepicker.cpp provides a reusable custom Win32 folder dialog and
-native Open/Save As file dialogs. The public API uses direct HWND, title,
+FilePicker/filepicker.cpp provides reusable custom Win32 folder, Open and
+Save As dialogs. The public API uses direct HWND, title,
 std::wstring and PickerOptions parameters.
 
 Dependencies
@@ -37,8 +37,9 @@ and returns through st->accepted/st->done.
 
 File mode
 ---------
-Ne_PickFile currently uses GetOpenFileNameW/GetSaveFileNameW for reliable Open
-and Save As behavior. Filter strings use pipe-separated labels and patterns.
+Ne_PickFile uses the custom OpenPicker window for both Open and Save As.
+Save As adds initial filename state, suffix handling and overwrite confirmation.
+Filter strings use pipe-separated labels and patterns.
 
 Persistence
 -----------
