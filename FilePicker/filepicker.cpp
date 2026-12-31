@@ -1675,11 +1675,10 @@ static LRESULT CALLBACK OpenPickerProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
                                          WS_CHILD | WS_VISIBLE | SS_LEFT,
                                          S(520), S(355), S(90), S(24),
                                          hwnd, (HMENU)7013, inst, nullptr);
-        st->hFilter = CreateWindowExW(WS_EX_CLIENTEDGE, WC_COMBOBOXW, L"",
-                                      WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST |
-                                      CBS_HASSTRINGS | WS_VSCROLL,
-                                      S(610), S(352), S(230), S(28),
-                                      hwnd, (HMENU)7014, inst, nullptr);
+        st->hFilter = CreateWindowW(L"BUTTON", Ne_Ls(L"PICKER_ALL_SUPPORTED"),
+                                    WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+                                    S(610), S(352), S(230), S(28),
+                                    hwnd, (HMENU)7014, inst, nullptr);
 
         st->hOpen = CreateWindowW(L"BUTTON", Ne_Ls(L"DLG_OPEN"),
                                   WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
@@ -1700,10 +1699,6 @@ static LRESULT CALLBACK OpenPickerProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
                                       (WPARAM)st->hFont, TRUE);
 
         st->filters = ParseOpenFilters(st->filterText.c_str());
-        for (size_t i = 0; i < st->filters.size(); ++i)
-            SendMessageW(st->hFilter, CB_ADDSTRING, 0,
-                         (LPARAM)st->filters[i].label.c_str());
-        SendMessageW(st->hFilter, CB_SETCURSEL, 0, 0);
         st->filterSpec = st->filters[0].patterns;
 
         st->hFolderScroll = msb_attach(st->hFolderList, MSB_VERTICAL | MSB_NOHIDE);
@@ -1766,7 +1761,7 @@ static LRESULT CALLBACK OpenPickerProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
             SetWindowPos(st->hFilterLabel, nullptr, w - S(360), filterY,
                          S(100), S(24), SWP_NOZORDER);
         if (st->hFilter)
-            SetWindowPos(st->hFilter, nullptr, w - S(250), filterY,
+            SetWindowPos(st->hFilter, nullptr, w - S(255), filterY,
                          S(250), S(28), SWP_NOZORDER);
         int buttonsY = h - S(44);
         int selectW = S(110), cancelW = S(110), gap = S(12);
@@ -1786,13 +1781,21 @@ static LRESULT CALLBACK OpenPickerProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
             bool hot = (dis->itemState & ODS_HOTLIGHT) != 0;
             int type = dis->CtlID >= 7015 ? (dis->CtlID == 7015 ? 1 : 2) : 0;
             DrawCustomButton(dis->hDC, dis->rcItem, pressed, hot, type);
-            if (dis->CtlID >= 7015) {
+            if (dis->CtlID == 7014 || dis->CtlID >= 7015) {
                 wchar_t text[128];
                 GetWindowTextW(dis->hwndItem, text, 128);
                 SetBkMode(dis->hDC, TRANSPARENT);
                 HFONT old = (HFONT)SelectObject(dis->hDC, st->hFont);
-                DrawTextW(dis->hDC, text, -1, &dis->rcItem,
+                RECT textRc = dis->rcItem;
+                if (dis->CtlID == 7014) textRc.right -= MulDiv(22, st->dpi, 96);
+                DrawTextW(dis->hDC, text, -1, &textRc,
                           DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                if (dis->CtlID == 7014) {
+                    RECT arrowRc = dis->rcItem;
+                    arrowRc.left = arrowRc.right - MulDiv(22, st->dpi, 96);
+                    DrawTextW(dis->hDC, L"\u25BC", -1, &arrowRc,
+                              DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                }
                 SelectObject(dis->hDC, old);
             } else {
                 int shellIcon = dis->CtlID == 7001 ? 146 :
@@ -1941,8 +1944,21 @@ static LRESULT CALLBACK OpenPickerProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
                     rc.left, popupY,
                     rc.right - rc.left, popupH,
                     hwnd, nullptr, GetModuleHandleW(nullptr), st);
-                if (st->hFilterPopup)
+                if (st->hFilterPopup) {
+                    int rowH = MulDiv(24, st->dpi, 96);
+                    int visible = popupH / rowH;
+                    int maxIndex = (int)st->filters.size() - visible;
+                    if (maxIndex < 0) maxIndex = 0;
+                    SCROLLINFO si = {};
+                    si.cbSize = sizeof(si);
+                    si.fMask = SIF_RANGE | SIF_PAGE | SIF_POS;
+                    si.nMin = 0;
+                    si.nMax = maxIndex;
+                    si.nPage = visible > 0 ? visible : 1;
+                    si.nPos = 0;
+                    SetScrollInfo(st->hFilterPopup, SB_VERT, &si, TRUE);
                     ShowWindow(st->hFilterPopup, SW_SHOWNOACTIVATE);
+                }
             } else {
                 DestroyWindow(st->hFilterPopup);
                 st->hFilterPopup = nullptr;
