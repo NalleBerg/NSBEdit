@@ -53,8 +53,13 @@ selection behavior.
 
 The popup shows a visible down arrow in the filter button, is capped at
 320 DPI-scaled pixels, and opens upward when needed so it stays inside the
-active monitor work area. It includes a MyStyle vertical scrollbar, mouse-wheel
-scrolling and thumb dragging.
+active monitor work area.
+
+Implementation uses a single-column ListView as the popup content container.
+MyStyle is attached to that ListView after all filter rows are inserted.
+This gives the popup a real vertical MyStyle scrollbar, mouse-wheel support,
+thumb dragging and standard row hit-testing. Outside-click closes the popup
+and never invokes file Open.
 
 Entries come from NSBEdit's language catalog: All Supported Types first,
 language names and wildcard suffix lists, and All Files (*.*) last.

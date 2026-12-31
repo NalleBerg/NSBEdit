@@ -1,0 +1,102 @@
+Open dialog right-click/dropdown outside-click bug
+
+Attempt 1 - Filter popup guard:
+- Added filterPopupOpen/filterDismissUntil state.
+- Added a 250 ms post-close suppression window.
+- Changed the ComboBox to a 300 px control height.
+It did not provide a stable fix and was followed by a dialog/app-kill regression.
+Result: rolled back.
+
+Attempt 2 - ComboBox resize/list popup:
+- Kept CBS_DROPDOWNLIST.
+- Set the control to 28 px in the layout.
+- Tried CB_SETDROPPEDWIDTH/CB_SETITEMHEIGHT.
+It did not stop outside-click/underlying-file interaction and did not reliably populate the list in the runtime build.
+Result: rolled back with the popup guard before the next isolated test.
+
+Current method:
+- Use CBN_DROPDOWN and CBN_CLOSEUP/CBN_KILLFOCUS to set a 600 ms file-double-click suppression.
+- Do not close or accept in a CBN notification.
+- Open a file only from an explicit Open button, an actual file double-click outside the suppression window, or the file right-click Open action.
+
+Attempt 3 - 600 ms post-CBN_CLOSEUP suppression + fallback catalog:
+- Added suppressFileOpenUntil to OpenPickerState.
+- Set CBN_DROPDOWN to 250 ms suppression and CBN_CLOSEUP to 600 ms suppression.
+- Added a local fallback language catalog and CB_RESETCONTENT.
+- It reproduced the "no dialog, then app kills itself after 5 seconds" startup/close problem.
+Result: rolled back. Do not reuse this timing/state approach.
+
+Attempt 4 - ComboBox population and popup-height focus:
+- Added CB_RESETCONTENT before repopulating.
+- Added CB_SETDROPPEDWIDTH, CB_SETITEMHEIGHT and CB_SETMINVISIBLE.
+- Added SetWindowPos control-height correction.
+It reproduced the "no dialog, then app kills itself after 5 seconds" startup/close problem.
+Result: rollback to 8184bab.
+
+Attempt 9 - MyStyle attachment on custom filter popup:
+- Attached msb_attach after setting the popup SCROLLINFO range.
+- Reproduced missing scrollbar / 3-click open / 2-click close behavior.
+- Rolled back msb_attach and detach paths.
+Result: custom popup remains owner-drawn and working without MyStyle; retry only after a dedicated top-level-popup MyStyle test.
+
+Attempt 8 - MyStyle scrollbar attachment on custom filter popup:
+- Attached msb_attach to the top-level custom popup after creating its SCROLLINFO range.
+- Runtime result: scrollbar still missing.
+- Popup needs three clicks to open and two outside clicks to close.
+Result: small regression reproduced. Rolling back this attachment now.
+
+Attempt 7 - Scintilla preview replacement / fallback text:
+- Added Scintilla control creation and RichEdit fallback.
+- Added MyStyle range-before-attach to the filter popup.
+- Runtime result: preview remained empty and the popup scrollbar remained missing.
+Result: rollback pending. Do not mix preview replacement with popup scrollbar work.
+
+Attempt 6 - Direct CB_SHOWDROPDOWN on ComboBox left-button release:
+- No timer.
+- No popup height, width or item-height changes.
+- No right-click or file-acceptance changes.
+- Subclass the File type ComboBox only and send CB_SHOWDROPDOWN TRUE on WM_LBUTTONUP.
+Runtime result: pending isolated test.
+
+Attempt 6 - Direct CB_SHOWDROPDOWN on left-button release:
+- Added a ComboBox-only subclass.
+- Sent CB_SHOWDROPDOWN TRUE on WM_LBUTTONUP.
+- No timer, right-click state or file acceptance changes.
+- Runtime result: the dropdown still did not open.
+Result: rollback to 8184bab.
+- Populate filters from the NSBEdit language catalog first and a local fallback catalog if the catalog returns no entries.
+
+Runtime state after rollback:
+- The safe source is commit 8184bab.
+- The custom Open dialog is present and built successfully.
+- The File type dropdown DOES NOT open.
+- Right-clicking a file does open a menu, but clicking outside that menu still opens the selected file.
+- The 5-second no-dialog/app-kill problem must not be reproduced by timing guards or popup height/state changes.
+- Do not add another ComboBox post-close timer or control-height experiment before reproducing the exact native ComboBox behavior in a small isolated test.
+
+Next isolated test:
+1. Verify whether CBN_DROPDOWN and CBN_CLOSEUP arrive for the native combo.
+2. Add no timer on the first test.
+3. Make the dropdown physically open and measure its popup height.
+4. Use WM_KILLFOCUS or WM_ACTIVATEAPP to detect outside dismissal without changing file state.
+5. Only then test whether a right-click menu dismissal routes to file Open.
+
+Attempt 5 - CBS_DROPDOWN instead of CBS_DROPDOWNLIST:
+- Changed only the ComboBox style for this isolated test.
+- Runtime result: the File type dropdown still did not open.
+- No timer, popup-height control or right-click state was involved in this attempt.
+Result: rollback to 8184bab.
+Attempt 10 - Range-before-attach MyStyle filter popup:
+- Set SCROLLINFO before msb_attach.
+- Attached MSB_VSCROLL after popup creation.
+- Runtime result: no scrollbar and mouse-wheel regressed.
+Result: rollback. No further MyStyle attachment until a dedicated top-level popup test.
+ListView filter popup result:
+- MyScrollbar now attaches to the popup ListView itself.
+- Wheel/drag scrolling works; All Files is reachable.
+- Outside-click closes the popup once.
+- No 3-click open or 2-click close regression remained.
+Attempt 11 - ListView LVN_ITEMCHANGED single-click filter test:
+- Changed popup row handling to LVN_ITEMCHANGED.
+- Runtime result matched the prior regression: no MyStyle scrollbar and mouse-wheel behavior remained lost.
+Result: rollback to a8eb6e2. No further popup/container change until a separate isolated test.
