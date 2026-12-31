@@ -1924,11 +1924,21 @@ static LRESULT CALLBACK OpenPickerProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
                 int popupH = (int)st->filters.size() * rowH + 4;
                 if (popupH > MulDiv(320, st->dpi, 96))
                     popupH = MulDiv(320, st->dpi, 96);
+                int popupY = rc.bottom;
+                POINT anchor = { rc.left, rc.bottom };
+                HMONITOR monitor = MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST);
+                MONITORINFO mi = {};
+                mi.cbSize = sizeof(mi);
+                if (GetMonitorInfoW(monitor, &mi) &&
+                    popupY + popupH > mi.rcWork.bottom)
+                    popupY = rc.top - popupH;
+                if (GetMonitorInfoW(monitor, &mi) && popupY < mi.rcWork.top)
+                    popupY = mi.rcWork.top;
                 st->hFilterPopup = CreateWindowExW(
                     WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
                     kFilterPopupClass, L"",
                     WS_POPUP,
-                    rc.left, rc.bottom,
+                    rc.left, popupY,
                     rc.right - rc.left, popupH,
                     hwnd, nullptr, GetModuleHandleW(nullptr), st);
                 if (st->hFilterPopup)
