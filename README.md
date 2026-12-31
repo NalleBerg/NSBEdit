@@ -3,7 +3,7 @@
 
 # NSBEdit
 
-A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.30.10 — Edition 5 ß II**
+A lightweight, standalone RTF notepad and programming editor for Windows. **v2026.12.31.13 — Edition 5 ß II**
 
 
 ## Download
@@ -11,6 +11,8 @@ A lightweight, standalone RTF notepad and programming editor for Windows. **v202
 Just grab **[NSBEdit.exe](NSBEdit.exe)** — no installer, no extra files, no dependencies. Drop it anywhere and run it.
 
 ## Features
+
+- **Custom Open dialog popup and menu completion (v2026.12.31.13)** — the Open file-type popup now uses a single-column ListView with single-click selection, mouse-wheel/scrollbar dragging and monitor-edge-aware upward placement. All Supported Types and All Files (*.*) remain reachable. Clicking outside the popup or a file/folder right-click menu closes it without opening or accepting anything; explicit context-menu IDs ensure only an Open command performs the Open action.
 
 - **Custom FolderPicker milestone (v2026.12.30.10)** — NSBEdit now uses its own DPI-aware folder dialog with a toolbar, address bar, folder icons, localized tooltips and text, a centered green/red action row, shell32 navigation icons, folder navigation by double-click/address bar, and right-click Rename/Delete operations. Folder selection is followed by a localized project-name dialog that defaults to the selected folder name. Open and Save As remain Windows-native dialogs while the custom folder dialog is completed.
 

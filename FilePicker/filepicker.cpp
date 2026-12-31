@@ -155,17 +155,17 @@ static LRESULT CALLBACK PickerFolderListProc(HWND hwnd, UINT msg, WPARAM wp, LPA
 
             if (pt.x != -1 && pt.y != -1) {
                 HMENU menu = CreatePopupMenu();
-                AppendMenuW(menu, MF_STRING, 0, Ne_Ls(L"DLG_OPEN"));
-                AppendMenuW(menu, MF_STRING, 1, Ne_Ls(L"FTP_CTX_RENAME"));
-                AppendMenuW(menu, MF_STRING, 2, Ne_Ls(L"FTP_CTX_DELETE"));
+                AppendMenuW(menu, MF_STRING, 100, Ne_Ls(L"DLG_OPEN"));
+                AppendMenuW(menu, MF_STRING, 101, Ne_Ls(L"FTP_CTX_RENAME"));
+                AppendMenuW(menu, MF_STRING, 102, Ne_Ls(L"FTP_CTX_DELETE"));
                 int cmd = TrackPopupMenu(menu,
                                          TPM_RETURNCMD | TPM_RIGHTBUTTON,
                                          pt.x, pt.y, 0, GetParent(hwnd), nullptr);
                 DestroyMenu(menu);
 
-                if (cmd == 0) {
+                if (cmd == 100) {
                     NavigateTo(st, folderPath);
-                } else if (cmd == 1) {
+                } else if (cmd == 101) {
                     std::wstring newName = folderName;
                     if (Ne_ShowInputDialog(GetParent(hwnd),
                                            Ne_Ls(L"FTP_CTX_RENAME"),
@@ -179,7 +179,7 @@ static LRESULT CALLBACK PickerFolderListProc(HWND hwnd, UINT msg, WPARAM wp, LPA
                                 RefreshFolderList(st);
                         }
                     }
-                } else if (cmd == 2) {
+                } else if (cmd == 102) {
                     std::wstring confirm = Ne_Ls(L"FTP_CTX_DELETE");
                     confirm += L": " + folderName + L"?";
                     if (Ne_ShowConfirmDialog(GetParent(hwnd),
@@ -1380,19 +1380,19 @@ static LRESULT CALLBACK OpenFileListProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
             std::wstring filePath = JoinPath(st->currentDir, fileName);
 
             HMENU menu = CreatePopupMenu();
-            AppendMenuW(menu, MF_STRING, 0, Ne_Ls(L"DLG_OPEN"));
-            AppendMenuW(menu, MF_STRING, 1, Ne_Ls(L"FTP_CTX_RENAME"));
-            AppendMenuW(menu, MF_STRING, 2, Ne_Ls(L"FTP_CTX_DELETE"));
+            AppendMenuW(menu, MF_STRING, 100, Ne_Ls(L"DLG_OPEN"));
+            AppendMenuW(menu, MF_STRING, 101, Ne_Ls(L"FTP_CTX_RENAME"));
+            AppendMenuW(menu, MF_STRING, 102, Ne_Ls(L"FTP_CTX_DELETE"));
             int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
                                      pt.x, pt.y, 0, GetParent(hwnd), nullptr);
             DestroyMenu(menu);
 
-            if (cmd == 0) {
+            if (cmd == 100) {
                 st->selectedFile = filePath;
                 st->accepted = true;
                 st->done = true;
                 PostMessageW(GetParent(hwnd), WM_CLOSE, 0, 0);
-            } else if (cmd == 1) {
+            } else if (cmd == 101) {
                 std::wstring newName = fileName;
                 if (Ne_ShowInputDialog(GetParent(hwnd),
                                        Ne_Ls(L"FTP_CTX_RENAME"),
@@ -1406,7 +1406,7 @@ static LRESULT CALLBACK OpenFileListProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
                             OpenRefreshFiles(st);
                     }
                 }
-            } else if (cmd == 2) {
+            } else if (cmd == 102) {
                 std::wstring confirm = Ne_Ls(L"FTP_CTX_DELETE");
                 confirm += L": " + fileName + L"?";
                 if (Ne_ShowConfirmDialog(GetParent(hwnd),
@@ -1503,16 +1503,16 @@ static LRESULT CALLBACK OpenFolderListProc(HWND hwnd, UINT msg, WPARAM wp, LPARA
             std::wstring folderPath = JoinPath(st->currentDir, folderName);
 
             HMENU menu = CreatePopupMenu();
-            AppendMenuW(menu, MF_STRING, 0, Ne_Ls(L"DLG_OPEN"));
-            AppendMenuW(menu, MF_STRING, 1, Ne_Ls(L"FTP_CTX_RENAME"));
-            AppendMenuW(menu, MF_STRING, 2, Ne_Ls(L"FTP_CTX_DELETE"));
+            AppendMenuW(menu, MF_STRING, 100, Ne_Ls(L"DLG_OPEN"));
+            AppendMenuW(menu, MF_STRING, 101, Ne_Ls(L"FTP_CTX_RENAME"));
+            AppendMenuW(menu, MF_STRING, 102, Ne_Ls(L"FTP_CTX_DELETE"));
             int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
                                      pt.x, pt.y, 0, GetParent(hwnd), nullptr);
             DestroyMenu(menu);
 
-            if (cmd == 0) {
+            if (cmd == 100) {
                 OpenNavigate(st, folderPath);
-            } else if (cmd == 1) {
+            } else if (cmd == 101) {
                 std::wstring newName = folderName;
                 if (Ne_ShowInputDialog(GetParent(hwnd),
                                        Ne_Ls(L"FTP_CTX_RENAME"),
@@ -1526,7 +1526,7 @@ static LRESULT CALLBACK OpenFolderListProc(HWND hwnd, UINT msg, WPARAM wp, LPARA
                             OpenRefreshFolders(st);
                     }
                 }
-            } else if (cmd == 2) {
+            } else if (cmd == 102) {
                 std::wstring confirm = Ne_Ls(L"FTP_CTX_DELETE");
                 confirm += L": " + folderName + L"?";
                 if (Ne_ShowConfirmDialog(GetParent(hwnd),

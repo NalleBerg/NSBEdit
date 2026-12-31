@@ -65,6 +65,13 @@ Entries come from NSBEdit's language catalog: All Supported Types first,
 language names and wildcard suffix lists, and All Files (*.*) last.
 Selecting a row updates filterSpec and reloads the file ListView.
 
+Context-menu dismissal
+----------------------
+TrackPopupMenu is called with TPM_RETURNCMD. Menu commands use explicit
+non-zero IDs (100/101/102); a zero return means dismissal/click outside and
+must not be handled as the Open command. This also prevents the first post-menu
+mouse click from being interpreted as file activation.
+
 Preview and metadata
 --------------------
 File mode has a right-side preview pane and a lower metadata pane. Selection

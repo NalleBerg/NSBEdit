@@ -108,6 +108,10 @@ Rules:
 - Thread-safe if each call uses distinct HWND contexts.
 
 History:
+- 2026.12.31: Custom Open filter ListView completed with single-click selection,
+  MyStyle scrollbar, wheel/drag scrolling and outside-dismiss behavior.
+  Right-click popup commands use explicit IDs so outside-menu dismissal
+  never opens or accepts a file.
 - 2026.12.31: Custom Open filter popup with down arrow, MyStyle scrollbar,
   mouse-wheel/drag scrolling, monitor-edge-aware upward placement and
   All Supported Types / All Files entries.

@@ -4,6 +4,22 @@ Repository: NalleBerg/NSBEdit
 Branch: main
 
 CURRENT ACHIEVEMENT 2026-12-30
+- Release version: 2026.12.31.13 (beta), Edition 5 ß II.
+- The custom Open filter popup is complete: a single-column ListView supplies
+  single-click row selection, a MyStyle vertical scrollbar, mouse-wheel and
+  thumb dragging, monitor-edge-aware upward placement and stable outside-click
+  dismissal.
+- All filter entries are reachable, including All Supported Types first and
+  All Files (*.*) last. The filter state updates the file ListView immediately.
+- Right-click Open/Rename/Delete menus for file and folder rows now use explicit
+  command IDs. Clicking outside a popup menu dismisses the menu without opening
+  or accepting the file; only the Open menu command opens the selected file.
+- The 2026.12.31.13 build passed runtime testing for single-click filter
+  selection and outside-right-click-menu dismissal.
+- Remaining work: no known current FilePicker popup defect. Continue with
+  release build, commit and push, then validate the installed package.
+
+PREVIOUS ACHIEVEMENT 2026-12-30
 - Release version: 2026.12.30.10 (beta), Edition 5 ß II.
 - FolderPicker milestone is complete: custom DPI-aware Win32 folder dialog with address bar, folder icons, navigation toolbar, localized MyStyle tooltips, edge-aware monitor work-area positioning and owner-drawn green Select/red Cancel buttons.
 - The three shell32 toolbar icons use 146 (Up), 296 (New Folder) and 238 (Refresh); Home uses Segoe UI Emoji and is fully localized.

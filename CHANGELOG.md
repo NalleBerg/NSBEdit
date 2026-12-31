@@ -1,5 +1,12 @@
 # Changelog
 
+## v2026.12.31.13 (Edition 5 ß II — Custom Open dialog completion) - 31.12.2026 13:24
+- **The custom Open filter popup is complete.** A single-column ListView now provides single-click selection, standard mouse-wheel scrolling and a visible MyStyle vertical scrollbar.
+- **Filter access is complete.** All Supported Types and All Files (*.*) are available alongside the localized language filters, and every row can be reached by wheel, drag or scrollbar.
+- **Outside-popup dismissal is stable.** Clicking outside the filter popup closes it without selecting or opening a file.
+- **Right-click menu dismissal is fixed.** Clicking outside an Open/Rename/Delete context menu closes the menu and performs no file action. Explicit menu command IDs prevent the Windows dismissal return value from being mistaken for the Open command.
+- **Installed runtime behavior passed.** Single-click filter selection and outside-click context-menu dismissal were both verified in the installed app.
+
 ## v2026.12.30.10 (Edition 5 ß II — Custom FolderPicker milestone) - 30.12.2026 10:12
 - **Custom folder picker is complete.** The NSBEdit folder dialog provides navigation, address-bar entry, folder icons, parent/Home/New/Refresh controls and DPI-aware edge-safe sizing.
 - **Navigation controls use MyStyle and shell32 icons.** Up, New Folder and Refresh use shell32.dll icons; Home uses Segoe UI Emoji and the toolbar uses the shared multilingual tooltip system.
