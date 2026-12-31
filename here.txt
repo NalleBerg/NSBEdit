@@ -13,7 +13,12 @@ CURRENT ACHIEVEMENT 2026-12-30
 - Ne_PickFile() remains a reliable native Open/Save As implementation until the next custom file-dialog milestone.
 - All 14 bundled locales include the picker labels/tooltips; Cancel uses the existing localized BTN_CANCEL key.
 - The direct ListView context menu is implemented through a window subclass.
-- Next milestone: replace the remaining native Open/Save As dialogs with a custom Img-Viewer-style file dialog, then move to the file list, filter dropdown and preview panes incrementally.
+- Open dialog implementation milestone is committed at 8184bab and rolled back runtime experiments restore that safe commit.
+- OpenBug.txt records the failed ComboBox timing/height/control-state methods and must be read before the next attempt.
+- Custom Open filter popup milestone passed runtime testing: owner-drawn down arrow, 320px height, upward screen-edge placement, MyStyle scrollbar, mouse-wheel and All Files access work.
+- The native ComboBox dropdown issue is resolved by removing the native ComboBox from the Open filter UI and using the custom popup window.
+- Remaining Open dialog defect: clicking outside a right-click menu may still open the selected file. Test this separately; do not mix it with filter-popup changes.
+- Preview verification update: MyStyle vertical and horizontal scrollbars are attached to text preview, and the 5px filter/right-edge margin plus keyword/string/comment coloring are implemented.
 
 PREVIOUS ACHIEVEMENT 2026-12-22
 - Release version: 2026.12.22.10 (beta), Edition 5 ß II.

@@ -348,6 +348,9 @@ struct OpenPickerState {
     HWND hFileNameLabel;
     HWND hFilter;
     HWND hFilterLabel;
+    HWND hFilterPopup;
+    HMSB hFilterPopupSb;
+    int filterPopupScrollIndex;
     HWND hPreview;
     HWND hPreviewText;
     HWND hPreviewMeta;
@@ -626,6 +629,8 @@ static void OpenSetPreviewText(OpenPickerState* st, const std::wstring& path) {
         }
     }
     SendMessageW(st->hPreviewText, EM_SETSEL, 0, 0);
+    if (st->hPreviewScroll)
+        msb_notify_content_changed(st->hPreviewScroll);
 }
 
 static void OpenClearPreview(OpenPickerState* st) {
@@ -1206,6 +1211,103 @@ static LRESULT CALLBACK PickerProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 // OPEN DIALOG CONTROLS
 static const wchar_t* kOpenWindowClass = L"NSBOpenFilePickerWindow";
 
+static const wchar_t* kFilterPopupClass = L"NSBOpenFilterPopup";
+
+static LRESULT CALLBACK OpenFilterPopupProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    OpenPickerState* st = (OpenPickerState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    switch (msg) {
+    case WM_CREATE: {
+        st = (OpenPickerState*)((CREATESTRUCTW*)lp)->lpCreateParams;
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)st);
+        if (st) st->filterPopupScrollIndex = 0;
+        return 0;
+    }
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        HDC dc = BeginPaint(hwnd, &ps);
+        RECT rc;
+        GetClientRect(hwnd, &rc);
+        HBRUSH bg = CreateSolidBrush(RGB(255, 255, 255));
+        FillRect(dc, &rc, bg);
+        DeleteObject(bg);
+        HPEN pen = CreatePen(PS_SOLID, 1, RGB(120, 124, 130));
+        HPEN oldPen = (HPEN)SelectObject(dc, pen);
+        HBRUSH oldBrush = (HBRUSH)SelectObject(dc, GetStockObject(NULL_BRUSH));
+        Rectangle(dc, rc.left, rc.top, rc.right, rc.bottom);
+        SelectObject(dc, oldBrush);
+        SelectObject(dc, oldPen);
+        DeleteObject(pen);
+        if (st) {
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, RGB(35, 35, 35));
+            HFONT oldFont = (HFONT)SelectObject(dc, st->hFont);
+            int rowH = MulDiv(24, st->dpi, 96);
+            int visibleRows = (rc.bottom - rc.top) / rowH;
+            int last = st->filterPopupScrollIndex + visibleRows;
+            if (last > (int)st->filters.size()) last = (int)st->filters.size();
+            for (int i = st->filterPopupScrollIndex; i < last; ++i) {
+                int y = (i - st->filterPopupScrollIndex) * rowH;
+                RECT row = { 4, y + 2, rc.right - 18, y + rowH };
+                DrawTextW(dc, st->filters[i].label.c_str(), -1, &row,
+                          DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+            }
+            SelectObject(dc, oldFont);
+        }
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+    case WM_LBUTTONUP: {
+        if (!st) break;
+        POINT pt = { (short)LOWORD(lp), (short)HIWORD(lp) };
+        int rowH = MulDiv(24, st->dpi, 96);
+        int index = st->filterPopupScrollIndex + pt.y / rowH;
+        if (index >= 0 && index < (int)st->filters.size()) {
+            st->filterSpec = st->filters[index].patterns;
+            SetWindowTextW(st->hFilter, st->filters[index].label.c_str());
+            OpenRefreshFiles(st);
+        }
+        DestroyWindow(hwnd);
+        st->hFilterPopup = nullptr;
+        return 0;
+    }
+    case WM_MOUSEWHEEL: {
+        if (!st) break;
+        int rowH = MulDiv(24, st->dpi, 96);
+        RECT rc;
+        GetClientRect(hwnd, &rc);
+        int visible = (rc.bottom - rc.top) / rowH;
+        int maxIndex = (int)st->filters.size() - visible;
+        if (maxIndex < 0) maxIndex = 0;
+        int delta = GET_WHEEL_DELTA_WPARAM(wp);
+        st->filterPopupScrollIndex += delta > 0 ? -3 : 3;
+        if (st->filterPopupScrollIndex < 0) st->filterPopupScrollIndex = 0;
+        if (st->filterPopupScrollIndex > maxIndex)
+            st->filterPopupScrollIndex = maxIndex;
+        InvalidateRect(hwnd, nullptr, TRUE);
+        return 0;
+    }
+    case WM_KILLFOCUS:
+    case WM_ACTIVATEAPP:
+        if (msg == WM_ACTIVATEAPP && wp) break;
+        if (IsWindow(hwnd)) DestroyWindow(hwnd);
+        if (st) st->hFilterPopup = nullptr;
+        return 0;
+    default:
+        return DefWindowProcW(hwnd, msg, wp, lp);
+    }
+    return 0;
+}
+
+static void OpenRegisterFilterPopup() {
+    WNDCLASSW wc = {};
+    wc.lpfnWndProc = OpenFilterPopupProc;
+    wc.hInstance = GetModuleHandleW(nullptr);
+    wc.lpszClassName = kFilterPopupClass;
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
+    RegisterClassW(&wc);
+}
+
 static LRESULT CALLBACK OpenAddressProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
                                         UINT_PTR id, DWORD_PTR ref) {
     OpenPickerState* st = (OpenPickerState*)ref;
@@ -1432,6 +1534,19 @@ static LRESULT CALLBACK OpenFolderListProc(HWND hwnd, UINT msg, WPARAM wp, LPARA
 static LRESULT CALLBACK OpenPickerProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     OpenPickerState* st = (OpenPickerState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     switch (msg) {
+    case WM_LBUTTONDOWN: {
+        if (st && st->hFilterPopup) {
+            RECT popupRc;
+            GetWindowRect(st->hFilterPopup, &popupRc);
+            POINT pt = { (short)LOWORD(lp), (short)HIWORD(lp) };
+            ClientToScreen(hwnd, &pt);
+            if (!PtInRect(&popupRc, pt)) {
+                DestroyWindow(st->hFilterPopup);
+                st->hFilterPopup = nullptr;
+            }
+        }
+        break;
+    }
     case WM_CREATE: {
         CREATESTRUCTW* cs = (CREATESTRUCTW*)lp;
         st = (OpenPickerState*)cs->lpCreateParams;
@@ -1801,13 +1916,26 @@ static LRESULT CALLBACK OpenPickerProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
             OpenRefreshFolders(st);
             OpenRefreshFiles(st);
         } else if (id == 7014) {
-            UINT code = HIWORD(wp);
-            if (code == CBN_SELCHANGE) {
-                int index = (int)SendMessageW(st->hFilter, CB_GETCURSEL, 0, 0);
-                if (index >= 0 && index < (int)st->filters.size()) {
-                    st->filterSpec = st->filters[index].patterns;
-                    OpenRefreshFiles(st);
-                }
+            if (!st->hFilterPopup) {
+                OpenRegisterFilterPopup();
+                RECT rc;
+                GetWindowRect(st->hFilter, &rc);
+                int rowH = MulDiv(24, st->dpi, 96);
+                int popupH = (int)st->filters.size() * rowH + 4;
+                if (popupH > MulDiv(320, st->dpi, 96))
+                    popupH = MulDiv(320, st->dpi, 96);
+                st->hFilterPopup = CreateWindowExW(
+                    WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+                    kFilterPopupClass, L"",
+                    WS_POPUP,
+                    rc.left, rc.bottom,
+                    rc.right - rc.left, popupH,
+                    hwnd, nullptr, GetModuleHandleW(nullptr), st);
+                if (st->hFilterPopup)
+                    ShowWindow(st->hFilterPopup, SW_SHOWNOACTIVATE);
+            } else {
+                DestroyWindow(st->hFilterPopup);
+                st->hFilterPopup = nullptr;
             }
         } else if (id == 7015) {
             wchar_t name[MAX_PATH * 2] = {};

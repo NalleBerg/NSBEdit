@@ -108,6 +108,9 @@ Rules:
 - Thread-safe if each call uses distinct HWND contexts.
 
 History:
+- 2026.12.31: Custom Open filter popup with down arrow, MyStyle scrollbar,
+  mouse-wheel/drag scrolling, monitor-edge-aware upward placement and
+  All Supported Types / All Files entries.
 - v2.0 (current): Simplified API with direct calls, PickerOptions structure,
   edge-aware positioning. No static wrappers needed.
 - v1.0: Initial complex implementation with file filters and multiple modes.

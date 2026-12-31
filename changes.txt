@@ -1,4 +1,17 @@
-Latest Update: 29 December 2026 - 29.12.2026 (12:08)
+Latest Update: 31 December 2026 - 31.12.2026 (08:50)
+
+31 December 2026 Custom Open filter popup and parent-folder navigation:
+- The custom Open dialog now uses an owner-drawn File type popup instead of a native ComboBox dropdown.
+- The popup shows a visible down arrow and All Supported Types as the default entry.
+- The popup is populated with Plain Text and every NSBEdit language/suffix type, followed by All Files (*.*).
+- The popup is limited to 320 DPI-scaled pixels and is placed upward when it would cross the bottom monitor-work-area edge.
+- The popup uses MyStyle vertical scrollbar painting, mouse-wheel scrolling and thumb dragging for all entries.
+- Clicking a filter row updates the file list and closes the popup.
+- Folder and Open dialogs now show a `..` parent-folder row in every non-root directory.
+- Double-click or right-click Open on `..` moves to the parent directory.
+- The text preview has MyStyle vertical and horizontal scrollbars.
+- Preview text now uses basic keyword, string and comment coloring for code files.
+- The File type control has a 5-pixel right margin.
 NSBEdit Version 2026.12.29.12 (Edition 5 ß II)
 
 Edition 5 ß II milestone - 29 December 2026 - 29.12.2026 (12:08):

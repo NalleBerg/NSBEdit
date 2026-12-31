@@ -47,12 +47,18 @@ to lastFolderOut; the calling application persists and restores that value.
 
 Filter dropdown
 ---------------
-The caller may supply NSBFilePickerFilter entries through filters/filterCount.
-Each entry contains a localized label and semicolon-separated wildcard patterns.
-The first entry is the default; a multi-pattern entry is one dropdown line
-(for example All Supported Images), while single-pattern entries are separate
-lines (for example PNG Images). When the selection changes, filterSpec is
-updated and the file list is reloaded.
+The custom Open dialog uses an owner-drawn filter popup rather than a native
+ComboBox. This avoids native popup/focus failures and provides deterministic
+selection behavior.
+
+The popup shows a visible down arrow in the filter button, is capped at
+320 DPI-scaled pixels, and opens upward when needed so it stays inside the
+active monitor work area. It includes a MyStyle vertical scrollbar, mouse-wheel
+scrolling and thumb dragging.
+
+Entries come from NSBEdit's language catalog: All Supported Types first,
+language names and wildcard suffix lists, and All Files (*.*) last.
+Selecting a row updates filterSpec and reloads the file ListView.
 
 Preview and metadata
 --------------------
@@ -60,6 +66,9 @@ File mode has a right-side preview pane and a lower metadata pane. Selection
 changes update both. Raster images use GDI+, SVG and SVGZ use NanoSVG rasterization.
 Metadata is generic: name, size and modified time; image files additionally
 report dimensions, format and DPI when available.
+Text previews use MyStyle vertical and horizontal scrollbars. Code previews
+apply basic keyword, string and comment colors; strings/comments take precedence
+over keyword matching.
 
 Save As safeguards
 ------------------
