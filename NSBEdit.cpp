@@ -3363,7 +3363,7 @@ static LRESULT CALLBACK Ne_DialogWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPA
         dd->hDlgFont = Ne_CreateDialogFont(false);
 
         RECT rc = {}; GetClientRect(hwnd, &rc);
-        const int padH = S(20), padT = S(18), padB = S(15), btnH = S(34), btnGap = S(10);
+        const int padH = S(20), padT = S(10), padB = S(10), btnH = S(34), btnGap = S(10);
 
         // Optional left-side icon (warning / info)
         int iconW = 0;
@@ -3449,7 +3449,7 @@ int Ne_ShowChoiceDialog(HWND parent, const wchar_t* title, const std::wstring& m
     for (int i = 0; i < buttonCount; ++i)
         buttons[i].width = Ne_MeasureButtonWidth(buttons[i].text);
 
-    const int padH = S(20), padT = S(18), padB = S(15), gapTB = S(14), btnH = S(34), btnGap = S(10);
+    const int padH = S(20), padT = S(10), padB = S(10), gapTB = S(6), btnH = S(34), btnGap = S(10);
     RECT workArea = {};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &workArea, 0);
     int screenMaxW = std::max(S(420),

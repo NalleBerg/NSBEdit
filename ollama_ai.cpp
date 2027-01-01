@@ -9,6 +9,7 @@
 #include "ne_profiles.h"
 #include "ne_projects.h"
 #include "ne_agent_edits.h"
+#include "copilot_ai.h"
 #include "scroll/my_scrollbar_vscroll.h"
 
 #include <gdiplus.h>
@@ -113,6 +114,7 @@
 #define WM_AI_BUILD_DONE          (WM_APP + 85)
 #define WM_AI_CHECK_UPDATES_DONE  (WM_APP + 86)
 #define WM_AI_VISION_DESCRIPTION  (WM_APP + 87)
+#define WM_AI_COPILOT_AUTH_DONE   (WM_APP + 88)
 
 // Step 1 groundwork: these names are protocol constants only.  They are not
 // registered or executed until the read-only Agent parser and loop are added.
@@ -1400,6 +1402,7 @@ struct AiMenuItemData {
     std::wstring text;
     bool isSeparator = false;
     bool isBar = false;
+    bool green = false;
 };
 
 struct AiModelMenuItem {
@@ -1485,7 +1488,8 @@ static void Ai_StartSendWorker(HWND hwnd, std::wstring prompt,
                                std::wstring visionModel,
                                std::vector<std::wstring> visionCandidates,
                                bool installVision);
-static void Ai_AppendMenuOD(HMENU hMenu, UINT flags, UINT_PTR id, const wchar_t* text, bool isBar);
+static void Ai_AppendMenuOD(HMENU hMenu, UINT flags, UINT_PTR id, const wchar_t* text, bool isBar,
+                            bool green = false);
 static std::wstring Ai_CurrentModeLabel(const AiWindowState* st);
 static std::wstring Ai_FormatLocaleText(const wchar_t* fmt, const std::wstring& value);
 static std::wstring Ai_FormatThinkingStatusText(const AiWindowState* st);
@@ -1696,6 +1700,12 @@ static void Ai_LoadPrefs(AiWindowState* st)
     st->cloudMode = (mode != 0);
     st->signedIn = (signedIn != 0);
     st->copilotSignedIn = (copilotSignedIn != 0);
+    if (st->provider == AiProvider::Copilot) {
+        NeCopilotAuthResult copilotExisting = NeCopilot_TryExistingGhLogin();
+        st->copilotSignedIn = copilotExisting.ok;
+        NeProfiles_SetIntSetting("ai.copilot_signed_in",
+                                 st->copilotSignedIn ? 1 : 0);
+    }
     int web = 0;
     NeProfiles_GetIntSetting("ai.web_search", 0, web);
     st->webSearch = (web != 0);
@@ -9252,12 +9262,14 @@ static HFONT Ai_MakeMenuFont(HWND hwnd)
     return CreateFontIndirectW(&ncm.lfMenuFont);
 }
 
-static void Ai_AppendMenuOD(HMENU hMenu, UINT flags, UINT_PTR id, const wchar_t* text, bool isBar)
+static void Ai_AppendMenuOD(HMENU hMenu, UINT flags, UINT_PTR id, const wchar_t* text, bool isBar,
+                            bool green)
 {
     AiMenuItemData* d = new AiMenuItemData();
     d->text = text ? text : L"";
     d->isSeparator = (flags & MF_SEPARATOR) != 0;
     d->isBar = isBar;
+    d->green = green;
     s_aiMenuItems.push_back(d);
     AppendMenuW(hMenu, flags | MF_OWNERDRAW, id, (LPCWSTR)d);
 }
@@ -9293,6 +9305,7 @@ static bool Ai_DrawMenuItem(HWND hwnd, const DRAWITEMSTRUCT* dis)
     SetBkMode(dis->hDC, TRANSPARENT);
     SetTextColor(dis->hDC, selected ? GetSysColor(COLOR_HIGHLIGHTTEXT)
         : disabled ? GetSysColor(COLOR_GRAYTEXT)
+        : d->green ? RGB(0, 140, 0)
         : checked ? RGB(0, 140, 0)
         : GetSysColor(COLOR_MENUTEXT));
 
@@ -10489,7 +10502,8 @@ static HMENU Ai_BuildMenu(const AiWindowState* st)
         Ai_AppendMenuOD(hCloud, MF_STRING,
                         st->copilotSignedIn ? IDM_AI_COPILOT_SIGN_OUT : IDM_AI_COPILOT_SIGN_IN,
                         Ne_Ls(st->copilotSignedIn ? L"AI_COPILOT_LOG_OUT" : L"AI_COPILOT_LOG_IN"),
-                        false);
+                        false,
+                        st->copilotSignedIn);
     } else {
         Ai_AppendMenuOD(hCloud, MF_STRING, IDM_AI_MODE_LOCAL, Ne_Ls(L"AI_MENU_LOCAL_ONLY"), false);
         Ai_AppendMenuOD(hCloud, MF_STRING, IDM_AI_MODE_CLOUD, Ne_Ls(L"AI_MENU_CLOUD_SUBSCRIPTION"), false);
@@ -12371,7 +12385,12 @@ static void Ai_DoSend(HWND hwnd)
                                          Ne_Ls(L"AI_COPILOT_LOGIN_MSG"),
                                          buttons, 2, IDNO);
         if (choice == IDYES) {
-            Ai_AppendLog(hwnd, Ne_Ls(L"AI_LOG_COPILOT_SIGN_IN_NOT_READY"));
+            Ai_AppendLog(hwnd, Ne_Ls(L"AI_LOG_COPILOT_SIGN_IN_OPENING"));
+            std::thread([hwnd]() {
+                NeCopilotAuthResult result = NeCopilot_BrowserLogin();
+                PostMessageW(hwnd, WM_AI_COPILOT_AUTH_DONE,
+                             result.ok ? 1 : 0, 0);
+            }).detach();
         }
         return;
     }
@@ -13323,6 +13342,48 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                                                   NULL, GetCurrentThreadId());
         }
         break;
+    case WM_INITMENUPOPUP:
+        if (st && st->provider == AiProvider::Copilot) {
+            HMENU hMenu = GetMenu(hwnd);
+            HMENU hCloudPopup = hMenu ? GetSubMenu(hMenu, 1) : NULL;
+            if (hCloudPopup && (HMENU)wParam == hCloudPopup) {
+                NeCopilotAuthResult result = NeCopilot_TryExistingGhLogin();
+                st->copilotSignedIn = result.ok;
+                NeProfiles_SetIntSetting("ai.copilot_signed_in",
+                                         st->copilotSignedIn ? 1 : 0);
+
+                int count = GetMenuItemCount(hCloudPopup);
+                for (int i = 0; i < count; ++i) {
+                    UINT id = GetMenuItemID(hCloudPopup, i);
+                    if (id != IDM_AI_COPILOT_SIGN_IN &&
+                        id != IDM_AI_COPILOT_SIGN_OUT)
+                        continue;
+
+                    UINT newId = st->copilotSignedIn
+                        ? IDM_AI_COPILOT_SIGN_OUT : IDM_AI_COPILOT_SIGN_IN;
+                    const wchar_t* text = Ne_Ls(st->copilotSignedIn
+                        ? L"AI_COPILOT_LOG_OUT" : L"AI_COPILOT_LOG_IN");
+
+                    AiMenuItemData* d = new AiMenuItemData();
+                    d->text = text ? text : L"";
+                    d->isSeparator = false;
+                    d->isBar = false;
+                    d->green = st->copilotSignedIn;
+                    s_aiMenuItems.push_back(d);
+
+                    MENUITEMINFOW mii = {};
+                    mii.cbSize = sizeof(mii);
+                    mii.fMask = MIIM_ID | MIIM_STRING | MIIM_DATA | MIIM_FTYPE;
+                    mii.fType = MFT_OWNERDRAW;
+                    mii.wID = newId;
+                    mii.dwItemData = (ULONG_PTR)d;
+                    mii.dwTypeData = (LPWSTR)d->text.data();
+                    mii.cch = (UINT)d->text.size();
+                    SetMenuItemInfoW(hCloudPopup, i, TRUE, &mii);
+                }
+            }
+        }
+        break;
     case WM_EXITMENULOOP:
         if (s_aiMenuMouseHook) {
             UnhookWindowsHookEx(s_aiMenuMouseHook);
@@ -13416,23 +13477,38 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             return 0;
         case IDM_AI_COPILOT_SIGN_IN:
             if (st) {
-                Ai_AppendLog(hwnd, Ne_Ls(L"AI_LOG_COPILOT_SIGN_IN_NOT_READY"));
+                Ai_AppendLog(hwnd, Ne_Ls(L"AI_LOG_COPILOT_SIGN_IN_OPENING"));
+                std::thread([hwnd]() {
+                    NeCopilotAuthResult result = NeCopilot_BrowserLogin();
+                    PostMessageW(hwnd, WM_AI_COPILOT_AUTH_DONE,
+                                 result.ok ? 1 : 0, 0);
+                }).detach();
             }
             return 0;
         case IDM_AI_COPILOT_SIGN_OUT:
             if (st) {
-                st->copilotSignedIn = false;
-                Ai_SavePrefs(st);
-                Ai_RefreshUi(hwnd);
-                Ai_AppendLog(hwnd, Ne_Ls(L"AI_LOG_COPILOT_LOGGED_OUT"));
+                if (!Ne_ShowConfirmDialog(
+                        hwnd,
+                        Ne_Ls(L"AI_COPILOT_LOGOUT_TITLE"),
+                        Ne_Ls(L"AI_COPILOT_LOGOUT_MSG"),
+                        false))
+                    return 0;
+                std::thread([hwnd]() {
+                    NeCopilotAuthResult result = NeCopilot_Logout();
+                    PostMessageW(hwnd, WM_AI_COPILOT_AUTH_DONE,
+                                 result.ok ? 0 : 0, 0);
+                }).detach();
             }
             return 0;
         case IDM_AI_PROVIDER_COPILOT:
             if (st) {
                 st->provider = AiProvider::Copilot;
                 Ai_SavePrefs(st);
-                Ai_RefreshUi(hwnd);
                 Ai_AppendLog(hwnd, Ne_Ls(L"AI_LOG_PROVIDER_COPILOT"));
+                NeCopilotAuthResult result = NeCopilot_TryExistingGhLogin();
+                st->copilotSignedIn = result.ok;
+                Ai_SavePrefs(st);
+                Ai_RefreshUi(hwnd);
             }
             return 0;
         case IDM_AI_MODE_LOCAL:
@@ -13698,6 +13774,19 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             delete description;
         } else if (description) {
             delete description;
+        }
+        return 0;
+    }
+    case WM_AI_COPILOT_AUTH_DONE: {
+        if (st) {
+            st->copilotSignedIn = wParam != 0;
+            NeProfiles_SetIntSetting("ai.copilot_signed_in",
+                                     st->copilotSignedIn ? 1 : 0);
+            Ai_SavePrefs(st);
+            Ai_RefreshUi(hwnd);
+            Ai_AppendLog(hwnd, st->copilotSignedIn
+                ? Ne_Ls(L"AI_LOG_COPILOT_LOGGED_IN")
+                : Ne_Ls(L"AI_LOG_COPILOT_LOGGED_OUT"));
         }
         return 0;
     }
