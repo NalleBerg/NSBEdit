@@ -5,6 +5,7 @@
 #include <vector>
 #include <string>
 #include <shellapi.h>
+#include <algorithm>
 
 static std::wstring NeCopilot_WideFromUtf8(const std::string& s)
 {
@@ -165,9 +166,11 @@ static bool NeCopilot_FindJsonString(const std::string& json,
 }
 
 static bool NeCopilot_ExchangeSession(const std::wstring& githubToken,
-                                      std::wstring& sessionToken)
+                                      std::wstring& sessionToken,
+                                      std::wstring& apiEndpoint)
 {
     sessionToken.clear();
+    apiEndpoint.clear();
 
     CURL* curl = curl_easy_init();
     if (!curl) return false;
@@ -204,6 +207,11 @@ static bool NeCopilot_ExchangeSession(const std::wstring& githubToken,
     if (!NeCopilot_FindJsonString(body, "token", tokenUtf8) || tokenUtf8.empty())
         return false;
     sessionToken = NeCopilot_WideFromUtf8(tokenUtf8);
+
+    std::string apiUtf8;
+    if (NeCopilot_FindJsonString(body, "api", apiUtf8) && !apiUtf8.empty())
+        apiEndpoint = NeCopilot_WideFromUtf8(apiUtf8);
+
     return !sessionToken.empty();
 }
 
@@ -289,4 +297,156 @@ NeCopilotAuthResult NeCopilot_Logout()
     NeProfiles_SetIntSetting("ai.copilot_signed_in", 0);
     result.ok = logoutOk;
     return result;
+}
+
+static std::wstring NeCopilot_JsonStringFieldFromObject(const std::string& object,
+                                                        const char* field)
+{
+    std::string value;
+    if (!NeCopilot_FindJsonString(object, field, value) || value.empty())
+        return L"";
+    return NeCopilot_WideFromUtf8(value);
+}
+
+static bool NeCopilot_ParseModels(const std::string& body,
+                                  std::vector<NeCopilotModel>& outModels)
+{
+    outModels.clear();
+
+    size_t dataPos = body.find("\"data\"");
+    if (dataPos == std::string::npos) {
+        dataPos = body.find("\"models\"");
+        if (dataPos == std::string::npos) return false;
+    }
+
+    size_t start = body.find('[', dataPos);
+    if (start == std::string::npos) return false;
+
+    int depth = 0;
+    size_t objectStart = std::string::npos;
+    for (size_t i = start + 1; i < body.size(); ++i) {
+        char c = body[i];
+        if (c == '{') {
+            if (depth == 0) objectStart = i;
+            ++depth;
+        } else if (c == '}' && depth > 0) {
+            --depth;
+            if (depth == 0 && objectStart != std::string::npos) {
+                std::string object = body.substr(objectStart, i - objectStart + 1);
+
+                std::wstring id = NeCopilot_JsonStringFieldFromObject(object, "id");
+                if (id.empty())
+                    id = NeCopilot_JsonStringFieldFromObject(object, "model");
+                if (id.empty())
+                    id = NeCopilot_JsonStringFieldFromObject(object, "model_name");
+
+                std::wstring name = NeCopilot_JsonStringFieldFromObject(object, "name");
+                if (name.empty())
+                    name = NeCopilot_JsonStringFieldFromObject(object, "display_name");
+                if (name.empty())
+                    name = id;
+
+                std::wstring vendor = NeCopilot_JsonStringFieldFromObject(object, "vendor");
+                if (vendor.empty())
+                    vendor = NeCopilot_JsonStringFieldFromObject(object, "owned_by");
+
+                if (!id.empty()) {
+                    NeCopilotModel model;
+                    model.id = id;
+                    model.name = name;
+                    model.vendor = vendor;
+                    outModels.push_back(model);
+                }
+                objectStart = std::string::npos;
+            }
+        } else if (c == ']' && depth == 0) {
+            break;
+        }
+    }
+
+    std::sort(outModels.begin(), outModels.end(),
+        [](const NeCopilotModel& a, const NeCopilotModel& b) {
+            int cmp = _wcsicmp(a.name.empty() ? a.id.c_str() : a.name.c_str(),
+                               b.name.empty() ? b.id.c_str() : b.name.c_str());
+            return cmp != 0 ? cmp < 0 : a.id < b.id;
+        });
+
+    return !outModels.empty();
+}
+
+bool NeCopilot_ListModels(std::vector<NeCopilotModel>& outModels,
+                          std::wstring& outError)
+{
+    outModels.clear();
+    outError.clear();
+
+    std::wstring githubToken;
+    if (!NeCopilot_GetGhToken(githubToken)) {
+        outError = L"No GitHub CLI login is available.";
+        return false;
+    }
+
+    std::wstring sessionToken;
+    std::wstring apiEndpoint;
+    if (!NeCopilot_ExchangeSession(githubToken, sessionToken, apiEndpoint)) {
+        outError = L"Could not exchange the GitHub login for a Copilot session.";
+        return false;
+    }
+    if (apiEndpoint.empty())
+        apiEndpoint = L"https://api.githubcopilot.com";
+
+    std::wstring modelsUrl = apiEndpoint;
+    while (!modelsUrl.empty() && modelsUrl.back() == L'/')
+        modelsUrl.pop_back();
+    modelsUrl += L"/models";
+
+    std::string utf8Url = NeCopilot_Utf8FromWide(modelsUrl);
+    std::string utf8Token = NeCopilot_Utf8FromWide(sessionToken);
+    std::string body;
+
+    CURL* curl = curl_easy_init();
+    if (!curl) {
+        outError = L"Could not initialize HTTPS model discovery.";
+        return false;
+    }
+
+    struct curl_slist* headers = NULL;
+    headers = curl_slist_append(headers, "Accept: application/json");
+    headers = curl_slist_append(headers, "User-Agent: NSBEdit");
+    headers = curl_slist_append(headers, "Editor-Version: vscode/1.96.2");
+    headers = curl_slist_append(headers, "Editor-Plugin-Version: copilot-chat/0.26.7");
+    headers = curl_slist_append(headers, "Copilot-Integration-Id: vscode-chat");
+    headers = curl_slist_append(headers, "Openai-Intent: models");
+    std::string authorization = "Authorization: Bearer " + utf8Token;
+    headers = curl_slist_append(headers, authorization.c_str());
+
+    curl_easy_setopt(curl, CURLOPT_URL, utf8Url.c_str());
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(curl, CURLOPT_HTTPGET, 1L);
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, NeCopilot_CurlWrite);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &body);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 20L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
+
+    CURLcode rc = curl_easy_perform(curl);
+    long httpCode = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(curl);
+
+    if (rc != CURLE_OK) {
+        outError = L"Copilot model discovery network request failed.";
+        return false;
+    }
+    if (httpCode != 200) {
+        outError = L"Copilot model discovery returned HTTP " +
+                   std::to_wstring(httpCode) + L".";
+        return false;
+    }
+    if (!NeCopilot_ParseModels(body, outModels)) {
+        outError = L"Copilot model discovery returned no recognizable models.";
+        return false;
+    }
+    return true;
 }

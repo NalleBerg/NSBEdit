@@ -2,12 +2,19 @@
 
 #include <windows.h>
 #include <string>
+#include <vector>
 
 struct NeCopilotAuthResult {
     bool ok = false;
     bool hadGhLogin = false;
     std::wstring account;
     std::wstring error;
+};
+
+struct NeCopilotModel {
+    std::wstring id;
+    std::wstring name;
+    std::wstring vendor;
 };
 
 // Reuse the GitHub CLI login already present on the Windows account.
@@ -19,3 +26,8 @@ NeCopilotAuthResult NeCopilot_BrowserLogin();
 
 // Revoke the app's Copilot/GitHub session and remove encrypted app credentials.
 NeCopilotAuthResult NeCopilot_Logout();
+
+// Live Copilot model discovery. Returns model IDs and display metadata from
+// the authenticated Copilot session; results are sorted case-insensitively.
+bool NeCopilot_ListModels(std::vector<NeCopilotModel>& outModels,
+                          std::wstring& outError);
