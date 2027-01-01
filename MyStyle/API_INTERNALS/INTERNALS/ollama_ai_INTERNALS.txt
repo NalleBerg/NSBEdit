@@ -208,6 +208,16 @@ FILES:
       fixed width for all entries in that popup, avoiding truncated localized
       labels and dynamic pricing text.
 
+  Copilot chat and image transport:
+    - Ai_StartSendWorker stores the active provider in AiSendWorkItem::copilot.
+    - Normal, map and reduce requests route through NeCopilot_AskStream for
+      Copilot and NeAiClient_AskOllamaStream/NeAiClient_AskOllama for Ollama.
+    - Copilot text chunks use Ai_StreamChunkCallback and the existing live
+      answer/operation-log completion path.
+    - Pasted PNG base64 strings are passed to NeCopilot_AskStream and inserted
+      as image_url content parts. Copilot sends bypass Ollama-only vision
+      installer, describer and model-vision branches.
+
   AI toolbar availability:
     - The AI button is a normal toolbar mode control; its visibility is governed
       only by the current rich/plain/code mode.

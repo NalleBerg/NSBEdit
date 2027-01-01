@@ -5,6 +5,16 @@ Branch: main
 
 CURRENT ACHIEVEMENT 2027-01-01
 - Release version: 2027.01.01.15 (beta), Edition 5 ß III.
+- Copilot chat transport is added behind NeCopilot_AskStream with GitHub CLI
+  session exchange, Copilot chat/completions HTTPS streaming and the existing
+  live answer chunk callback. Normal AI sends now route through Copilot when
+  Copilot is the active provider; Ollama sends remain unchanged.
+- Pasted images are carried in Copilot multimodal content arrays as PNG
+  data:image URLs instead of being sent through Ollama-only vision installer
+  and describer logic. The Copilot image branch is built; runtime transport
+  verification remains required.
+- Copilot chunk/map/reduce send paths use the provider selection; Copilot
+  fallback to a local Ollama model is disabled.
 - Copilot live model discovery is implemented with sorted live model parsing,
   fallback model entries and model metadata (discount, tier, context size).
 - Copilot model selection is available in the AI window Model picker.
@@ -15,11 +25,11 @@ CURRENT ACHIEVEMENT 2027-01-01
 - All popup text widths are calculated from the longest visible row and applied
   uniformly, so localized and dynamic pricing text is not truncated.
 - Build/package passed in the installed runtime after the uniform-width fix.
-- Remaining work: implement real Copilot chat/model transport and route normal
-  AI and Agent sends through Copilot instead of stopping with "not connected".
-- Next implementation step: add NeCopilot_StreamMessage or equivalent transport
-  to copilot_ai.cpp/h, reuse the existing chat history/stream callback, and add
-  provider routing in Ai_DoSend/Ai_StartSendWorker for Ollama vs Copilot.
+- Remaining work: runtime-test text and image sends, verify Copilot SSE parsing
+  and response shape, then integrate Agent conversation/loop sends consistently.
+- Next implementation step: run the 2027.01.01.15 installed build, test
+  Copilot login/model selection, text streaming and pasted PNG delivery. Then
+  continue STEP 2.3 conversation history and STEP 2.5 Agent workflow integration.
 
 CURRENT ACHIEVEMENT 2026-12-31
 - Release version: 2027.01.01.10 (beta), Edition 5 ß III.

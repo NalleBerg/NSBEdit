@@ -34,3 +34,11 @@ Live model discovery:
 - Return sorted case-insensitive model names.
 - Use curated fallback models when GitHub login, session exchange or network
   model discovery is unavailable.
+
+Chat streaming:
+- NeCopilot_AskStream posts to <apiEndpoint>/chat/completions using the
+  authenticated Copilot session and streams SSE text chunks.
+- Text prompts use an OpenAI-compatible user message with string content.
+- Pasted PNG images use image_url content parts with data:image/png;base64 URLs.
+- The caller supplies a void/context chunk callback matching the NSBEdit answer
+  stream shape.

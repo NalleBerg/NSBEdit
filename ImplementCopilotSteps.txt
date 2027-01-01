@@ -128,6 +128,13 @@ STEP 2.1: Add Copilot to model selector
 STEP 2.2: Message sending through Copilot
   File: NSBEdit.cpp (AI window send logic)
   Purpose: Route prompts to Copilot instead of Ollama
+  Status: FIRST IMPLEMENTATION PASS COMPLETED 2027-01-01
+    - NeCopilot_AskStream exchanges GitHub CLI credentials for a Copilot session
+      and streams /chat/completions text chunks through the existing AI callback.
+    - Ai_StartSendWorker routes normal, map and reduce sends through Copilot
+      when Copilot is active; Ollama sends retain their existing transport.
+    - Pasted PNG images are included in the Copilot multimodal content payload.
+    - Runtime text/image verification remains pending in the installed app.
   Changes:
     - In Ne_SendAIPrompt() or similar function:
       * Check if current AI backend is Copilot

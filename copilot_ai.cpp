@@ -235,6 +235,204 @@ static bool NeCopilot_SaveLogin(const std::wstring& githubToken,
     return true;
 }
 
+static std::string NeCopilot_EscapeJson(const std::wstring& text)
+{
+    std::string utf8 = NeCopilot_Utf8FromWide(text);
+    std::string out;
+    out.reserve(utf8.size() + 16);
+    for (unsigned char c : utf8) {
+        switch (c) {
+        case '"': out += "\\\""; break;
+        case '\\': out += "\\\\"; break;
+        case '\b': out += "\\b"; break;
+        case '\f': out += "\\f"; break;
+        case '\n': out += "\\n"; break;
+        case '\r': out += "\\r"; break;
+        case '\t': out += "\\t"; break;
+        default:
+            if (c < 0x20) {
+                char hex[7];
+                sprintf(hex, "\\u%04x", c);
+                out += hex;
+            } else {
+                out.push_back((char)c);
+            }
+        }
+    }
+    return out;
+}
+
+struct NeCopilotStreamState {
+    void* context = NULL;
+    NeCopilotChunkFn onChunk = NULL;
+    std::string pending;
+    std::wstring reply;
+};
+
+static void NeCopilot_ProcessSseLine(const std::string& line,
+                                     NeCopilotStreamState& state)
+{
+    std::string data = line;
+    if (data.rfind("data:", 0) == 0) {
+        data.erase(0, 5);
+        if (!data.empty() && data.front() == ' ') data.erase(0, 1);
+    }
+    if (data.empty() || data == "[DONE]")
+        return;
+
+    std::string content;
+    if (!NeCopilot_FindJsonString(data, "content", content) || content.empty())
+        return;
+
+    std::wstring wide = NeCopilot_WideFromUtf8(content);
+    if (wide.empty())
+        return;
+    state.reply += wide;
+    if (state.onChunk)
+        state.onChunk(state.context, wide);
+}
+
+static size_t NeCopilot_StreamWrite(char* ptr, size_t size, size_t nmemb,
+                                    void* userdata)
+{
+    size_t total = size * nmemb;
+    if (!total || !ptr)
+        return 0;
+
+    NeCopilotStreamState* state =
+        (NeCopilotStreamState*)userdata;
+    state->pending.append(ptr, total);
+
+    size_t pos = 0;
+    for (;;) {
+        size_t nl = state->pending.find('\n', pos);
+        if (nl == std::string::npos)
+            break;
+        std::string line = state->pending.substr(pos, nl - pos);
+        if (!line.empty() && line.back() == '\r')
+            line.pop_back();
+        NeCopilot_ProcessSseLine(line, *state);
+        pos = nl + 1;
+    }
+    if (pos > 0)
+        state->pending.erase(0, pos);
+    return total;
+}
+
+bool NeCopilot_AskStream(const std::wstring& model,
+                         const std::wstring& prompt,
+                         void* context,
+                         NeCopilotChunkFn onChunk,
+                         std::wstring& outReply,
+                         std::wstring& outError,
+                         const std::vector<std::string>& images)
+{
+    outReply.clear();
+    outError.clear();
+
+    std::wstring githubToken;
+    if (!NeCopilot_GetGhToken(githubToken)) {
+        outError = L"No GitHub CLI login is available.";
+        return false;
+    }
+
+    std::wstring sessionToken;
+    std::wstring apiEndpoint;
+    if (!NeCopilot_ExchangeSession(githubToken, sessionToken, apiEndpoint)) {
+        outError = L"Could not exchange the GitHub login for a Copilot session.";
+        return false;
+    }
+    if (apiEndpoint.empty())
+        apiEndpoint = L"https://api.githubcopilot.com";
+
+    std::wstring chatUrl = apiEndpoint;
+    while (!chatUrl.empty() && chatUrl.back() == L'/')
+        chatUrl.pop_back();
+    chatUrl += L"/chat/completions";
+
+    std::wstring modelId = model;
+    if (modelId.empty())
+        modelId = L"auto";
+
+    std::string body =
+        "{\"model\":\"" + NeCopilot_EscapeJson(modelId) +
+        "\",\"messages\":[";
+    if (images.empty()) {
+        body += "{\"role\":\"user\",\"content\":\"" +
+                NeCopilot_EscapeJson(prompt) +
+                "\"}";
+    } else {
+        body += "{\"role\":\"user\",\"content\":[";
+        body += "{\"type\":\"text\",\"text\":\"" +
+                NeCopilot_EscapeJson(prompt) +
+                "\"}";
+        for (const std::string& image : images) {
+            if (image.empty()) continue;
+            body += ",{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64," +
+                    image +
+                    "\"}}";
+        }
+        body += "]";
+        body += "}";
+    }
+    body += "],\"stream\":true}";
+
+    CURL* curl = curl_easy_init();
+    if (!curl) {
+        outError = L"Could not initialize HTTPS chat streaming.";
+        return false;
+    }
+
+    NeCopilotStreamState state;
+    state.context = context;
+    state.onChunk = onChunk;
+
+    struct curl_slist* headers = NULL;
+    headers = curl_slist_append(headers, "Accept: text/event-stream");
+    headers = curl_slist_append(headers, "Content-Type: application/json");
+    headers = curl_slist_append(headers, "User-Agent: NSBEdit");
+    headers = curl_slist_append(headers, "Editor-Version: vscode/1.96.2");
+    headers = curl_slist_append(headers, "Editor-Plugin-Version: copilot-chat/0.26.7");
+    headers = curl_slist_append(headers, "Copilot-Integration-Id: vscode-chat");
+    headers = curl_slist_append(headers, "Openai-Intent: conversation");
+    std::string authorization =
+        "Authorization: Bearer " + NeCopilot_Utf8FromWide(sessionToken);
+    headers = curl_slist_append(headers, authorization.c_str());
+
+    std::string utf8ChatUrl = NeCopilot_Utf8FromWide(chatUrl);
+    curl_easy_setopt(curl, CURLOPT_URL, utf8ChatUrl.c_str());
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(curl, CURLOPT_POST, 1L);
+    curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body.c_str());
+    curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, (long)body.size());
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, NeCopilot_StreamWrite);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &state);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 0L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 20L);
+
+    CURLcode rc = curl_easy_perform(curl);
+    long httpCode = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(curl);
+
+    if (!state.pending.empty())
+        NeCopilot_ProcessSseLine(state.pending, state);
+
+    outReply = state.reply;
+    if (rc != CURLE_OK) {
+        outError = L"Copilot chat streaming network request failed.";
+        return false;
+    }
+    if (httpCode != 200) {
+        outError = L"Copilot chat request returned HTTP " +
+                   std::to_wstring(httpCode) + L".";
+        return false;
+    }
+    return !outReply.empty();
+}
+
 NeCopilotAuthResult NeCopilot_TryExistingGhLogin()
 {
     NeCopilotAuthResult result;

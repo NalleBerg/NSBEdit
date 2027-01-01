@@ -762,6 +762,9 @@
                                                 Live model discovery, sorted model metadata,
                                                 discount/tier/context parsing and curated
                                                 fallback models are included.
+                                                NeCopilot_AskStream also provides Copilot
+                                                chat/completions SSE streaming and PNG
+                                                image_url multimodal payload support.
                                                 See API_INTERNALS\API\copilot_ai_API.txt
                                                 and API_INTERNALS\INTERNALS\ollama_ai_INTERNALS.txt.
 

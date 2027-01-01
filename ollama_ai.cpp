@@ -1379,6 +1379,7 @@ struct AiSendWorkItem {
     HWND hwnd = NULL;
     std::wstring model;
     std::wstring fallback;
+    bool copilot = false;
     std::wstring prompt;
     std::wstring visionQuery;
     int answerStart = 0;
@@ -6414,9 +6415,31 @@ static void Ai_StartSendWorker(HWND hwnd, std::wstring prompt, std::wstring visi
     work.installVision = installVision;
     AiWindowState* state = (AiWindowState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     work.cloudSignedIn = state && state->signedIn;
+    work.copilot = state && state->provider == AiProvider::Copilot;
 
     std::thread([work = std::move(work)]() mutable {
         auto* result = new AiSendResult();
+
+        auto askStream = [&](const std::wstring& selectedModel,
+                             const std::wstring& selectedPrompt,
+                             void* context,
+                             NeAiOllamaChunkFn onChunk,
+                             std::wstring& reply,
+                             std::wstring& error,
+                             std::wstring& thinking,
+                             int numCtx,
+                             const std::vector<std::string>& images = {}) {
+            if (work.copilot) {
+                NeCopilotChunkFn copilotChunk =
+                    (NeCopilotChunkFn)onChunk;
+                return NeCopilot_AskStream(selectedModel, selectedPrompt,
+                                           context, copilotChunk,
+                                           reply, error, images);
+            }
+            return NeAiClient_AskOllamaStream(selectedModel, selectedPrompt,
+                                              context, onChunk, reply,
+                                              error, thinking, numCtx);
+        };
 
         std::vector<std::wstring> localModels;
         bool localKnown = NeAiClient_ListOllamaModels(localModels);
@@ -6523,7 +6546,12 @@ static void Ai_StartSendWorker(HWND hwnd, std::wstring prompt, std::wstring visi
                     int i = nextIdx.fetch_add(1);
                     if (i >= total) break;
                     std::wstring partReply, partErr;
-                    if (NeAiClient_AskOllama(work.model, work.mapChunks[i], partReply, partErr, kBatchCtx)) {
+                    bool partOk = work.copilot
+                        ? NeCopilot_AskStream(work.model, work.mapChunks[i],
+                                              NULL, NULL, partReply, partErr)
+                        : NeAiClient_AskOllama(work.model, work.mapChunks[i],
+                                               partReply, partErr, kBatchCtx);
+                    if (partOk) {
                         while (!partReply.empty() && (partReply.back() == L'\n'
                             || partReply.back() == L'\r' || partReply.back() == L' '))
                             partReply.pop_back();
@@ -6571,15 +6599,20 @@ static void Ai_StartSendWorker(HWND hwnd, std::wstring prompt, std::wstring visi
             AiStreamChunk chunkInfo = {};
             chunkInfo.hwnd = work.hwnd;
             chunkInfo.answerStart = work.answerStart;
-            if (NeAiClient_AskOllamaStream(work.model, reducePrompt, &chunkInfo,
-                    Ai_StreamChunkCallback, result->reply, result->error,
-                    result->thinking, kBatchCtx)) {
+            if (askStream(work.model, reducePrompt, &chunkInfo,
+                          Ai_StreamChunkCallback, result->reply, result->error,
+                          result->thinking, kBatchCtx)) {
                 result->ok = true;
             }
             result->streamed = result->streamed || chunkInfo.streamed;
             if (result->reply.empty() && !chunkInfo.streamed) {
                 std::wstring rr, re;
-                if (NeAiClient_AskOllama(work.model, reducePrompt, rr, re, kBatchCtx) && !rr.empty()) {
+                bool rrOk = work.copilot
+                    ? NeCopilot_AskStream(work.model, reducePrompt,
+                                          NULL, NULL, rr, re)
+                    : NeAiClient_AskOllama(work.model, reducePrompt,
+                                           rr, re, kBatchCtx);
+                if (rrOk && !rr.empty()) {
                     result->ok = true; result->reply = rr; result->error.clear();
                 }
             }
@@ -6717,16 +6750,16 @@ static void Ai_StartSendWorker(HWND hwnd, std::wstring prompt, std::wstring visi
         chunkInfo.hwnd = work.hwnd;
         chunkInfo.answerStart = work.answerStart;
 
-        if (NeAiClient_AskOllamaStream(work.model, formattedPrompt, &chunkInfo,
-                                       Ai_StreamChunkCallback, result->reply,
-                                       result->error, result->thinking, 0, work.images)) {
+        if (askStream(work.model, formattedPrompt, &chunkInfo,
+                      Ai_StreamChunkCallback, result->reply,
+                      result->error, result->thinking, 0, work.images)) {
             result->ok = true;
         } else {
             bool modelMissing = !result->error.empty() &&
                 (result->error.find(L"not found") != std::wstring::npos ||
                  result->error.find(L"does not exist") != std::wstring::npos ||
                  result->error.find(L"pull the model") != std::wstring::npos);
-            if (modelMissing && work.fallback != work.model) {
+            if (!work.copilot && modelMissing && work.fallback != work.model) {
                 result->usedFallback = true;
                 std::wstring fallbackError;
                 chunkInfo.streamed = false;
@@ -7298,9 +7331,11 @@ static bool Ai_TryDeterministicResvgFontSize(HWND hwnd, AiWindowState* st)
     if (!st) return false;
     Ai_OperationLogAppend(hwnd, L"Mode: Agent");
     Ai_OperationLogAppend(hwnd, L"Model: " +
-        (st->cloudMode
-            ? (st->cloudModel.empty() ? Ai_DefaultCloudModelName() : st->cloudModel)
-            : (st->model.empty() ? Ai_DefaultModelName() : st->model)));
+        (st->provider == AiProvider::Copilot
+            ? (st->copilotModel.empty() ? std::wstring(L"mai-code-2-flash") : st->copilotModel)
+            : (st->cloudMode
+                ? (st->cloudModel.empty() ? Ai_DefaultCloudModelName() : st->cloudModel)
+                : (st->model.empty() ? Ai_DefaultModelName() : st->model))));
     std::wstring lower = st->agentLoopOriginalPrompt;
     for (wchar_t& c : lower) c = (wchar_t)towlower(c);
     if (lower.find(L"font") == std::wstring::npos ||
@@ -13180,11 +13215,6 @@ static void Ai_DoSend(HWND hwnd)
         }
         return;
     }
-    if (st->provider == AiProvider::Copilot) {
-        Ai_AppendLog(hwnd, Ne_Ls(L"AI_LOG_COPILOT_NOT_CONNECTED"));
-        return;
-    }
-
     // Each user-issued query gets a fresh replay-recovery allowance. Internal
     // Agent loop sends reuse the existing loop state and must not reset it.
     if (st->role == AiMenuRole::Agent) {
@@ -13220,9 +13250,11 @@ static void Ai_DoSend(HWND hwnd)
     st->agentLastImageDescriptions.clear();
     Ai_StartOperationLog(hwnd, prompt);
     Ai_OperationLogAppend(hwnd, L"Model: " +
-        (st->cloudMode
-            ? (st->cloudModel.empty() ? Ai_DefaultCloudModelName() : st->cloudModel)
-            : (st->model.empty() ? Ai_DefaultModelName() : st->model)));
+        (st->provider == AiProvider::Copilot
+            ? (st->copilotModel.empty() ? std::wstring(L"mai-code-2-flash") : st->copilotModel)
+            : (st->cloudMode
+                ? (st->cloudModel.empty() ? Ai_DefaultCloudModelName() : st->cloudModel)
+                : (st->model.empty() ? Ai_DefaultModelName() : st->model))));
     st->sendCanceled = false;
     NeAiClient_ResetCancel();
 
@@ -13309,12 +13341,19 @@ static void Ai_DoSend(HWND hwnd)
                 Ai_AppendRichRun(hLog, L"\r\n", nullptr);
             }
         }
-        Ai_AppendRichRun(hLog, L"Ollama:\r\n", nullptr);
+        Ai_AppendRichRun(hLog,
+            (st->provider == AiProvider::Copilot ? L"Copilot:\r\n" : L"Ollama:\r\n"),
+            nullptr);
     }
 
     std::wstring selectedModel;
     std::wstring fallbackModel;
-    if (st->cloudMode) {
+    if (st->provider == AiProvider::Copilot) {
+        selectedModel = st->copilotModel.empty()
+            ? std::wstring(L"mai-code-2-flash")
+            : st->copilotModel;
+        fallbackModel.clear();
+    } else if (st->cloudMode) {
         // Cloud model is served through the signed-in local Ollama daemon.  No
         // silent fallback to a local model — if the cloud model is unavailable
         // the error is surfaced instead of quietly answering from a small local one.
@@ -13572,7 +13611,10 @@ static void Ai_DoSend(HWND hwnd)
     //   • LOCAL: the capability check + describer choice are done HERE (on the UI
     //     thread, cheap on localhost) so a MISSING local vision model can prompt
     //     the developer to install it (a MessageBox can't run on the worker).
-    bool visionDescribe = (!st->lastImages.empty() && !chunkPlan.chunked);
+    bool visionDescribe =
+        (st->provider != AiProvider::Copilot &&
+         !st->lastImages.empty() &&
+         !chunkPlan.chunked);
     std::wstring visionOverride;
     std::vector<std::wstring> visionCandidates;
     bool installVision = false;

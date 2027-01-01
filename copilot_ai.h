@@ -34,3 +34,14 @@ NeCopilotAuthResult NeCopilot_Logout();
 // the authenticated Copilot session; results are sorted case-insensitively.
 bool NeCopilot_ListModels(std::vector<NeCopilotModel>& outModels,
                           std::wstring& outError);
+
+typedef void (*NeCopilotChunkFn)(void* context, const std::wstring& chunk);
+
+// Stream a chat reply through the authenticated Copilot session.
+bool NeCopilot_AskStream(const std::wstring& model,
+                         const std::wstring& prompt,
+                         void* context,
+                         NeCopilotChunkFn onChunk,
+                         std::wstring& outReply,
+                         std::wstring& outError,
+                         const std::vector<std::string>& images = {});

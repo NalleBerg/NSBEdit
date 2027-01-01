@@ -16151,7 +16151,7 @@ static void ShowNsbCreditsDialog(HWND parent)
     wc2.hbrBackground = (HBRUSH)(COLOR_WINDOW+1); wc2.lpszClassName = L"NsbCreditsClass";
     if (!GetClassInfoW(hi, wc2.lpszClassName, &wc2)) RegisterClassW(&wc2);
 
-    const int W = S(480), H = S(500);
+    const int W = S(620), H = S(680);
     RECT pr = {}; if (parent && IsWindow(parent)) GetWindowRect(parent, &pr);
     int x = (pr.left+pr.right)/2 - W/2, y = (pr.top+pr.bottom)/2 - H/2;
     if (y < 30) y = 30;
@@ -16176,6 +16176,48 @@ static void ShowNsbCreditsDialog(HWND parent)
         PAD, PAD, rcC.right-2*PAD, editH, dlg, (HMENU)200, hi, NULL);
     if (!hEdit) { DestroyWindow(dlg); return; }
     SendMessageW(hEdit, EM_SETTARGETDEVICE, 0, 0);
+
+    // ── Ollama ───────────────────────────────────────────────────────────────
+    AppendNsbRich(hEdit,
+        L"=================================================\r\n",
+        false, RGB(100,100,100), 9, true);
+    AppendNsbRich(hEdit, L"OLLAMA\r\n", true, RGB(120,70,0), 18, true);
+    AppendNsbRich(hEdit,
+        L"\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\r\n",
+        false, RGB(120,70,0), 0, true);
+    AppendNsbRich(hEdit, Ls(L"CREDITS_OLLAMA"), false, RGB(40,40,40), 0, false);
+    AppendNsbRich(hEdit, L"https://ollama.com/\r\n", false, RGB(0,80,160), 0, false);
+
+    // ── GitHub Copilot / GitHub CLI / Microsoft ──────────────────────────────
+    AppendNsbRich(hEdit,
+        L"\r\n=================================================\r\n",
+        false, RGB(100,100,100), 9, true);
+    AppendNsbRich(hEdit, L"GITHUB COPILOT\r\n", true, RGB(90,55,180), 18, true);
+    AppendNsbRich(hEdit,
+        L"\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\r\n",
+        false, RGB(90,55,180), 0, true);
+    AppendNsbRich(hEdit, Ls(L"CREDITS_COPILOT"), false, RGB(40,40,40), 0, false);
+    AppendNsbRich(hEdit, L"https://github.com/features/copilot\r\n", false, RGB(0,80,160), 0, false);
+
+    AppendNsbRich(hEdit,
+        L"\r\n=================================================\r\n",
+        false, RGB(100,100,100), 9, true);
+    AppendNsbRich(hEdit, L"GITHUB CLI\r\n", true, RGB(35,90,150), 18, true);
+    AppendNsbRich(hEdit,
+        L"\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\r\n",
+        false, RGB(35,90,150), 0, true);
+    AppendNsbRich(hEdit, Ls(L"CREDITS_GITHUB_CLI"), false, RGB(40,40,40), 0, false);
+    AppendNsbRich(hEdit, L"https://cli.github.com/\r\n", false, RGB(0,80,160), 0, false);
+
+    AppendNsbRich(hEdit,
+        L"\r\n=================================================\r\n",
+        false, RGB(100,100,100), 9, true);
+    AppendNsbRich(hEdit, L"MICROSOFT\r\n", true, RGB(0,120,212), 18, true);
+    AppendNsbRich(hEdit,
+        L"\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\r\n",
+        false, RGB(0,120,212), 0, true);
+    AppendNsbRich(hEdit, Ls(L"CREDITS_MICROSOFT"), false, RGB(40,40,40), 0, false);
+    AppendNsbRich(hEdit, L"https://www.microsoft.com/\r\n", false, RGB(0,80,160), 0, false);
 
     // ── Scintilla ─────────────────────────────────────────────────────────────
     AppendNsbRich(hEdit,
@@ -16264,48 +16306,6 @@ static void ShowNsbCreditsDialog(HWND parent)
         false, RGB(60,90,180), 0, true);
     AppendNsbRich(hEdit, Ls(L"CREDITS_CMARK_GFM"), false, RGB(40,40,40), 0, false);
     AppendNsbRich(hEdit, L"https://github.com/github/cmark-gfm\r\n", false, RGB(0,80,160), 0, false);
-
-    // ── Ollama ───────────────────────────────────────────────────────────────
-    AppendNsbRich(hEdit,
-        L"\r\n=================================================\r\n",
-        false, RGB(100,100,100), 9, true);
-    AppendNsbRich(hEdit, L"OLLAMA\r\n", true, RGB(120,70,0), 18, true);
-    AppendNsbRich(hEdit,
-        L"\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\r\n",
-        false, RGB(120,70,0), 0, true);
-    AppendNsbRich(hEdit, Ls(L"CREDITS_OLLAMA"), false, RGB(40,40,40), 0, false);
-    AppendNsbRich(hEdit, L"https://ollama.com/\r\n", false, RGB(0,80,160), 0, false);
-
-    // ── GitHub Copilot / GitHub CLI / Microsoft ──────────────────────────────
-    AppendNsbRich(hEdit,
-        L"\r\n=================================================\r\n",
-        false, RGB(100,100,100), 9, true);
-    AppendNsbRich(hEdit, L"GITHUB COPILOT\r\n", true, RGB(90,55,180), 18, true);
-    AppendNsbRich(hEdit,
-        L"\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\r\n",
-        false, RGB(90,55,180), 0, true);
-    AppendNsbRich(hEdit, Ls(L"CREDITS_COPILOT"), false, RGB(40,40,40), 0, false);
-    AppendNsbRich(hEdit, L"https://github.com/features/copilot\r\n", false, RGB(0,80,160), 0, false);
-
-    AppendNsbRich(hEdit,
-        L"\r\n=================================================\r\n",
-        false, RGB(100,100,100), 9, true);
-    AppendNsbRich(hEdit, L"GITHUB CLI\r\n", true, RGB(35,90,150), 18, true);
-    AppendNsbRich(hEdit,
-        L"\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\r\n",
-        false, RGB(35,90,150), 0, true);
-    AppendNsbRich(hEdit, Ls(L"CREDITS_GITHUB_CLI"), false, RGB(40,40,40), 0, false);
-    AppendNsbRich(hEdit, L"https://cli.github.com/\r\n", false, RGB(0,80,160), 0, false);
-
-    AppendNsbRich(hEdit,
-        L"\r\n=================================================\r\n",
-        false, RGB(100,100,100), 9, true);
-    AppendNsbRich(hEdit, L"MICROSOFT\r\n", true, RGB(0,120,212), 18, true);
-    AppendNsbRich(hEdit,
-        L"\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\r\n",
-        false, RGB(0,120,212), 0, true);
-    AppendNsbRich(hEdit, Ls(L"CREDITS_MICROSOFT"), false, RGB(40,40,40), 0, false);
-    AppendNsbRich(hEdit, L"https://www.microsoft.com/\r\n", false, RGB(0,80,160), 0, false);
 
     SendMessageW(hEdit, EM_SETSEL, 0, 0);
     SendMessageW(hEdit, EM_SCROLLCARET, 0, 0);

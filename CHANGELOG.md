@@ -8,6 +8,8 @@
 - **Effort changes stay open.** Selecting an Effort Level updates the popup immediately and keeps it open until the explicit **Close menu** row is selected.
 - **Popup width is content-measured.** Each popup calculates and applies the widest localized text row, preventing truncation of dynamic effort and pricing labels.
 - **Credits are complete.** The About/Credits dialog now credits GitHub Copilot, GitHub CLI and Microsoft/MAI in all bundled UI locales.
+- **Copilot chat routing is added.** Normal AI sends now stream through NeCopilot_AskStream when GitHub Copilot is the active provider, with model selection and existing live answer callbacks preserved.
+- **Copilot image payload support is added.** Pasted PNG images are sent in the Copilot multimodal chat content array; Ollama-only vision install/describe behavior is bypassed for Copilot sends.
 - **Next milestone: chat transport.** Normal AI and Agent sends still need real Copilot routing and streaming.
 
 ## v2027.01.01.10 (Edition 5 ß III — Copilot provider foundation) - 01.01.2027 10:58
