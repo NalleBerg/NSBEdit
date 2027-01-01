@@ -4,6 +4,25 @@ Repository: NalleBerg/NSBEdit
 Branch: main
 
 CURRENT ACHIEVEMENT 2026-12-31
+- Release version: 2027.01.01.10 (beta), Edition 5 ß III.
+- Copilot provider foundation is committed at 000df2f. The AI window has a
+  persisted Ollama/Copilot provider choice under Cloud -> Provider.
+- Copilot and Ollama now have separate provider/model menus. Copilot mode hides
+  Ollama-only local models and shows Log in or Log out.
+- GitHub browser login uses gh auth login --web, and logout uses the GitHub CLI
+  session/logout path. GitHub CLI credentials are encrypted through the existing
+  NeProfiles secret-setting and NeCrypto DPAPI/AES infrastructure.
+- GitHub CLI login is restored across normal app restarts and sleep/wake cycles;
+  gh auth refreshes expiring credentials automatically.
+- Remaining work: the Copilot login-state result still needs final runtime
+  verification before transport/chat calls are implemented. Do not mark login
+  complete until Cloud -> Provider shows Log out while the developer is logged in.
+- Next implementation step: add Copilot chat/model transport behind the provider
+  switch, then route normal AI and Agent sends to Ollama or Copilot.
+- The next build should verify menu login/logout state from the real gh session
+  and confirm browser login/logout behavior in the installed app.
+
+PREVIOUS ACHIEVEMENT 2026-12-31
 - Release version: 2026.12.31.15 (beta), Edition 5 ß III — New Year's release.
 - Save As is now custom and matches Open: folders, address bar, file ListView,
   preview, metadata, file filters, scrollbar, right-click actions and filename

@@ -1,0 +1,28 @@
+Copilot AI authentication API
+=============================
+
+Public types:
+- NeCopilotAuthResult
+
+Public functions:
+- NeCopilot_TryExistingGhLogin()
+- NeCopilot_BrowserLogin()
+- NeCopilot_Logout()
+
+Provider model:
+- Ollama and Copilot are separate provider choices.
+- Copilot login state is checked from the GitHub CLI session.
+- The active provider is persisted as ai.provider.
+- Copilot login state is persisted as ai.copilot_signed_in.
+
+Credential rules:
+- Never store raw GitHub/Copilot bearer tokens in source or ordinary settings.
+- Store tokens through NeProfiles_SetSecretSetting()/GetSecretSetting().
+- The profile layer uses NeCrypto AES-256-CBC with a DPAPI-wrapped master key.
+- A normal restart/sleep cycle refreshes and reuses the GitHub CLI session.
+- Explicit logout runs gh auth logout and clears encrypted app state.
+
+Browser login:
+- Open github.com/login/device in the default browser.
+- Run gh auth login --hostname github.com --git-protocol https --web.
+- Recheck gh auth token after login to establish the live signed-in state.

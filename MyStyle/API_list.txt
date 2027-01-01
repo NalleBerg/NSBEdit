@@ -754,6 +754,14 @@
                                                 the standalone AI window owned by the
                                                 editor. See API_INTERNALS\API\ollama_ai_API.txt.
 
+  copilot_ai.h / copilot_ai.cpp                 GitHub CLI/Copilot authentication foundation.
+                                                Browser login/logout, existing-gh-login
+                                                detection and encrypted credential/session
+                                                persistence. Uses NeProfiles secret settings
+                                                and NeCrypto/DPAPI; no raw token storage.
+                                                See API_INTERNALS\API\copilot_ai_API.txt
+                                                and API_INTERNALS\INTERNALS\ollama_ai_INTERNALS.txt.
+
   copy_ai_code.cpp / copy_ai_code.h             AI reply copy-boundary helper. Owns the
                                                 per-block code ranges, clipboard copy, and
                                                 the transient Copied tooltip used by the

@@ -1,5 +1,12 @@
 # Changelog
 
+## v2027.01.01.10 (Edition 5 ß III — Copilot provider foundation) - 01.01.2027 10:58
+- **Ollama and Copilot are separate providers.** The AI window now persists an Ollama/Copilot provider choice and exposes it under Cloud → Provider.
+- **Provider-specific menus are active.** Ollama keeps local/cloud controls while Copilot hides Ollama-only local-model entries.
+- **Copilot login/logout foundation is added.** Browser login and system-wide logout use GitHub CLI; credential and session values use the existing encrypted database secret store.
+- **Login state persists across normal restarts.** GitHub CLI credentials and refresh tokens remain available after sleep/restart; explicit logout removes the provider session.
+- **Runtime verification remains open.** The next milestone will verify live login-state polling and add Copilot chat/model transport.
+
 ## v2026.12.31.15 (Edition 5 ß III — New Year's custom FilePicker release) - 31.12.2026 15:28
 - **New Year's Edition 5 ß III release.** The About dialog now promotes Edition 5 ß III and shows a 9pt bold localized New Year's release line.
 - **Custom Save As is complete.** Save As now shares the advanced custom Open layout with folder navigation, file preview, metadata, filters, scrollbar, right-click actions and owner-focus restoration.

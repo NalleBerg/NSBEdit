@@ -1031,3 +1031,18 @@ v2026.11.04.10 - MILESTONE: any model understands an image (vision OR describe-t
        must verify both approved-edit disk save and a second compile after the
        first build. The result is not claimed complete until runtime-tested.
 
+GitHub Copilot provider foundation
+-----------------------------------
+The AI window provider state is separate from the Ollama provider state.
+Provider choice is persisted as ai.provider. Copilot provider UI is placed
+under Cloud -> Provider and exposes a single login/logout row.
+
+GitHub CLI supplies existing browser login state and refreshable credentials.
+Browser login opens github.com/login/device and runs gh auth login --web.
+Logout uses gh auth logout and the local provider state is cleared only after
+user confirmation.
+
+Secrets use NeProfiles_Get/SetSecretSetting and NeCrypto AES-256-CBC plus
+DPAPI-wrapped master-key storage. Provider/account metadata may be persisted
+as ordinary DB settings, but GitHub tokens and Copilot session tokens must
+not be stored as plaintext.
