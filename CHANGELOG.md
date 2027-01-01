@@ -1,5 +1,15 @@
 # Changelog
 
+## v2027.01.01.15 (Edition 5 ß III — Copilot model and pricing UI) - 01.01.2027 15:00
+- **Live Copilot model discovery is integrated.** The Copilot model picker loads sorted live models and falls back to a curated list when session/model discovery is unavailable.
+- **Model metadata is shown.** Copilot entries include discount, tier and human-readable context size information.
+- **Effort Level is available.** Copilot users can choose Low, Medium, High, Extra High or Max effort.
+- **Level/Pricing is one readable popup.** Effort Level is nested above a separator; selected level/context and pricing details appear directly below it.
+- **Effort changes stay open.** Selecting an Effort Level updates the popup immediately and keeps it open until the explicit **Close menu** row is selected.
+- **Popup width is content-measured.** Each popup calculates and applies the widest localized text row, preventing truncation of dynamic effort and pricing labels.
+- **Credits are complete.** The About/Credits dialog now credits GitHub Copilot, GitHub CLI and Microsoft/MAI in all bundled UI locales.
+- **Next milestone: chat transport.** Normal AI and Agent sends still need real Copilot routing and streaming.
+
 ## v2027.01.01.10 (Edition 5 ß III — Copilot provider foundation) - 01.01.2027 10:58
 - **Ollama and Copilot are separate providers.** The AI window now persists an Ollama/Copilot provider choice and exposes it under Cloud → Provider.
 - **Provider-specific menus are active.** Ollama keeps local/cloud controls while Copilot hides Ollama-only local-model entries.

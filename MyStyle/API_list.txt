@@ -759,6 +759,9 @@
                                                 detection and encrypted credential/session
                                                 persistence. Uses NeProfiles secret settings
                                                 and NeCrypto/DPAPI; no raw token storage.
+                                                Live model discovery, sorted model metadata,
+                                                discount/tier/context parsing and curated
+                                                fallback models are included.
                                                 See API_INTERNALS\API\copilot_ai_API.txt
                                                 and API_INTERNALS\INTERNALS\ollama_ai_INTERNALS.txt.
 

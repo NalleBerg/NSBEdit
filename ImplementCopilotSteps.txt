@@ -1,0 +1,476 @@
+================================================================================
+  NSBEdit — GitHub Copilot Chat Integration Implementation Steps
+================================================================================
+
+Project: NSBEdit — Standalone RTF Editor with Agent AI
+Feature: Add GitHub Copilot Chat as alternative AI backend
+Timeline: 2-3 days (4-5 hours Day 1, 4-5 hours Day 2, 2-3 hours Day 3)
+Auth: Reuse existing GitHub login (already in place for Git operations)
+
+================================================================================
+  OVERVIEW
+================================================================================
+
+Copilot will be added as a second AI backend option alongside Ollama:
+- User selects between "Local Ollama" / "Cloud Ollama" / "GitHub Copilot"
+- Reuses existing GitHub authentication (no separate login needed)
+- Streams responses using the same AI window architecture
+- Maintains conversation history like Ollama
+- Integrates with Agent workflow approval/edit loops
+
+================================================================================
+  DAY 1 — FOUNDATION & AUTHENTICATION (4-5 hours)
+================================================================================
+
+STEP 1.1: Create Copilot module header file
+  File: copilot_ai.h
+  Purpose: Public interface for Copilot Chat API
+  Contents:
+    - CopilotAuthToken struct (bearer token, expiration, scopes)
+    - CopilotSession struct (session ID, model name, context)
+    - CopilotRequestOptions struct (temperature, top_p, max_tokens)
+    - Function declarations:
+      * Ne_CopilotGetAuthToken() - Exchange GitHub token for Copilot session
+      * Ne_CopilotSendMessage() - Send chat message, return response
+      * Ne_CopilotStreamMessage() - Async stream with callback
+      * Ne_CopilotGetModels() - List available Copilot models
+      * Ne_CopilotClose() - Cleanup session
+
+STEP 1.2: Create Copilot module implementation
+  File: copilot_ai.cpp
+  Purpose: Implementation of Copilot Chat API calls
+  Sections:
+    a) Authentication & Token Exchange
+       - Function: Ne_CopilotGetAuthToken(const wchar_t* githubToken, CopilotAuthToken& outToken)
+       - Use GitHub token to request Copilot session token from GitHub API
+       - Endpoint: POST https://api.github.com/copilot_internal/v2/token
+       - Parse response JSON (token, expires_in, etc.)
+       - Store token with expiration timestamp
+       - Return success/failure
+    
+    b) Model List Retrieval
+       - Function: Ne_CopilotGetModels(const CopilotAuthToken& token, std::vector<std::wstring>& models)
+       - Query available Copilot models (gpt-4, gpt-3.5-turbo, etc.)
+       - Cache result in memory (refresh on reconnect)
+       - Return alphabetically sorted list
+    
+    c) Single Request Handler
+       - Function: Ne_CopilotSendMessage(const CopilotAuthToken& token, const wchar_t* model, 
+                                         const wchar_t* message, std::wstring& outResponse)
+       - POST to Copilot Chat endpoint with message
+       - Wait for complete response
+       - Return response text
+    
+    d) Stream Handler (async)
+       - Function: Ne_CopilotStreamMessage(const CopilotAuthToken& token, const wchar_t* model,
+                                           const wchar_t* message, void (*callback)(const wchar_t*, bool done))
+       - POST to Copilot Chat endpoint with stream=true
+       - Use curl with streaming read callback
+       - Parse each delta/chunk from JSON stream
+       - Call callback(text_chunk, false) for each piece
+       - Call callback("", true) when done
+       - Handle errors and timeouts
+
+STEP 1.3: Integrate GitHub authentication retrieval
+  File: NSBEdit.cpp or new ne_github_auth.cpp
+  Purpose: Reuse existing GitHub login for Copilot
+  Details:
+    - Locate where GitHub credentials are stored (database or memory)
+    - Create helper function: Ne_GetGitHubAuthToken() -> std::wstring
+    - Function should:
+      * Check if GitHub token is already cached in memory
+      * If not, retrieve from secure storage/database
+      * Validate token still valid (not expired)
+      * Return token or empty string if unavailable
+    - This token is passed to Ne_CopilotGetAuthToken()
+
+STEP 1.4: Error handling & token refresh
+  File: copilot_ai.cpp
+  Purpose: Handle auth failures, token expiration, rate limits
+  Cases to handle:
+    - 401 Unauthorized → Token expired, need refresh
+    - 403 Forbidden → Insufficient scopes or Copilot not activated
+    - 429 Too Many Requests → Rate limit, exponential backoff
+    - Network timeout → Retry with timeout
+    - Invalid token → Return error to UI
+  Add function: Ne_CopilotRefreshToken(CopilotAuthToken& token) -> bool
+
+STEP 1.5: Curl integration for Copilot requests
+  File: copilot_ai.cpp, NSBEdit.cpp build config
+  Purpose: Use existing curl library for HTTPS requests
+  Steps:
+    - Add Copilot API endpoint constants (https://api.github.com/copilot...)
+    - Reuse curl setup from ollama_ai.cpp
+    - Add Bearer token authorization header
+    - Set Content-Type: application/json
+    - Add Accept: application/json (or application/stream+json for streaming)
+    - Build request JSON with model, messages, temperature, etc.
+    - Parse response JSON (or stream)
+
+================================================================================
+  DAY 2 — AI WINDOW INTEGRATION & WORKFLOW (4-5 hours)
+================================================================================
+
+STEP 2.1: Add Copilot to model selector
+  File: NSBEdit.cpp (AI window)
+  Purpose: Add "GitHub Copilot" option to model picker
+  Changes:
+    - In the AI window model dropdown/picker, add new section: "GitHub Copilot"
+    - List Copilot models separately (gpt-4, gpt-3.5-turbo, etc.)
+    - On model selection:
+      * If Copilot model chosen:
+        - Call Ne_CopilotGetAuthToken(githubToken, token)
+        - If auth succeeds, cache token in memory
+        - Set global s_currentCopilotToken = token
+        - Show "Copilot: [model name]" in AI window status
+      * If auth fails, show error dialog and fall back to Ollama
+
+STEP 2.2: Message sending through Copilot
+  File: NSBEdit.cpp (AI window send logic)
+  Purpose: Route prompts to Copilot instead of Ollama
+  Changes:
+    - In Ne_SendAIPrompt() or similar function:
+      * Check if current AI backend is Copilot
+      * If Copilot:
+        - Call Ne_CopilotStreamMessage(token, model, prompt, streamCallback)
+        - Pass the same callback used for Ollama responses
+        - Operation log and spinner display same way as Ollama
+      * If Ollama:
+        - Call existing ollama_ai.cpp functions
+
+STEP 2.3: Conversation history with Copilot
+  File: NSBEdit.cpp, copilot_ai.cpp
+  Purpose: Maintain message history for Copilot context
+  Details:
+    - Build messages array: [ {role: "user", content: "..."}, {role: "assistant", content: "..."}, ... ]
+    - For each new prompt, include full history up to max context size
+    - Store Copilot responses in conversation database (same as Ollama)
+    - On session resume, load history from database
+    - Implement prompt compaction (same as Ollama) if history exceeds token limit
+
+STEP 2.4: Settings storage for Copilot preferences
+  File: NSBEdit.cpp or ne_ai_client.cpp
+  Purpose: Remember user's Copilot model choice
+  Database changes:
+    - Add settings fields:
+      * "copilot_last_model" (string: gpt-4, gpt-3.5-turbo)
+      * "copilot_temperature" (0.0-2.0, default 0.7)
+      * "copilot_enabled" (1=yes, 0=no)
+    - On app start: If Copilot was last used, offer it in model selector
+    - On model change: Save choice to database
+    - On settings change: Update temperature, context limits, etc.
+
+STEP 2.5: Agent workflow integration
+  File: ne_ai_client.cpp (Agent prompt building)
+  Purpose: Send Copilot requests through Agent same way as Ollama
+  Changes:
+    - In Agent prompt builder, add Copilot model to available list
+    - When Agent selects Copilot model:
+      * Use Ne_CopilotStreamMessage() instead of Ollama
+      * Agent approval dialogs, edits, builds work the same
+      * Agent can choose Copilot or Ollama per query
+    - Add Copilot to "remember this model" / "always use" preference logic
+
+STEP 2.6: Localization
+  File: locale/*.txt (all 14 locales)
+  Purpose: Translate Copilot UI strings
+  Strings to add:
+    - "GitHub Copilot" (model source name)
+    - "Copilot: [model]" (status display)
+    - "Authenticating with GitHub..." (auth in progress)
+    - "Copilot authentication failed" (error)
+    - "Copilot: Requires GitHub login" (if no token)
+    - "Copilot settings" (preferences)
+    - Temperature, context size labels (reuse from Ollama if same)
+
+================================================================================
+  DAY 3 — TESTING & DEPLOYMENT (2-3 hours)
+================================================================================
+
+STEP 3.1: Build and compile
+  File: makeit.bat
+  Purpose: Add copilot_ai.cpp to build
+  Changes:
+    - Add copilot_ai.cpp to compile line
+    - Add copilot_ai.o to link line (same as ollama_ai.o)
+    - Verify curl and ssl libraries already linked
+    - Run: makeit.bat (should succeed without errors)
+
+STEP 3.2: Manual testing — Authentication
+  Test case 1: GitHub login available
+    - Start NSBEdit
+    - Open AI window
+    - Select "GitHub Copilot" model
+    - Verify "Authenticating..." spinner appears
+    - Verify token exchange succeeds silently
+    - Verify model list loads and shows gpt-4, gpt-3.5-turbo, etc.
+  
+  Test case 2: No GitHub login
+    - Temporarily logout/clear GitHub auth
+    - Try to select Copilot model
+    - Verify error message: "Copilot requires GitHub login"
+    - Verify fallback to Ollama available
+  
+  Test case 3: Token expiration
+    - Set artificial token expiration to current time
+    - Send a Copilot message
+    - Verify token refresh happens automatically
+    - Verify message still sends after refresh
+
+STEP 3.3: Manual testing — Message exchange
+  Test case 4: Send simple prompt
+    - Select Copilot model (gpt-4 or gpt-3.5-turbo)
+    - Type: "Hello, what is 2+2?"
+    - Verify response streams in AI window
+    - Verify response appears in operation log
+    - Verify no crashes or error dialogs
+  
+  Test case 5: Multi-turn conversation
+    - Follow-up: "Now add 5 to that"
+    - Verify Copilot understands context (previous "4")
+    - Verify conversation history is maintained
+    - Verify operation log shows both messages
+
+STEP 3.4: Manual testing — Agent workflow
+  Test case 6: Agent with Copilot
+    - Open AI window
+    - Select Copilot model
+    - Ask Agent to: "Create a simple C++ hello world file"
+    - Verify Agent prompt goes to Copilot
+    - Verify create-file approval dialog appears
+    - Verify file is created after approval
+    - Verify build continues if applicable
+  
+  Test case 7: Switch between Ollama and Copilot
+    - Send message with Ollama
+    - Switch to Copilot
+    - Send message with Copilot
+    - Switch back to Ollama
+    - Verify all responses correct and no crashes
+
+STEP 3.5: Testing — Error cases
+  Test case 8: Network timeout
+    - Disconnect network temporarily
+    - Try to send Copilot message
+    - Verify timeout error shown clearly
+    - Verify app doesn't freeze or hang
+  
+  Test case 9: Rate limiting
+    - Send many rapid messages to Copilot
+    - Verify 429 error handling
+    - Verify retry with exponential backoff
+    - Verify user sees "Rate limited, retrying..." message
+
+STEP 3.6: Installed version runtime test
+  - Run makeit.bat (clean build)
+  - Install via Install.bat or zip
+  - Start installed NSBEdit.exe
+  - Repeat test cases 1-7 above
+  - Verify no memory leaks (Ollama still works unchanged)
+  - Verify model switching is fast and reliable
+
+STEP 3.7: Display Copilot model pricing and discounts (like VS Code)
+  File: copilot_ai.h, copilot_ai.cpp, NSBEdit.cpp
+  Purpose: Show discount badges (50% off, etc.) and tier info next to models
+  
+  3.7a: Extend Copilot model structure
+    - Update CopilotModel struct in copilot_ai.h:
+      * Add int discountPercent (0-100, e.g., 50 for "50% off")
+      * Add std::wstring tier ("Medium", "Large", etc.)
+      * Add int maxTokens (1000000 for "1M", etc.)
+    - Example:
+      ```cpp
+      struct CopilotModel {
+          std::wstring name;           // "MAI Code 2"
+          std::wstring id;             // "mai-code-2"
+          int discountPercent;         // 50
+          std::wstring tier;           // "Medium"
+          int maxTokens;               // 1000000
+      };
+      ```
+  
+  3.7b: Fetch pricing data from GitHub API
+    - Modify Ne_CopilotGetModels() in copilot_ai.cpp
+    - Query endpoint: GET /user/copilot_internal/models (or similar)
+    - Parse JSON response for each model:
+      * "discount_percent": 50
+      * "tier": "medium"
+      * "max_tokens": 1000000
+      * "pricing": { ... }
+    - Populate CopilotModel struct with this data
+    - Cache results in memory (refresh on reconnect)
+    - Handle missing discount field (assume 0% if not present)
+  
+  3.7c: Render discount badges in AI window model selector
+    - Create helper function in NSBEdit.cpp:
+      * Ne_DrawCopilotModelBadge(HDC hdc, RECT& rect, int discountPercent)
+      * Uses owner-draw styling (like existing MyStyle controls)
+      * Colors: Green/teal badge, white text (match VS Code style)
+      * Example badge text: "50% off"
+    - In model list rendering:
+      * Display model name: "MAI Code 2"
+      * Display badge if discountPercent > 0: "  [50% off]" (green badge)
+      * Display tier/tokens on second line: "Medium · 1M" (gray text)
+    - Position badge to right of model name, before tier info
+  
+  3.7d: Handle tier and token information display
+    - Format tier name:
+      * "medium" → "Medium"
+      * "large" → "Large"
+      * Unknown → omit
+    - Format token count:
+      * 1000000 → "1M"
+      * 100000 → "100K"
+      * Unknown → omit
+    - Display: "Medium · 1M" or "Large" or "" if no tier/tokens
+    - Use gray DPI-scaled font (smaller than model name)
+  
+  3.7e: Localize discount and tier strings
+    - File: locale/*.txt (all 14 locales)
+    - Add strings:
+      * "discount" or "%% off" / "rabatt" / equivalent
+      * "tier_medium" / "tier_large" / tier_enterprise / etc.
+      * "tokens" or "max_tokens" / "tokens" / equivalent
+    - Example in English:
+      ```
+      COPILOT_DISCOUNT_OFF = %% off
+      COPILOT_TIER_MEDIUM = Medium
+      COPILOT_TIER_LARGE = Large
+      COPILOT_TOKENS = 1M
+      ```
+    - Update all 14 locale files with translations
+  
+  3.7f: Testing discount display
+    - Test case: Models with different discounts
+      * Verify "MAI Code 2" shows "50% off" badge in green
+      * Verify "Claude Fable 5.2" shows no badge if no discount
+      * Verify "Copilot Fusion" shows "30% discount" if applicable
+    - Test case: Tier and token display
+      * Verify "Medium · 1M" shows correctly formatted
+      * Verify different tiers (Medium, Large, Enterprise) display
+      * Verify token counts are human-readable (1M, 100K, etc.)
+    - Test case: Badge styling
+      * Verify badge text is readable (good contrast)
+      * Verify badge does not overflow or clip model name
+      * Verify badge aligns correctly with model list
+      * Verify DPI scaling works (high DPI and normal DPI monitors)
+    - Test case: Localization
+      * Switch to Norwegian, German, French, etc.
+      * Verify discount text translates ("rabatt", "remise", etc.)
+      * Verify tier names are localized
+      * Verify tier/token line wraps correctly if text is long
+
+STEP 3.8: Documentation updates
+  Files to update:
+    - README.md: Add "GitHub Copilot as alternative AI backend with model pricing" to features
+    - CHANGELOG.md: Add v2026.12.XX.XX entry with Copilot integration and pricing display details
+    - Changelog.html: Same
+    - MyStyle/API/ne_ai_client_API.txt: Document Copilot backend addition and pricing/tier display
+    - API/INTERNALS documentation: Add copilot_ai module notes and CopilotModel structure
+
+STEP 3.9: Commit and push
+  - git add -A
+  - git commit -m "Add GitHub Copilot Chat as alternative AI backend
+    
+    - New copilot_ai.cpp/h module for Copilot Chat API integration
+    - Reuses existing GitHub authentication (no separate login)
+    - Supports gpt-4 and gpt-3.5-turbo models
+    - Streams responses through same AI window as Ollama
+    - Agent workflow fully integrated with Copilot model selection
+    - Settings persist user's Copilot model preference
+    - Full conversation history and prompt compaction supported
+    - Localized in all 14 UI locales
+    - Tested: auth, messaging, multi-turn, Agent workflow, error handling
+    
+    Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
+  
+  - git push origin main
+
+================================================================================
+  KNOWN ISSUES & FUTURE WORK
+================================================================================
+
+1. Rate limiting
+   - Copilot has stricter rate limits than Ollama
+   - Consider implementing request queue/throttling
+   - Future: Add "skip Copilot" fallback if rate limited
+
+2. Context window
+   - Copilot context limits (GPT-4: 8K/128K depending on model)
+   - Existing prompt compaction should handle this
+   - Future: Display remaining token budget to user
+
+3. Offline mode
+   - Copilot always requires internet (unlike local Ollama)
+   - User should see clear "Offline" message if network unavailable
+   - Consider caching recent responses for offline fallback
+
+4. Cost tracking
+   - Copilot may have usage costs/quotas
+   - Future: Add usage dashboard (tokens consumed, cost estimates)
+   - Future: Add quotas/warnings in settings
+
+5. Code security
+   - Copilot sends code to GitHub servers
+   - Consider warning for sensitive/private projects
+   - Future: Add opt-in "Private mode" that only uses local Ollama
+
+================================================================================
+  REFERENCE FILES
+================================================================================
+
+Existing implementations to reference:
+  - ollama_ai.cpp / ollama_ai.h       : Ollama backend (use as model)
+  - ne_ai_client.cpp / ne_ai_client.h : Agent prompt building (integrate here)
+  - NSBEdit.cpp (AI window section)    : UI integration (modify here)
+  - locale/*.txt                       : Localization strings (add new strings)
+
+API Documentation:
+  - https://docs.github.com/en/copilot/using-github-copilot/about-github-copilot-chat
+  - https://github.com/features/copilot/chat
+  - GitHub Copilot Chat API (requires activation on account)
+
+Curl reference:
+  - Existing curl setup in ne_ai_client.cpp / ollama_ai.cpp
+  - HTTPS with Bearer token authorization
+  - Streaming JSON response parsing
+
+================================================================================
+  COMPLETION CHECKLIST
+================================================================================
+
+Day 1 (Foundation):
+  [ ] copilot_ai.h created with function declarations
+  [ ] copilot_ai.cpp created with token exchange implementation
+  [ ] GitHub auth retrieval integrated
+  [ ] Token refresh logic implemented
+  [ ] Curl integration for HTTPS requests
+  [ ] Compile succeeds without errors
+
+Day 2 (Integration):
+  [ ] Copilot model added to AI window selector
+  [ ] Message routing through Copilot working
+  [ ] Conversation history maintained
+  [ ] Settings storage for Copilot preferences
+  [ ] Agent workflow supports Copilot selection
+  [ ] All 14 locales updated with new strings
+
+Day 3 (Testing & Deployment):
+  [ ] Clean build: makeit.bat succeeds
+  [ ] Auth test cases pass (login, no login, token refresh)
+  [ ] Message exchange test cases pass (simple, multi-turn)
+  [ ] Agent workflow test cases pass (create file, switch models)
+  [ ] Error handling test cases pass (timeout, rate limit)
+  [ ] Installed version runtime test passes
+  [ ] Copilot model pricing/discount data fetched and displayed
+  [ ] Discount badges render correctly in model selector
+  [ ] Tier and token information displayed properly
+  [ ] All 14 locales have discount/tier strings
+  [ ] Pricing display test cases pass (badges, tiers, tokens, localization)
+  [ ] Documentation updated (README, CHANGELOG, MyStyle)
+  [ ] Commit and push to main branch
+
+================================================================================
+  END OF IMPLEMENTATION STEPS
+================================================================================
+

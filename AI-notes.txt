@@ -3,7 +3,7 @@ Use .\MyStyle to check how things are done.
 Once an edit compile fine and the user has tested it and it works, update the files in .\MyStyle
 Index file in .\MyStyle: API-list.txt
 
-You are on a Windows environment. Direcories aree separated with \
+You are on a Windows environment. Direcories are separated with \
 
 [Build settings]
 Build mode: script

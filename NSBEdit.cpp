@@ -16276,6 +16276,37 @@ static void ShowNsbCreditsDialog(HWND parent)
     AppendNsbRich(hEdit, Ls(L"CREDITS_OLLAMA"), false, RGB(40,40,40), 0, false);
     AppendNsbRich(hEdit, L"https://ollama.com/\r\n", false, RGB(0,80,160), 0, false);
 
+    // ── GitHub Copilot / GitHub CLI / Microsoft ──────────────────────────────
+    AppendNsbRich(hEdit,
+        L"\r\n=================================================\r\n",
+        false, RGB(100,100,100), 9, true);
+    AppendNsbRich(hEdit, L"GITHUB COPILOT\r\n", true, RGB(90,55,180), 18, true);
+    AppendNsbRich(hEdit,
+        L"\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\r\n",
+        false, RGB(90,55,180), 0, true);
+    AppendNsbRich(hEdit, Ls(L"CREDITS_COPILOT"), false, RGB(40,40,40), 0, false);
+    AppendNsbRich(hEdit, L"https://github.com/features/copilot\r\n", false, RGB(0,80,160), 0, false);
+
+    AppendNsbRich(hEdit,
+        L"\r\n=================================================\r\n",
+        false, RGB(100,100,100), 9, true);
+    AppendNsbRich(hEdit, L"GITHUB CLI\r\n", true, RGB(35,90,150), 18, true);
+    AppendNsbRich(hEdit,
+        L"\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\r\n",
+        false, RGB(35,90,150), 0, true);
+    AppendNsbRich(hEdit, Ls(L"CREDITS_GITHUB_CLI"), false, RGB(40,40,40), 0, false);
+    AppendNsbRich(hEdit, L"https://cli.github.com/\r\n", false, RGB(0,80,160), 0, false);
+
+    AppendNsbRich(hEdit,
+        L"\r\n=================================================\r\n",
+        false, RGB(100,100,100), 9, true);
+    AppendNsbRich(hEdit, L"MICROSOFT\r\n", true, RGB(0,120,212), 18, true);
+    AppendNsbRich(hEdit,
+        L"\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\r\n",
+        false, RGB(0,120,212), 0, true);
+    AppendNsbRich(hEdit, Ls(L"CREDITS_MICROSOFT"), false, RGB(40,40,40), 0, false);
+    AppendNsbRich(hEdit, L"https://www.microsoft.com/\r\n", false, RGB(0,80,160), 0, false);
+
     SendMessageW(hEdit, EM_SETSEL, 0, 0);
     SendMessageW(hEdit, EM_SCROLLCARET, 0, 0);
 

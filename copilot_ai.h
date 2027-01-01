@@ -15,6 +15,9 @@ struct NeCopilotModel {
     std::wstring id;
     std::wstring name;
     std::wstring vendor;
+    int discountPercent = 0;
+    std::wstring tier;
+    unsigned long long maxTokens = 0;
 };
 
 // Reuse the GitHub CLI login already present on the Windows account.

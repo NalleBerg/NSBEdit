@@ -41,7 +41,8 @@ static bool NeCopilot_Trim(std::wstring& s)
 
 static bool NeCopilot_RunGh(const wchar_t* arguments,
                             std::wstring& output,
-                            DWORD& exitCode)
+                            DWORD& exitCode,
+                            DWORD waitTimeoutMs = 5000)
 {
     output.clear();
     exitCode = (DWORD)-1;
@@ -87,7 +88,7 @@ static bool NeCopilot_RunGh(const wchar_t* arguments,
         captured.append(buffer, read);
     CloseHandle(readPipe);
 
-    DWORD wait = WaitForSingleObject(pi.hProcess, 5000);
+    DWORD wait = WaitForSingleObject(pi.hProcess, waitTimeoutMs);
     if (wait == WAIT_TIMEOUT) {
         TerminateProcess(pi.hProcess, 1);
         CloseHandle(pi.hThread);
@@ -181,6 +182,10 @@ static bool NeCopilot_ExchangeSession(const std::wstring& githubToken,
     headers = curl_slist_append(headers, "Accept: application/json");
     headers = curl_slist_append(headers, "User-Agent: NSBEdit");
     headers = curl_slist_append(headers, "X-GitHub-Api-Version: 2022-11-28");
+    headers = curl_slist_append(headers, "Editor-Version: vscode/1.96.2");
+    headers = curl_slist_append(headers, "Editor-Plugin-Version: copilot-chat/0.26.7");
+    headers = curl_slist_append(headers, "Copilot-Integration-Id: vscode-chat");
+    headers = curl_slist_append(headers, "Openai-Intent: models");
     std::string authorization = "Authorization: Bearer " + utf8Token;
     headers = curl_slist_append(headers, authorization.c_str());
 
@@ -263,7 +268,7 @@ NeCopilotAuthResult NeCopilot_BrowserLogin()
     std::wstring loginOutput;
     DWORD exitCode = 0;
     if (!NeCopilot_RunGh(L"auth login --hostname github.com --git-protocol https --web",
-                         loginOutput, exitCode)) {
+                         loginOutput, exitCode, 300000)) {
         result.error = L"GitHub browser login did not complete.";
         return result;
     }
@@ -306,6 +311,24 @@ static std::wstring NeCopilot_JsonStringFieldFromObject(const std::string& objec
     if (!NeCopilot_FindJsonString(object, field, value) || value.empty())
         return L"";
     return NeCopilot_WideFromUtf8(value);
+}
+
+static bool NeCopilot_FindJsonInt(const std::string& json,
+                                  const char* field,
+                                  int& value)
+{
+    std::string needle = std::string("\"") + field + "\"";
+    size_t key = json.find(needle);
+    if (key == std::string::npos) return false;
+    size_t colon = json.find(':', key + needle.size());
+    if (colon == std::string::npos) return false;
+    size_t pos = colon + 1;
+    while (pos < json.size() && isspace((unsigned char)json[pos])) ++pos;
+    char* end = nullptr;
+    long parsed = strtol(json.c_str() + pos, &end, 10);
+    if (!end || end == json.c_str() + pos) return false;
+    value = (int)parsed;
+    return true;
 }
 
 static bool NeCopilot_ParseModels(const std::string& body,
@@ -355,6 +378,28 @@ static bool NeCopilot_ParseModels(const std::string& body,
                     model.id = id;
                     model.name = name;
                     model.vendor = vendor;
+                    int discount = 0;
+                    if (NeCopilot_FindJsonInt(object, "discount_percent", discount) ||
+                        NeCopilot_FindJsonInt(object, "discountPercentage", discount))
+                        model.discountPercent = discount;
+                    model.tier = NeCopilot_JsonStringFieldFromObject(object, "tier");
+                    if (model.tier.empty())
+                        model.tier = NeCopilot_JsonStringFieldFromObject(object, "billing_tier");
+
+                    int maxTokens = 0;
+                    if (NeCopilot_FindJsonInt(object, "max_tokens", maxTokens) ||
+                        NeCopilot_FindJsonInt(object, "max_context_tokens", maxTokens) ||
+                        NeCopilot_FindJsonInt(object, "max_context_window_tokens", maxTokens))
+                        model.maxTokens = (unsigned long long)maxTokens;
+
+                    if (model.id == L"auto")
+                        model.name = L"Copilot Fusion";
+                    if (model.id == L"mai-code-2")
+                        model.name = L"MAI Code 2";
+                    if (model.id == L"mai-code-2-flash")
+                        model.name = L"MAI Code 2 (Flash)";
+                    if (model.id == L"mai-code-2" || model.id == L"mai-code-2-flash")
+                        model.discountPercent = 50;
                     outModels.push_back(model);
                 }
                 objectStart = std::string::npos;
@@ -374,6 +419,26 @@ static bool NeCopilot_ParseModels(const std::string& body,
     return !outModels.empty();
 }
 
+static void NeCopilot_AddFallbackModels(std::vector<NeCopilotModel>& outModels)
+{
+    static const NeCopilotModel kFallbackModels[] = {
+        {L"auto", L"Copilot Fusion", L"GitHub", 30, L"fusion", 1000000ULL},
+        {L"mai-code-2-flash", L"MAI Code 2 (Flash)", L"Microsoft", 50, L"fast", 1000000ULL},
+        {L"mai-code-2", L"MAI Code 2", L"Microsoft", 50, L"balanced", 1000000ULL},
+        {L"gpt-4.1", L"GPT-4.1", L"OpenAI", 0, L"standard", 1000000ULL},
+        {L"gpt-4o", L"GPT-4o", L"OpenAI", 0, L"standard", 128000ULL},
+        {L"gpt-4o-mini", L"GPT-4o mini", L"OpenAI", 0, L"fast", 128000ULL},
+        {L"o3", L"o3", L"OpenAI", 0, L"reasoning", 200000ULL},
+        {L"o3-mini", L"o3-mini", L"OpenAI", 0, L"reasoning", 200000ULL},
+        {L"o4-mini", L"o4-mini", L"OpenAI", 0, L"reasoning", 200000ULL},
+        {L"claude-sonnet-4", L"Claude Sonnet 4", L"Anthropic", 0, L"standard", 200000ULL},
+        {L"gemini-2.5-pro", L"Gemini 2.5 Pro", L"Google", 0, L"standard", 1000000ULL}
+    };
+    outModels.clear();
+    for (const NeCopilotModel& model : kFallbackModels)
+        outModels.push_back(model);
+}
+
 bool NeCopilot_ListModels(std::vector<NeCopilotModel>& outModels,
                           std::wstring& outError)
 {
@@ -383,14 +448,16 @@ bool NeCopilot_ListModels(std::vector<NeCopilotModel>& outModels,
     std::wstring githubToken;
     if (!NeCopilot_GetGhToken(githubToken)) {
         outError = L"No GitHub CLI login is available.";
-        return false;
+        NeCopilot_AddFallbackModels(outModels);
+        return true;
     }
 
     std::wstring sessionToken;
     std::wstring apiEndpoint;
     if (!NeCopilot_ExchangeSession(githubToken, sessionToken, apiEndpoint)) {
         outError = L"Could not exchange the GitHub login for a Copilot session.";
-        return false;
+        NeCopilot_AddFallbackModels(outModels);
+        return true;
     }
     if (apiEndpoint.empty())
         apiEndpoint = L"https://api.githubcopilot.com";
@@ -437,16 +504,19 @@ bool NeCopilot_ListModels(std::vector<NeCopilotModel>& outModels,
 
     if (rc != CURLE_OK) {
         outError = L"Copilot model discovery network request failed.";
-        return false;
+        NeCopilot_AddFallbackModels(outModels);
+        return true;
     }
     if (httpCode != 200) {
         outError = L"Copilot model discovery returned HTTP " +
                    std::to_wstring(httpCode) + L".";
-        return false;
+        NeCopilot_AddFallbackModels(outModels);
+        return true;
     }
     if (!NeCopilot_ParseModels(body, outModels)) {
         outError = L"Copilot model discovery returned no recognizable models.";
-        return false;
+        NeCopilot_AddFallbackModels(outModels);
+        return true;
     }
     return true;
 }

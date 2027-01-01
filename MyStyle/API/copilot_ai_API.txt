@@ -26,3 +26,11 @@ Browser login:
 - Open github.com/login/device in the default browser.
 - Run gh auth login --hostname github.com --git-protocol https --web.
 - Recheck gh auth token after login to establish the live signed-in state.
+
+Live model discovery:
+- Exchange the GitHub CLI token for a Copilot session token.
+- GET <apiEndpoint>/models with Copilot editor/plugin headers.
+- Parse id/name/vendor/discount/tier/max-context fields.
+- Return sorted case-insensitive model names.
+- Use curated fallback models when GitHub login, session exchange or network
+  model discovery is unavailable.

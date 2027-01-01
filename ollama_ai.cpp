@@ -83,6 +83,20 @@
 #define IDM_AI_PROVIDER_COPILOT   1941
 #define IDM_AI_COPILOT_SIGN_IN    1942
 #define IDM_AI_COPILOT_SIGN_OUT   1943
+#define IDM_AI_SELECT_COPILOT_MODELS 1944
+#define IDM_AI_EFFORT_LOW         1945
+#define IDM_AI_EFFORT_MEDIUM      1946
+#define IDM_AI_EFFORT_HIGH        1947
+#define IDM_AI_EFFORT_EXTRA_HIGH  1948
+#define IDM_AI_EFFORT_MAX         1949
+#define IDM_AI_PRICING_SELECTED   1980
+#define IDM_AI_PRICING_DETAILS    1981
+#define IDM_AI_PRICING_INPUT      1982
+#define IDM_AI_PRICING_OUTPUT     1983
+#define IDM_AI_PRICING_CACHE_READ 1984
+#define IDM_AI_PRICING_CACHE_WRITE 1985
+#define IDM_AI_CLOSE_MENU         1986
+#define IDM_AI_COPILOT_MODEL_BASE 1960
 #define IDM_AI_LOG_COPY           1931
 #define IDM_AI_SEND               1932
 #define IDM_AI_ABOUT              1933
@@ -115,6 +129,8 @@
 #define WM_AI_CHECK_UPDATES_DONE  (WM_APP + 86)
 #define WM_AI_VISION_DESCRIPTION  (WM_APP + 87)
 #define WM_AI_COPILOT_AUTH_DONE   (WM_APP + 88)
+#define WM_AI_COPILOT_MODELS_READY (WM_APP + 89)
+#define WM_AI_REOPEN_LEVEL_PRICING (WM_APP + 90)
 
 // Step 1 groundwork: these names are protocol constants only.  They are not
 // registered or executed until the read-only Agent parser and loop are added.
@@ -150,6 +166,7 @@ constexpr WORD kSystemArrowCursor = 32512;
 enum class AiBtnTone { Blue, Green, Red };
 enum class AiMenuRole { Suggest, Agent };
 enum class AiProvider { Ollama, Copilot };
+enum class AiCopilotEffort { Low, Medium, High, ExtraHigh, Max };
 
 struct AiButtonSpec {
     int id = 0;
@@ -937,6 +954,9 @@ struct AiWindowState {
     std::wstring cloudApiKey;  // ollama.com API key (browser-free cloud sign-in); stored only in the local profile
     AiMenuRole role = AiMenuRole::Suggest;
     AiProvider provider = AiProvider::Ollama;
+    std::wstring copilotModel;
+    std::vector<NeCopilotModel> copilotModels;
+    AiCopilotEffort copilotEffort = AiCopilotEffort::Medium;
     bool cloudMode = false;
     bool webSearch = false;   // when on, every send also searches the web (DuckDuckGo)
     bool signedIn = false;
@@ -1403,6 +1423,7 @@ struct AiMenuItemData {
     bool isSeparator = false;
     bool isBar = false;
     bool green = false;
+    int fixedWidth = 0;
 };
 
 struct AiModelMenuItem {
@@ -1490,7 +1511,11 @@ static void Ai_StartSendWorker(HWND hwnd, std::wstring prompt,
                                bool installVision);
 static void Ai_AppendMenuOD(HMENU hMenu, UINT flags, UINT_PTR id, const wchar_t* text, bool isBar,
                             bool green = false);
+static void Ai_StartCopilotModelRefresh(HWND hwnd);
 static std::wstring Ai_CurrentModeLabel(const AiWindowState* st);
+static std::wstring Ai_CopilotEffortName(AiCopilotEffort effort);
+static std::wstring Ai_CopilotEffortStatusText(const AiWindowState* st);
+static void Ai_UpdateCopilotEffortMenu(HWND hwnd);
 static std::wstring Ai_FormatLocaleText(const wchar_t* fmt, const std::wstring& value);
 static std::wstring Ai_FormatThinkingStatusText(const AiWindowState* st);
 static HMENU Ai_BuildMenu(const AiWindowState* st);
@@ -1541,6 +1566,8 @@ struct AiModelPickerEntry {
     bool isCloud = false;
     bool enabled = true;
     AiMenuRole mode = AiMenuRole::Suggest;
+    std::wstring info;
+    std::wstring modelId;
 };
 
 struct AiModelPickerState {
@@ -1550,6 +1577,7 @@ struct AiModelPickerState {
     HWND hMode = NULL;
     HFONT hFont = NULL;
     HMSB hScroll = NULL;
+    HMSB hScrollH = NULL;
     AiDialogData* dd = NULL;
     std::vector<AiModelPickerEntry> entries;
     int draftIndex = -1;
@@ -1566,8 +1594,10 @@ static void Ai_SavePrefs(const AiWindowState* st)
     NeProfiles_SetStrSetting("ai.model", Ai_WideToUtf8(st->model));
     NeProfiles_SetStrSetting("ai.fallback", Ai_WideToUtf8(st->fallback));
     NeProfiles_SetStrSetting("ai.cloud_model", Ai_WideToUtf8(st->cloudModel));
+    NeProfiles_SetStrSetting("ai.copilot_model", Ai_WideToUtf8(st->copilotModel));
     NeProfiles_SetIntSetting("ai.role", (int)st->role);
     NeProfiles_SetIntSetting("ai.provider", (int)st->provider);
+    NeProfiles_SetIntSetting("ai.copilot_effort", (int)st->copilotEffort);
     NeProfiles_SetIntSetting("ai.cloud_mode", st->cloudMode ? 1 : 0);
     NeProfiles_SetIntSetting("ai.signed_in", st->signedIn ? 1 : 0);
     NeProfiles_SetIntSetting("ai.copilot_signed_in", st->copilotSignedIn ? 1 : 0);
@@ -1637,6 +1667,29 @@ static bool Ai_ReconcileSignInState(AiWindowState* st)
     return changed;
 }
 
+static std::wstring Ai_DefaultCopilotModelName()
+{
+    return L"mai-code-2-flash";
+}
+
+static void Ai_NormalizeCopilotModelName(std::wstring& model)
+{
+    while (!model.empty() &&
+           (model.back() == L' ' || model.back() == L'\t')) model.pop_back();
+    size_t start = 0;
+    while (start < model.size() &&
+           (model[start] == L' ' || model[start] == L'\t')) ++start;
+    if (start > 0) model.erase(0, start);
+
+    if (_wcsicmp(model.c_str(), L"Copilot Fusion") == 0)
+        model = L"auto";
+    else if (_wcsicmp(model.c_str(), L"MAI Code 2") == 0)
+        model = L"mai-code-2";
+    else if (_wcsicmp(model.c_str(), L"MAI Code 2 Flash") == 0 ||
+             _wcsicmp(model.c_str(), L"MAI Code 2 (Flash)") == 0)
+        model = L"mai-code-2-flash";
+}
+
 static void Ai_LoadPrefs(AiWindowState* st)
 {
     if (!st) return;
@@ -1681,6 +1734,20 @@ static void Ai_LoadPrefs(AiWindowState* st)
     }
     if (st->cloudModel.empty()) st->cloudModel = Ai_DefaultCloudModelName();
 
+    saved.clear();
+    if (NeProfiles_GetStrSetting("ai.copilot_model", "", saved) && !saved.empty()) {
+        int wlen = MultiByteToWideChar(CP_UTF8, 0, saved.c_str(), -1, NULL, 0);
+        if (wlen > 1) {
+            std::wstring wide((size_t)wlen, L'\0');
+            MultiByteToWideChar(CP_UTF8, 0, saved.c_str(), -1, &wide[0], wlen);
+            wide.resize((size_t)wlen - 1);
+            st->copilotModel = std::move(wide);
+        }
+    }
+    Ai_NormalizeCopilotModelName(st->copilotModel);
+    if (st->copilotModel.empty())
+        st->copilotModel = Ai_DefaultCopilotModelName();
+
     // The API key is stored encrypted (NeProfiles secret setting).
     st->cloudApiKey.clear();
     NeProfiles_GetSecretSetting("ai.cloud_api_key", st->cloudApiKey);
@@ -1696,6 +1763,13 @@ static void Ai_LoadPrefs(AiWindowState* st)
     NeProfiles_GetIntSetting("ai.provider", 0, provider);
     int role = 0;
     NeProfiles_GetIntSetting("ai.role", 0, role);
+    int copilotEffort = (int)AiCopilotEffort::Medium;
+    NeProfiles_GetIntSetting("ai.copilot_effort",
+                             (int)AiCopilotEffort::Medium, copilotEffort);
+    if (copilotEffort < (int)AiCopilotEffort::Low ||
+        copilotEffort > (int)AiCopilotEffort::Max)
+        copilotEffort = (int)AiCopilotEffort::Medium;
+    st->copilotEffort = (AiCopilotEffort)copilotEffort;
     st->provider = (provider == 1) ? AiProvider::Copilot : AiProvider::Ollama;
     st->cloudMode = (mode != 0);
     st->signedIn = (signedIn != 0);
@@ -1733,9 +1807,44 @@ static void Ai_LoadPrefs(AiWindowState* st)
     }
 }
 
+static std::wstring Ai_CopilotModelDisplayName(const AiWindowState* st)
+{
+   if (!st) return L"GitHub Copilot";
+   if (st->copilotModel.empty()) return L"GitHub Copilot";
+
+   for (const NeCopilotModel& model : st->copilotModels) {
+       if (_wcsicmp(model.id.c_str(), st->copilotModel.c_str()) == 0 ||
+           _wcsicmp(model.name.c_str(), st->copilotModel.c_str()) == 0)
+           return model.name.empty() ? model.id : model.name;
+   }
+   if (_wcsicmp(st->copilotModel.c_str(), L"mai-code-2-flash") == 0)
+       return L"MAI Code 2 (Flash)";
+   if (_wcsicmp(st->copilotModel.c_str(), L"mai-code-2") == 0)
+       return L"MAI Code 2";
+   if (_wcsicmp(st->copilotModel.c_str(), L"auto") == 0)
+       return L"Copilot Fusion";
+   return st->copilotModel;
+}
+
 static std::wstring Ai_BuildSummary(const AiWindowState* st)
 {
     std::wstring summary;
+    if (st && st->provider == AiProvider::Copilot) {
+        summary += Ne_Ls(L"AI_SUMMARY_CURRENT");
+        summary += L" ";
+        summary += Ai_CopilotModelDisplayName(st);
+        summary += L" ";
+        summary += Ai_CopilotEffortName(st->copilotEffort);
+        summary += L" ";
+        summary += (st->role == AiMenuRole::Agent)
+            ? Ne_Ls(L"AI_ROLE_AGENT")
+            : Ne_Ls(L"AI_ROLE_SUGGEST");
+        summary += L" | ";
+        summary += Ne_Ls(L"AI_SUMMARY_ACCOUNT");
+        summary += L" ";
+        summary += st->copilotSignedIn ? Ne_Ls(L"AI_SIGNED_IN") : Ne_Ls(L"AI_NOT_SIGNED_IN");
+        return summary;
+    }
     summary += Ne_Ls(L"AI_SUMMARY_LOCALHOST");
     summary += L" | ";
     summary += Ne_Ls(L"AI_SUMMARY_CURRENT");
@@ -3185,6 +3294,23 @@ static void Ai_RefreshCloudModelsAsync(HWND hwnd)
     }).detach();
 }
 
+static void Ai_StartCopilotModelRefresh(HWND hwnd)
+{
+    if (!hwnd) return;
+    std::thread([hwnd]() {
+        auto* models = new std::vector<NeCopilotModel>();
+        std::wstring error;
+        NeCopilot_ListModels(*models, error);
+        if (IsWindow(hwnd)) {
+            if (!PostMessageW(hwnd, WM_AI_COPILOT_MODELS_READY, 0,
+                              (LPARAM)models))
+                delete models;
+        } else {
+            delete models;
+        }
+    }).detach();
+}
+
 static void Ai_NormalizeModelName(std::wstring& model)
 {
     if (model == L"qwen2.5-coder:7b-instruct" || model == L"qwen2.5-coder") {
@@ -4617,7 +4743,7 @@ static void Ai_RefreshUi(HWND hwnd)
     HWND hStatus = GetDlgItem(hwnd, IDC_AI_STATUS);
     HWND hStatusTimer = st->hStatusTimer ? st->hStatusTimer : GetDlgItem(hwnd, IDC_AI_STATUS_TIMER);
     if (hStatus) {
-        SetWindowTextW(hStatus, L"");
+        SetWindowTextW(hStatus, Ai_CopilotEffortStatusText(st).c_str());
     }
     if (hStatusTimer) {
         SetWindowTextW(hStatusTimer, Ai_FormatThinkingStatusText(st).c_str());
@@ -9222,12 +9348,137 @@ static std::vector<std::wstring> Ai_GetModelCandidates()
     return {};
 }
 
+static std::wstring Ai_CopilotEffortName(AiCopilotEffort effort)
+{
+    switch (effort) {
+    case AiCopilotEffort::Low:
+        return Ne_Ls(L"AI_EFFORT_LOW");
+    case AiCopilotEffort::High:
+        return Ne_Ls(L"AI_EFFORT_HIGH");
+    case AiCopilotEffort::ExtraHigh:
+        return Ne_Ls(L"AI_EFFORT_EXTRA_HIGH");
+    case AiCopilotEffort::Max:
+        return Ne_Ls(L"AI_EFFORT_MAX");
+    case AiCopilotEffort::Medium:
+    default:
+        return Ne_Ls(L"AI_EFFORT_MEDIUM");
+    }
+}
+
+static std::wstring Ai_CopilotEffortDescription(AiCopilotEffort effort)
+{
+    switch (effort) {
+    case AiCopilotEffort::Low:
+        return Ne_Ls(L"AI_EFFORT_DESC_LOW");
+    case AiCopilotEffort::High:
+        return Ne_Ls(L"AI_EFFORT_DESC_HIGH");
+    case AiCopilotEffort::ExtraHigh:
+        return Ne_Ls(L"AI_EFFORT_DESC_EXTRA_HIGH");
+    case AiCopilotEffort::Max:
+        return Ne_Ls(L"AI_EFFORT_DESC_MAX");
+    case AiCopilotEffort::Medium:
+    default:
+        return Ne_Ls(L"AI_EFFORT_DESC_MEDIUM");
+    }
+}
+
+static std::wstring Ai_CopilotEffortCostLabel(AiCopilotEffort effort)
+{
+    switch (effort) {
+    case AiCopilotEffort::Low:
+        return Ne_Ls(L"AI_EFFORT_LOW_COST");
+    case AiCopilotEffort::High:
+        return Ne_Ls(L"AI_EFFORT_MEDIUM_COST");
+    case AiCopilotEffort::ExtraHigh:
+        return Ne_Ls(L"AI_EFFORT_HIGH_COST");
+    case AiCopilotEffort::Max:
+        return Ne_Ls(L"AI_EFFORT_HIGHEST_COST");
+    case AiCopilotEffort::Medium:
+    default:
+        return Ne_Ls(L"AI_EFFORT_LOW_COST");
+    }
+}
+
+static std::wstring Ai_CopilotEffortStatusText(const AiWindowState* st)
+{
+    if (!st ||
+        st->provider != AiProvider::Copilot ||
+        st->copilotModel.empty())
+        return L"";
+
+    const NeCopilotModel* model = nullptr;
+    for (const NeCopilotModel& candidate : st->copilotModels) {
+        std::wstring candidateName =
+            candidate.name.empty() ? candidate.id : candidate.name;
+        if (_wcsicmp(candidateName.c_str(), st->copilotModel.c_str()) == 0 ||
+            _wcsicmp(candidate.id.c_str(), st->copilotModel.c_str()) == 0) {
+            model = &candidate;
+            break;
+        }
+    }
+
+    std::wstring text = Ai_CopilotEffortName(st->copilotEffort);
+    text += L" \u2014 ";
+    text += Ai_CopilotEffortDescription(st->copilotEffort);
+    if (model) {
+        if (model->maxTokens >= 1000000ULL) {
+            text += L" · 1M";
+        } else if (model->maxTokens >= 1000ULL) {
+            text += L" · ";
+            text += std::to_wstring(model->maxTokens / 1000ULL);
+            text += L"K";
+        }
+    }
+
+    text += L"\r\n";
+    text += Ne_Ls(L"AI_EFFORT_PRICING_DETAILS");
+    text += L": ";
+    text += Ai_CopilotEffortCostLabel(st->copilotEffort);
+
+    bool knownMaiMedium = st->copilotEffort == AiCopilotEffort::Medium &&
+        (model && (model->id == L"mai-code-2" ||
+                   model->id == L"mai-code-2-flash"));
+    if (knownMaiMedium) {
+        text += L" · ";
+        text += Ne_Ls(L"AI_EFFORT_INPUT");
+        text += L" 10";
+        text += L" · ";
+        text += Ne_Ls(L"AI_EFFORT_OUTPUT");
+        text += L" 50";
+        text += L" · ";
+        text += Ne_Ls(L"AI_EFFORT_CACHE_READ");
+        text += L" 1";
+        text += L" · ";
+        text += Ne_Ls(L"AI_EFFORT_CACHE_WRITE");
+        text += L" 0";
+    } else if (st->copilotEffort != AiCopilotEffort::Medium) {
+        text += L" · ";
+        text += Ne_Ls(L"AI_EFFORT_PRICING_LIVE");
+    } else {
+        text += L" · ";
+        text += Ne_Ls(L"AI_EFFORT_PRICING_LIVE");
+    }
+    return text;
+}
+
 static std::wstring Ai_CurrentModeLabel(const AiWindowState* st)
 {
-    if (!st) return Ai_DefaultModelName() + L" " + Ne_Ls(L"AI_ROLE_SUGGEST");
-    if (st->provider == AiProvider::Copilot)
-        return std::wstring(L"GitHub Copilot") + L" " +
-            ((st->role == AiMenuRole::Suggest) ? Ne_Ls(L"AI_ROLE_SUGGEST") : Ne_Ls(L"AI_ROLE_AGENT"));
+    if (!st) {
+        std::wstring label = Ai_DefaultModelName();
+        label += L" ";
+        label += Ne_Ls(L"AI_ROLE_SUGGEST");
+        return label;
+    }
+    if (st->provider == AiProvider::Copilot) {
+        std::wstring label = Ai_CopilotModelDisplayName(st);
+        label += L" ";
+        label += Ai_CopilotEffortName(st->copilotEffort);
+        label += L" ";
+        label += (st->role == AiMenuRole::Suggest)
+            ? Ne_Ls(L"AI_ROLE_SUGGEST")
+            : Ne_Ls(L"AI_ROLE_AGENT");
+        return label;
+    }
     if (st->cloudMode) {
         std::wstring label = st->cloudModel.empty() ? Ai_DefaultCloudModelName() : st->cloudModel;
         label += L" ";
@@ -9272,6 +9523,69 @@ static void Ai_AppendMenuOD(HMENU hMenu, UINT flags, UINT_PTR id, const wchar_t*
     d->green = green;
     s_aiMenuItems.push_back(d);
     AppendMenuW(hMenu, flags | MF_OWNERDRAW, id, (LPCWSTR)d);
+}
+
+static void Ai_MenuSetUniformWidth(HMENU hMenu)
+{
+    if (!hMenu) return;
+
+    HFONT menuFont = s_hAiMenuFont;
+    bool createdFont = false;
+    if (!menuFont) {
+        menuFont = Ai_MakeMenuFont(NULL);
+        createdFont = menuFont != NULL;
+    }
+
+    HDC hdc = GetDC(NULL);
+    HFONT oldFont = hdc && menuFont
+        ? (HFONT)SelectObject(hdc, menuFont)
+        : NULL;
+
+    int width = S(120);
+    int count = GetMenuItemCount(hMenu);
+    for (int i = 0; i < count; ++i) {
+        MENUITEMINFOW mii = {};
+        mii.cbSize = sizeof(mii);
+        mii.fMask = MIIM_DATA | MIIM_SUBMENU;
+        if (!GetMenuItemInfoW(hMenu, i, TRUE, &mii))
+            continue;
+
+        AiMenuItemData* d =
+            (AiMenuItemData*)(ULONG_PTR)mii.dwItemData;
+        if (!d || d->isSeparator)
+            continue;
+
+        std::wstring main = d->text;
+        size_t tab = main.find(L'\t');
+        if (tab != std::wstring::npos)
+            main.erase(tab);
+
+        RECT rc = {};
+        if (hdc && !main.empty())
+            DrawTextW(hdc, main.c_str(), -1, &rc,
+                      DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+
+        int needed = (rc.right - rc.left) + S(40);
+        if (mii.hSubMenu)
+            needed += S(24);
+        width = std::max(width, needed);
+    }
+
+    if (oldFont) SelectObject(hdc, oldFont);
+    if (hdc) ReleaseDC(NULL, hdc);
+    if (createdFont && menuFont) DeleteObject(menuFont);
+
+    for (int i = 0; i < count; ++i) {
+        MENUITEMINFOW mii = {};
+        mii.cbSize = sizeof(mii);
+        mii.fMask = MIIM_DATA;
+        if (!GetMenuItemInfoW(hMenu, i, TRUE, &mii))
+            continue;
+        AiMenuItemData* d =
+            (AiMenuItemData*)(ULONG_PTR)mii.dwItemData;
+        if (d)
+            d->fixedWidth = d->isSeparator ? S(12) : width;
+    }
 }
 
 static bool Ai_DrawMenuItem(HWND hwnd, const DRAWITEMSTRUCT* dis)
@@ -10074,7 +10388,7 @@ static LRESULT CALLBACK Ai_ModelPickerWndProc(HWND hwnd, UINT msg, WPARAM wParam
 
         const int pad = S(12);
         const int lvNeededW =
-            S(36) + S(390) + S(130) +
+            S(36) + S(390) + S(130) + S(380) +
             GetSystemMetrics(SM_CXVSCROLL) +
             2 * GetSystemMetrics(SM_CXEDGE);
         HWND hTitle = CreateWindowExW(0, L"STATIC", Ne_Ls(L"AI_MODEL_PICK_TITLE"),
@@ -10093,6 +10407,7 @@ static LRESULT CALLBACK Ai_ModelPickerWndProc(HWND hwnd, UINT msg, WPARAM wParam
         if (st->hFont)
             SendMessageW(st->hList, WM_SETFONT, (WPARAM)st->hFont, TRUE);
         st->hScroll = msb_attach(st->hList, MSB_VERTICAL);
+        st->hScrollH = msb_attach(st->hList, MSB_HORIZONTAL);
 
         LVCOLUMNW col = {};
         col.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM;
@@ -10108,6 +10423,10 @@ static LRESULT CALLBACK Ai_ModelPickerWndProc(HWND hwnd, UINT msg, WPARAM wParam
         col.iSubItem = 2;
         col.cx = S(130);
         ListView_InsertColumn(st->hList, 2, &col);
+        col.pszText = (LPWSTR)Ne_Ls(L"AI_MODEL_PICK_INFO");
+        col.iSubItem = 3;
+        col.cx = S(380);
+        ListView_InsertColumn(st->hList, 3, &col);
 
         AiWindowState* parentState =
             (AiWindowState*)GetWindowLongPtrW(st->parent, GWLP_USERDATA);
@@ -10129,15 +10448,23 @@ static LRESULT CALLBACK Ai_ModelPickerWndProc(HWND hwnd, UINT msg, WPARAM wParam
                         : L"AI_ROLE_SUGGEST") + std::wstring(L" \u25bc");
             ListView_SetItemText(st->hList, i, 2,
                                  (LPWSTR)modeText.c_str());
+            if (!st->entries[i].info.empty())
+                ListView_SetItemText(st->hList, i, 3,
+                                     (LPWSTR)st->entries[i].info.c_str());
 
-            if (parentState &&
-                st->entries[i].enabled &&
-                ((st->entries[i].isCloud && parentState->cloudMode &&
-                  st->entries[i].name == parentState->cloudModel) ||
-                 (!st->entries[i].isCloud && !parentState->cloudMode &&
-                  st->entries[i].name == parentState->model)))
-                initialIndex = i;
+            if (parentState && st->entries[i].enabled) {
+                bool matches = parentState->provider == AiProvider::Copilot
+                    ? (st->entries[i].modelId == parentState->copilotModel ||
+                       st->entries[i].name == parentState->copilotModel)
+                    : ((st->entries[i].isCloud && parentState->cloudMode &&
+                        st->entries[i].name == parentState->cloudModel) ||
+                       (!st->entries[i].isCloud && !parentState->cloudMode &&
+                        st->entries[i].name == parentState->model));
+                if (matches) initialIndex = i;
+            }
         }
+        if (initialIndex < 0 && !st->entries.empty())
+            initialIndex = 0;
         st->draftIndex = initialIndex;
         Ai_ModelPickerRefreshTicks(st);
         if (initialIndex >= 0)
@@ -10178,6 +10505,7 @@ static LRESULT CALLBACK Ai_ModelPickerWndProc(HWND hwnd, UINT msg, WPARAM wParam
             ListView_SetColumnWidth(st->hList, 0, S(36));
             ListView_SetColumnWidth(st->hList, 1, S(390));
             ListView_SetColumnWidth(st->hList, 2, S(130));
+            ListView_SetColumnWidth(st->hList, 3, S(380));
         }
         if (st->dd) {
             int okW = st->dd->buttons[0].width;
@@ -10198,6 +10526,24 @@ static LRESULT CALLBACK Ai_ModelPickerWndProc(HWND hwnd, UINT msg, WPARAM wParam
     }
     case WM_NOTIFY: {
         NMHDR* hdr = (NMHDR*)lParam;
+        if (hdr && hdr->idFrom == 100 &&
+            hdr->code == NM_CUSTOMDRAW) {
+            NMLVCUSTOMDRAW* cd = (NMLVCUSTOMDRAW*)lParam;
+            switch (cd->nmcd.dwDrawStage) {
+            case CDDS_PREPAINT:
+                return CDRF_NOTIFYITEMDRAW;
+            case CDDS_ITEMPREPAINT:
+                return CDRF_NOTIFYSUBITEMDRAW;
+            case CDDS_SUBITEM | CDDS_ITEMPREPAINT:
+                if (cd->iSubItem == 3 &&
+                    cd->nmcd.dwItemSpec < (DWORD)st->entries.size() &&
+                    st->entries[(int)cd->nmcd.dwItemSpec].info.find(L"% off") != std::wstring::npos) {
+                    cd->clrText = RGB(0, 128, 64);
+                    cd->clrTextBk = RGB(255, 255, 255);
+                }
+                return CDRF_DODEFAULT;
+            }
+        }
         if (hdr && hdr->idFrom == 100 &&
             hdr->code == LVN_HOTTRACK) {
             break;
@@ -10268,12 +10614,18 @@ static LRESULT CALLBACK Ai_ModelPickerWndProc(HWND hwnd, UINT msg, WPARAM wParam
                 if (parentState) {
                     const AiModelPickerEntry& e = st->entries[st->draftIndex];
                     parentState->role = e.mode;
-                    parentState->cloudMode = e.isCloud;
-                    if (e.isCloud)
-                        parentState->cloudModel = e.name;
-                    else {
-                        parentState->model = e.name;
-                        Ai_NormalizeModelNameLocal(parentState->model);
+                    if (parentState->provider == AiProvider::Copilot) {
+                        parentState->copilotModel =
+                            e.modelId.empty() ? e.name : e.modelId;
+                        Ai_NormalizeCopilotModelName(parentState->copilotModel);
+                    } else {
+                        parentState->cloudMode = e.isCloud;
+                        if (e.isCloud)
+                            parentState->cloudModel = e.name;
+                        else {
+                            parentState->model = e.name;
+                            Ai_NormalizeModelNameLocal(parentState->model);
+                        }
                     }
                     Ai_SavePrefs(parentState);
                     Ai_RefreshUi(st->parent);
@@ -10336,6 +10688,7 @@ static LRESULT CALLBACK Ai_ModelPickerWndProc(HWND hwnd, UINT msg, WPARAM wParam
                 st->agentTooltipTimer = 0;
             }
             if (st->hScroll) msb_detach(st->hScroll);
+            if (st->hScrollH) msb_detach(st->hScrollH);
             if (st->hFont) DeleteObject(st->hFont);
             if (st->dd) delete st->dd;
         }
@@ -10343,6 +10696,29 @@ static LRESULT CALLBACK Ai_ModelPickerWndProc(HWND hwnd, UINT msg, WPARAM wParam
         return 0;
     }
     return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+static std::wstring Ai_CopilotModelInfo(const NeCopilotModel& model)
+{
+    std::vector<std::wstring> parts;
+    if (model.discountPercent > 0)
+        parts.push_back(std::to_wstring(model.discountPercent) + L"% off");
+    if (!model.tier.empty() &&
+        _wcsicmp(model.tier.c_str(), L"fusion") == 0)
+        parts.push_back(L"Recommended");
+    else if (!model.tier.empty())
+        parts.push_back(model.tier);
+    if (model.maxTokens >= 1000000ULL)
+        parts.push_back(L"1M context");
+    else if (model.maxTokens >= 1000ULL)
+        parts.push_back(std::to_wstring(model.maxTokens / 1000ULL) + L"K context");
+
+    std::wstring result;
+    for (size_t i = 0; i < parts.size(); ++i) {
+        if (i > 0) result += L"  ";
+        result += parts[i];
+    }
+    return result;
 }
 
 static void Ai_ShowModelPickerDialog(HWND parent, bool cloudOnly)
@@ -10354,7 +10730,43 @@ static void Ai_ShowModelPickerDialog(HWND parent, bool cloudOnly)
 
     auto* st = new AiModelPickerState();
     st->parent = parent;
-    if (!cloudOnly) {
+    if (parentState->provider == AiProvider::Copilot) {
+        std::vector<NeCopilotModel> liveModels;
+        std::wstring modelError;
+        if (NeCopilot_ListModels(liveModels, modelError)) {
+            for (const NeCopilotModel& model : liveModels) {
+                AiModelPickerEntry entry;
+                entry.name = model.name.empty() ? model.id : model.name;
+                entry.modelId = model.id;
+                entry.isCloud = true;
+                entry.enabled = true;
+                entry.info = Ai_CopilotModelInfo(model);
+                st->entries.push_back(std::move(entry));
+            }
+            parentState->copilotModels = liveModels;
+        } else {
+            for (const NeCopilotModel& model : parentState->copilotModels) {
+                std::wstring name = model.name.empty() ? model.id : model.name;
+                if (!name.empty()) {
+                    AiModelPickerEntry entry;
+                    entry.name = name;
+                    entry.modelId = model.id;
+                    entry.isCloud = true;
+                    entry.enabled = true;
+                    entry.info = Ai_CopilotModelInfo(model);
+                    st->entries.push_back(std::move(entry));
+                }
+            }
+            if (!parentState->copilotModel.empty()) {
+                AiModelPickerEntry entry;
+                entry.name = Ai_CopilotModelDisplayName(parentState);
+                entry.modelId = parentState->copilotModel;
+                entry.isCloud = true;
+                entry.enabled = true;
+                st->entries.push_back(std::move(entry));
+            }
+        }
+    } else if (!cloudOnly) {
         std::vector<std::wstring> freshLocal;
         if (NeAiClient_ListOllamaModels(freshLocal)) {
             for (std::wstring model : freshLocal) {
@@ -10362,6 +10774,11 @@ static void Ai_ShowModelPickerDialog(HWND parent, bool cloudOnly)
                 if (model.find(L"-cloud") == std::wstring::npos)
                     st->entries.push_back({model, false, true});
             }
+        } else {
+            if (!parentState->model.empty())
+                st->entries.push_back({parentState->model, false, true});
+            if (!parentState->fallback.empty())
+                st->entries.push_back({parentState->fallback, false, true});
         }
     } else {
         bool cloudEnabled = parentState->signedIn;
@@ -10374,7 +10791,14 @@ static void Ai_ShowModelPickerDialog(HWND parent, bool cloudOnly)
                 st->entries.push_back({model, true, true});
             }
         } else {
-            s_cloudModelsLive.clear();
+            for (const std::wstring& model : s_cloudModelsLive) {
+                std::wstring name = model;
+                if (name.find(L"-cloud") == std::wstring::npos)
+                    name += L"-cloud";
+                st->entries.push_back({name, true, true});
+            }
+            if (!parentState->cloudModel.empty())
+                st->entries.push_back({parentState->cloudModel, true, true});
         }
     }
 
@@ -10409,7 +10833,7 @@ static void Ai_ShowModelPickerDialog(HWND parent, bool cloudOnly)
 
     RECT pr = {};
     GetWindowRect(parent, &pr);
-    const int totalColW = S(36) + S(390) + S(130);
+    const int totalColW = S(36) + S(390) + S(130) + S(380);
     const int lvHBorder = 2 * GetSystemMetrics(SM_CXEDGE);
     const int lvNeededW = totalColW +
                           GetSystemMetrics(SM_CXVSCROLL) + lvHBorder;
@@ -10468,6 +10892,8 @@ static HMENU Ai_BuildMenu(const AiWindowState* st)
     HMENU hProvider = CreatePopupMenu();
     HMENU hLog = CreatePopupMenu();
     HMENU hHelp = CreatePopupMenu();
+    HMENU hEffort = NULL;
+    HMENU hLevelPricing = NULL;
 
     Ai_AppendMenuOD(hProvider, MF_STRING, IDM_AI_PROVIDER_COPILOT,
                     Ne_Ls(L"AI_PROVIDER_COPILOT"), false);
@@ -10481,8 +10907,8 @@ static HMENU Ai_BuildMenu(const AiWindowState* st)
     }
 
     if (st && st->provider == AiProvider::Copilot) {
-        Ai_AppendMenuOD(hModel, MF_STRING | MF_GRAYED, 0,
-                        Ne_Ls(L"AI_COPILOT_NO_LOCAL_MODELS"), false);
+        Ai_AppendMenuOD(hModel, MF_STRING, IDM_AI_SELECT_COPILOT_MODELS,
+                        Ne_Ls(L"AI_MENU_COPILOT_MODELS"), false);
     } else {
         Ai_AppendMenuOD(hModel, MF_STRING, IDM_AI_SELECT_LOCAL_MODELS,
                         Ne_Ls(L"AI_MENU_LOCAL_MODELS"), false);
@@ -10553,6 +10979,126 @@ static HMENU Ai_BuildMenu(const AiWindowState* st)
     Ai_AppendMenuOD(hMenu, MF_POPUP, (UINT_PTR)hCloud, Ne_Ls(L"AI_MENU_CLOUD"), true);
     Ai_AppendMenuOD(hMenu, MF_POPUP, (UINT_PTR)hProject, Ne_Ls(L"MENU_PROJECT"), true);
     Ai_AppendMenuOD(hMenu, MF_STRING, IDM_AI_SETTINGS, Ne_Ls(L"AI_MENU_SETTINGS"), false);
+    if (st && st->provider == AiProvider::Copilot) {
+        hLevelPricing = CreatePopupMenu();
+        hEffort = CreatePopupMenu();
+        Ai_AppendMenuOD(hEffort, MF_STRING, IDM_AI_EFFORT_LOW,
+                        Ne_Ls(L"AI_EFFORT_LOW"), false);
+        Ai_AppendMenuOD(hEffort, MF_STRING, IDM_AI_EFFORT_MEDIUM,
+                        Ne_Ls(L"AI_EFFORT_MEDIUM"), false);
+        Ai_AppendMenuOD(hEffort, MF_STRING, IDM_AI_EFFORT_HIGH,
+                        Ne_Ls(L"AI_EFFORT_HIGH"), false);
+        Ai_AppendMenuOD(hEffort, MF_STRING, IDM_AI_EFFORT_EXTRA_HIGH,
+                        Ne_Ls(L"AI_EFFORT_EXTRA_HIGH"), false);
+        Ai_AppendMenuOD(hEffort, MF_STRING, IDM_AI_EFFORT_MAX,
+                        Ne_Ls(L"AI_EFFORT_MAX"), false);
+
+        UINT checkedId = IDM_AI_EFFORT_MEDIUM;
+        switch (st->copilotEffort) {
+        case AiCopilotEffort::Low: checkedId = IDM_AI_EFFORT_LOW; break;
+        case AiCopilotEffort::High: checkedId = IDM_AI_EFFORT_HIGH; break;
+        case AiCopilotEffort::ExtraHigh: checkedId = IDM_AI_EFFORT_EXTRA_HIGH; break;
+        case AiCopilotEffort::Max: checkedId = IDM_AI_EFFORT_MAX; break;
+        case AiCopilotEffort::Medium: checkedId = IDM_AI_EFFORT_MEDIUM; break;
+        }
+        CheckMenuRadioItem(hEffort, IDM_AI_EFFORT_LOW, IDM_AI_EFFORT_MAX,
+                           checkedId, MF_BYCOMMAND);
+        Ai_MenuSetUniformWidth(hEffort);
+
+        const NeCopilotModel* model = NULL;
+        for (const NeCopilotModel& candidate : st->copilotModels) {
+            if (_wcsicmp(candidate.id.c_str(), st->copilotModel.c_str()) == 0 ||
+                _wcsicmp(candidate.name.c_str(), st->copilotModel.c_str()) == 0) {
+                model = &candidate;
+                break;
+            }
+        }
+
+        std::wstring selected = Ne_Ls(L"AI_EFFORT_SELECTED");
+        selected += L": ";
+        selected += Ai_CopilotEffortName(st->copilotEffort);
+        if (model) {
+            if (model->maxTokens >= 1000000ULL)
+                selected += L" · 1M";
+            else if (model->maxTokens >= 1000ULL) {
+                selected += L" · ";
+                selected += std::to_wstring(model->maxTokens / 1000ULL);
+                selected += L"K";
+            }
+        } else if (_wcsicmp(st->copilotModel.c_str(), L"mai-code-2") == 0 ||
+                   _wcsicmp(st->copilotModel.c_str(), L"mai-code-2-flash") == 0 ||
+                   _wcsicmp(st->copilotModel.c_str(), L"auto") == 0 ||
+                   _wcsicmp(st->copilotModel.c_str(), L"gpt-4.1") == 0 ||
+                   _wcsicmp(st->copilotModel.c_str(), L"gemini-2.5-pro") == 0 ||
+                   _wcsicmp(st->copilotModel.c_str(), L"Copilot Fusion") == 0 ||
+                   _wcsicmp(st->copilotModel.c_str(), L"MAI Code 2") == 0 ||
+                   _wcsicmp(st->copilotModel.c_str(), L"MAI Code 2 (Flash)") == 0) {
+            selected += L" · 1M";
+        } else if (_wcsicmp(st->copilotModel.c_str(), L"gpt-4o") == 0 ||
+                   _wcsicmp(st->copilotModel.c_str(), L"gpt-4o-mini") == 0) {
+            selected += L" · 128K";
+        } else if (_wcsicmp(st->copilotModel.c_str(), L"o3") == 0 ||
+                   _wcsicmp(st->copilotModel.c_str(), L"o3-mini") == 0 ||
+                   _wcsicmp(st->copilotModel.c_str(), L"o4-mini") == 0 ||
+                   _wcsicmp(st->copilotModel.c_str(), L"claude-sonnet-4") == 0) {
+            selected += L" · 200K";
+        }
+        Ai_AppendMenuOD(hLevelPricing, MF_POPUP, (UINT_PTR)hEffort,
+                        Ne_Ls(L"AI_MENU_EFFORT"), true);
+        Ai_AppendMenuOD(hLevelPricing, MF_SEPARATOR, 0, NULL, false);
+        Ai_AppendMenuOD(hLevelPricing, MF_STRING | MF_GRAYED,
+                        IDM_AI_PRICING_SELECTED, selected.c_str(), false);
+
+        std::wstring details = Ne_Ls(L"AI_EFFORT_PRICING_DETAILS");
+        details += L": ";
+        details += Ai_CopilotEffortCostLabel(st->copilotEffort);
+        Ai_AppendMenuOD(hLevelPricing, MF_STRING | MF_GRAYED,
+                        IDM_AI_PRICING_DETAILS, details.c_str(), false);
+
+        bool knownMaiPricing = st->copilotEffort == AiCopilotEffort::Medium &&
+            (model && (model->id == L"mai-code-2" ||
+                       model->id == L"mai-code-2-flash"));
+        if (!knownMaiPricing && st->copilotEffort == AiCopilotEffort::Medium) {
+            knownMaiPricing =
+                _wcsicmp(st->copilotModel.c_str(), L"mai-code-2") == 0 ||
+                _wcsicmp(st->copilotModel.c_str(), L"mai-code-2-flash") == 0 ||
+                _wcsicmp(st->copilotModel.c_str(), L"MAI Code 2") == 0 ||
+                _wcsicmp(st->copilotModel.c_str(), L"MAI Code 2 (Flash)") == 0;
+        }
+        if (knownMaiPricing) {
+            std::wstring input = Ne_Ls(L"AI_EFFORT_INPUT");
+            input += L": 10";
+            Ai_AppendMenuOD(hLevelPricing, MF_STRING | MF_GRAYED,
+                            IDM_AI_PRICING_INPUT, input.c_str(), false);
+
+            std::wstring output = Ne_Ls(L"AI_EFFORT_OUTPUT");
+            output += L": 50";
+            Ai_AppendMenuOD(hLevelPricing, MF_STRING | MF_GRAYED,
+                            IDM_AI_PRICING_OUTPUT, output.c_str(), false);
+
+            std::wstring cacheRead = Ne_Ls(L"AI_EFFORT_CACHE_READ");
+            cacheRead += L": 1";
+            Ai_AppendMenuOD(hLevelPricing, MF_STRING | MF_GRAYED,
+                            IDM_AI_PRICING_CACHE_READ, cacheRead.c_str(), false);
+
+            std::wstring cacheWrite = Ne_Ls(L"AI_EFFORT_CACHE_WRITE");
+            cacheWrite += L": 0";
+            Ai_AppendMenuOD(hLevelPricing, MF_STRING | MF_GRAYED,
+                            IDM_AI_PRICING_CACHE_WRITE, cacheWrite.c_str(), false);
+        } else {
+            std::wstring live = Ne_Ls(L"AI_EFFORT_PRICING_LIVE");
+            Ai_AppendMenuOD(hLevelPricing, MF_STRING | MF_GRAYED,
+                            IDM_AI_PRICING_INPUT, live.c_str(), false);
+        }
+
+        Ai_AppendMenuOD(hLevelPricing, MF_SEPARATOR, 0, NULL, false);
+        Ai_AppendMenuOD(hLevelPricing, MF_STRING, IDM_AI_CLOSE_MENU,
+                        Ne_Ls(L"AI_MENU_CLOSE"), false);
+        Ai_MenuSetUniformWidth(hLevelPricing);
+
+        Ai_AppendMenuOD(hMenu, MF_POPUP, (UINT_PTR)hLevelPricing,
+                        Ne_Ls(L"AI_MENU_LEVEL_PRICING"), true);
+    }
     Ai_AppendMenuOD(hMenu, MF_POPUP, (UINT_PTR)hLog, Ne_Ls(L"AI_MENU_LOG"), true);
     Ai_AppendMenuOD(hMenu, MF_POPUP, (UINT_PTR)hHelp, Ne_Ls(L"AI_MENU_HELP"), true);
 
@@ -10576,6 +11122,246 @@ static HMENU Ai_BuildMenu(const AiWindowState* st)
     }
 
     return hMenu;
+}
+
+static void Ai_SetOwnerDrawMenuText(HMENU hMenu, UINT id,
+                                    const std::wstring& text)
+{
+    if (!hMenu) return;
+    int pos = -1;
+    int count = GetMenuItemCount(hMenu);
+    for (int i = 0; i < count; ++i) {
+        int menuId = GetMenuItemID(hMenu, i);
+        if (menuId >= 0 && (UINT)menuId == id) {
+            pos = i;
+            break;
+        }
+    }
+    if (pos < 0) return;
+
+    AiMenuItemData* d = new AiMenuItemData();
+    d->text = text;
+    d->isSeparator = false;
+    d->isBar = false;
+    d->green = false;
+    s_aiMenuItems.push_back(d);
+
+    MENUITEMINFOW mii = {};
+    mii.cbSize = sizeof(mii);
+    mii.fMask = MIIM_ID | MIIM_STRING | MIIM_DATA | MIIM_FTYPE | MIIM_STATE;
+    mii.fType = MFT_OWNERDRAW;
+    mii.fState = MFS_GRAYED;
+    mii.wID = id;
+    mii.dwItemData = (ULONG_PTR)d;
+    mii.dwTypeData = (LPWSTR)d->text.data();
+    mii.cch = (UINT)d->text.size();
+    SetMenuItemInfoW(hMenu, pos, TRUE, &mii);
+}
+
+static void Ai_UpdateCopilotEffortMenu(HWND hwnd)
+{
+    AiWindowState* st =
+        (AiWindowState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    if (!st) return;
+
+    std::wstring title = Ne_Ls(L"AI_WINDOW_TITLE_PREFIX");
+    title += L" ";
+    title += Ai_CurrentModeLabel(st);
+    int64_t pid = NeProjects_GetActiveId();
+    NeProject proj;
+    std::wstring projName =
+        (pid && NeProjects_GetById(pid, proj) && !proj.name.empty())
+            ? proj.name
+            : Ne_Ls(L"PROJECT_NONE");
+    std::wstring projLabel;
+    for (wchar_t c : std::wstring(Ne_Ls(L"MENU_PROJECT")))
+        if (c != L'&') projLabel += c;
+    title += L"  \u2014  ";
+    title += projLabel;
+    title += L": ";
+    title += projName;
+    SetWindowTextW(hwnd, title.c_str());
+
+    if (HWND hHdr = GetDlgItem(hwnd, IDC_AI_HEADER))
+        SetWindowTextW(hHdr, Ai_BuildSummary(st).c_str());
+    if (HWND hStatus = GetDlgItem(hwnd, IDC_AI_STATUS))
+        SetWindowTextW(hStatus, Ai_CopilotEffortStatusText(st).c_str());
+
+    HMENU hMenu = GetMenu(hwnd);
+    if (!hMenu) return;
+
+    HMENU hLevelPricing = NULL;
+    int rootCount = GetMenuItemCount(hMenu);
+    for (int i = 0; i < rootCount; ++i) {
+        MENUITEMINFOW mii = {};
+        mii.cbSize = sizeof(mii);
+        mii.fMask = MIIM_SUBMENU | MIIM_DATA;
+        if (!GetMenuItemInfoW(hMenu, i, TRUE, &mii)) continue;
+        AiMenuItemData* d =
+            (AiMenuItemData*)(ULONG_PTR)mii.dwItemData;
+        if (mii.hSubMenu && d &&
+            d->text == Ne_Ls(L"AI_MENU_LEVEL_PRICING")) {
+            hLevelPricing = mii.hSubMenu;
+            break;
+        }
+    }
+    if (!hLevelPricing) return;
+
+    HMENU hEffort = NULL;
+    int levelCount = GetMenuItemCount(hLevelPricing);
+    for (int i = 0; i < levelCount; ++i) {
+        MENUITEMINFOW mii = {};
+        mii.cbSize = sizeof(mii);
+        mii.fMask = MIIM_SUBMENU | MIIM_DATA;
+        if (!GetMenuItemInfoW(hLevelPricing, i, TRUE, &mii)) continue;
+        AiMenuItemData* d =
+            (AiMenuItemData*)(ULONG_PTR)mii.dwItemData;
+        if (mii.hSubMenu && d &&
+            d->text == Ne_Ls(L"AI_MENU_EFFORT")) {
+            hEffort = mii.hSubMenu;
+            break;
+        }
+    }
+    if (hEffort) {
+        UINT checkedId = IDM_AI_EFFORT_MEDIUM;
+        switch (st->copilotEffort) {
+        case AiCopilotEffort::Low: checkedId = IDM_AI_EFFORT_LOW; break;
+        case AiCopilotEffort::High: checkedId = IDM_AI_EFFORT_HIGH; break;
+        case AiCopilotEffort::ExtraHigh: checkedId = IDM_AI_EFFORT_EXTRA_HIGH; break;
+        case AiCopilotEffort::Max: checkedId = IDM_AI_EFFORT_MAX; break;
+        case AiCopilotEffort::Medium:
+        default: checkedId = IDM_AI_EFFORT_MEDIUM; break;
+        }
+        CheckMenuRadioItem(hEffort, IDM_AI_EFFORT_LOW, IDM_AI_EFFORT_MAX,
+                           checkedId, MF_BYCOMMAND);
+        Ai_MenuSetUniformWidth(hEffort);
+    }
+
+    const NeCopilotModel* model = NULL;
+    for (const NeCopilotModel& candidate : st->copilotModels) {
+        if (_wcsicmp(candidate.id.c_str(), st->copilotModel.c_str()) == 0 ||
+            _wcsicmp(candidate.name.c_str(), st->copilotModel.c_str()) == 0) {
+            model = &candidate;
+            break;
+        }
+    }
+
+    std::wstring selected = Ne_Ls(L"AI_EFFORT_SELECTED");
+    selected += L": ";
+    selected += Ai_CopilotEffortName(st->copilotEffort);
+    if (model) {
+        if (model->maxTokens >= 1000000ULL)
+            selected += L" · 1M";
+        else if (model->maxTokens >= 1000ULL) {
+            selected += L" · ";
+            selected += std::to_wstring(model->maxTokens / 1000ULL);
+            selected += L"K";
+        }
+    } else if (_wcsicmp(st->copilotModel.c_str(), L"mai-code-2") == 0 ||
+               _wcsicmp(st->copilotModel.c_str(), L"mai-code-2-flash") == 0 ||
+               _wcsicmp(st->copilotModel.c_str(), L"MAI Code 2") == 0 ||
+               _wcsicmp(st->copilotModel.c_str(), L"MAI Code 2 (Flash)") == 0 ||
+               _wcsicmp(st->copilotModel.c_str(), L"auto") == 0 ||
+               _wcsicmp(st->copilotModel.c_str(), L"Copilot Fusion") == 0 ||
+               _wcsicmp(st->copilotModel.c_str(), L"gpt-4.1") == 0 ||
+               _wcsicmp(st->copilotModel.c_str(), L"gemini-2.5-pro") == 0) {
+        selected += L" · 1M";
+    } else if (_wcsicmp(st->copilotModel.c_str(), L"gpt-4o") == 0 ||
+               _wcsicmp(st->copilotModel.c_str(), L"gpt-4o-mini") == 0) {
+        selected += L" · 128K";
+    } else if (_wcsicmp(st->copilotModel.c_str(), L"o3") == 0 ||
+               _wcsicmp(st->copilotModel.c_str(), L"o3-mini") == 0 ||
+               _wcsicmp(st->copilotModel.c_str(), L"o4-mini") == 0 ||
+               _wcsicmp(st->copilotModel.c_str(), L"claude-sonnet-4") == 0) {
+        selected += L" · 200K";
+    }
+
+    Ai_SetOwnerDrawMenuText(hLevelPricing, IDM_AI_PRICING_SELECTED, selected);
+
+    std::wstring details = Ne_Ls(L"AI_EFFORT_PRICING_DETAILS");
+    details += L": ";
+    details += Ai_CopilotEffortCostLabel(st->copilotEffort);
+    Ai_SetOwnerDrawMenuText(hLevelPricing, IDM_AI_PRICING_DETAILS, details);
+
+    while (GetMenuItemCount(hLevelPricing) > 4)
+        RemoveMenu(hLevelPricing, 4, MF_BYPOSITION);
+
+    bool knownMaiPricing =
+        st->copilotEffort == AiCopilotEffort::Medium &&
+        ((model && (model->id == L"mai-code-2" ||
+                    model->id == L"mai-code-2-flash")) ||
+         _wcsicmp(st->copilotModel.c_str(), L"mai-code-2") == 0 ||
+         _wcsicmp(st->copilotModel.c_str(), L"mai-code-2-flash") == 0 ||
+         _wcsicmp(st->copilotModel.c_str(), L"MAI Code 2") == 0 ||
+         _wcsicmp(st->copilotModel.c_str(), L"MAI Code 2 (Flash)") == 0);
+
+    if (knownMaiPricing) {
+        std::wstring input = Ne_Ls(L"AI_EFFORT_INPUT");
+        input += L": 10";
+        Ai_AppendMenuOD(hLevelPricing, MF_STRING | MF_GRAYED,
+                        IDM_AI_PRICING_INPUT, input.c_str(), false);
+
+        std::wstring output = Ne_Ls(L"AI_EFFORT_OUTPUT");
+        output += L": 50";
+        Ai_AppendMenuOD(hLevelPricing, MF_STRING | MF_GRAYED,
+                        IDM_AI_PRICING_OUTPUT, output.c_str(), false);
+
+        std::wstring cacheRead = Ne_Ls(L"AI_EFFORT_CACHE_READ");
+        cacheRead += L": 1";
+        Ai_AppendMenuOD(hLevelPricing, MF_STRING | MF_GRAYED,
+                        IDM_AI_PRICING_CACHE_READ, cacheRead.c_str(), false);
+
+        std::wstring cacheWrite = Ne_Ls(L"AI_EFFORT_CACHE_WRITE");
+        cacheWrite += L": 0";
+        Ai_AppendMenuOD(hLevelPricing, MF_STRING | MF_GRAYED,
+                        IDM_AI_PRICING_CACHE_WRITE, cacheWrite.c_str(), false);
+    } else {
+        std::wstring live = Ne_Ls(L"AI_EFFORT_PRICING_LIVE");
+        Ai_AppendMenuOD(hLevelPricing, MF_STRING | MF_GRAYED,
+                        IDM_AI_PRICING_INPUT, live.c_str(), false);
+    }
+
+    Ai_AppendMenuOD(hLevelPricing, MF_SEPARATOR, 0, NULL, false);
+    Ai_AppendMenuOD(hLevelPricing, MF_STRING, IDM_AI_CLOSE_MENU,
+                    Ne_Ls(L"AI_MENU_CLOSE"), false);
+    Ai_MenuSetUniformWidth(hLevelPricing);
+}
+
+static void Ai_ReopenCopilotLevelPricing(HWND hwnd)
+{
+    if (!hwnd) return;
+    AiWindowState* st =
+        (AiWindowState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    if (!st || st->provider != AiProvider::Copilot) return;
+
+    HMENU hMenu = GetMenu(hwnd);
+    if (!hMenu) return;
+
+    for (int i = 0; i < GetMenuItemCount(hMenu); ++i) {
+        MENUITEMINFOW mii = {};
+        mii.cbSize = sizeof(mii);
+        mii.fMask = MIIM_SUBMENU | MIIM_DATA;
+        if (!GetMenuItemInfoW(hMenu, i, TRUE, &mii) ||
+            !mii.hSubMenu)
+            continue;
+
+        AiMenuItemData* d =
+            (AiMenuItemData*)(ULONG_PTR)mii.dwItemData;
+        if (!d ||
+            d->text != Ne_Ls(L"AI_MENU_LEVEL_PRICING"))
+            continue;
+
+        RECT itemRect = {};
+        if (GetMenuItemRect(hwnd, hMenu, i, &itemRect)) {
+            SetForegroundWindow(hwnd);
+            TrackPopupMenuEx(mii.hSubMenu,
+                             TPM_LEFTALIGN | TPM_TOPALIGN |
+                             TPM_RIGHTBUTTON | TPM_RECURSE,
+                             itemRect.left, itemRect.bottom,
+                             hwnd, NULL);
+        }
+        return;
+    }
 }
 
 // ── Project-context helpers ───────────────────────────────────────────────────
@@ -13170,6 +13956,8 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         // arrives (WM_AI_CLOUDMODELS_READY) the menu is rebuilt so retired models
         // drop off and newly-released ones appear.
         Ai_RefreshCloudModelsAsync(hwnd);
+        if (st->provider == AiProvider::Copilot)
+            Ai_StartCopilotModelRefresh(hwnd);
         SetFocus(hInput);
         return 0;
     }
@@ -13503,12 +14291,16 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         case IDM_AI_PROVIDER_COPILOT:
             if (st) {
                 st->provider = AiProvider::Copilot;
+                Ai_NormalizeCopilotModelName(st->copilotModel);
+                if (st->copilotModel.empty())
+                    st->copilotModel = Ai_DefaultCopilotModelName();
                 Ai_SavePrefs(st);
                 Ai_AppendLog(hwnd, Ne_Ls(L"AI_LOG_PROVIDER_COPILOT"));
                 NeCopilotAuthResult result = NeCopilot_TryExistingGhLogin();
                 st->copilotSignedIn = result.ok;
                 Ai_SavePrefs(st);
                 Ai_RefreshUi(hwnd);
+                Ai_StartCopilotModelRefresh(hwnd);
             }
             return 0;
         case IDM_AI_MODE_LOCAL:
@@ -13603,6 +14395,33 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             return 0;
         case IDM_AI_SELECT_CLOUD_MODELS:
             Ai_ShowModelPickerDialog(hwnd, true);
+            return 0;
+        case IDM_AI_SELECT_COPILOT_MODELS:
+            Ai_ShowModelPickerDialog(hwnd, true);
+            return 0;
+        case IDM_AI_CLOSE_MENU:
+            EndMenu();
+            return 0;
+        case IDM_AI_EFFORT_LOW:
+        case IDM_AI_EFFORT_MEDIUM:
+        case IDM_AI_EFFORT_HIGH:
+        case IDM_AI_EFFORT_EXTRA_HIGH:
+        case IDM_AI_EFFORT_MAX:
+            if (st) {
+                switch (LOWORD(wParam)) {
+                case IDM_AI_EFFORT_LOW: st->copilotEffort = AiCopilotEffort::Low; break;
+                case IDM_AI_EFFORT_HIGH: st->copilotEffort = AiCopilotEffort::High; break;
+                case IDM_AI_EFFORT_EXTRA_HIGH: st->copilotEffort = AiCopilotEffort::ExtraHigh; break;
+                case IDM_AI_EFFORT_MAX: st->copilotEffort = AiCopilotEffort::Max; break;
+                case IDM_AI_EFFORT_MEDIUM:
+                default: st->copilotEffort = AiCopilotEffort::Medium; break;
+                }
+                Ai_SavePrefs(st);
+                Ai_AppendLog(hwnd, Ai_FormatLocaleText(
+                    Ne_Ls(L"AI_LOG_EFFORT_CHANGED"),
+                    Ai_CopilotEffortName(st->copilotEffort)));
+                PostMessageW(hwnd, WM_AI_REOPEN_LEVEL_PRICING, 0, 0);
+            }
             return 0;
         case IDM_AI_SETTINGS:
             if (Ai_ShowBuildSettingsDialog(hwnd)) {
@@ -13777,6 +14596,11 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         }
         return 0;
     }
+    case WM_AI_REOPEN_LEVEL_PRICING: {
+        Ai_UpdateCopilotEffortMenu(hwnd);
+        Ai_ReopenCopilotLevelPricing(hwnd);
+        return 0;
+    }
     case WM_AI_COPILOT_AUTH_DONE: {
         if (st) {
             st->copilotSignedIn = wParam != 0;
@@ -13787,7 +14611,50 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             Ai_AppendLog(hwnd, st->copilotSignedIn
                 ? Ne_Ls(L"AI_LOG_COPILOT_LOGGED_IN")
                 : Ne_Ls(L"AI_LOG_COPILOT_LOGGED_OUT"));
+            if (st->copilotSignedIn)
+                Ai_StartCopilotModelRefresh(hwnd);
         }
+        return 0;
+    }
+    case WM_AI_COPILOT_MODELS_READY: {
+        auto* models = (std::vector<NeCopilotModel>*)lParam;
+        if (st && models) {
+            st->copilotModels = *models;
+
+            bool selectedFound = false;
+            for (const NeCopilotModel& model : st->copilotModels) {
+                if (_wcsicmp(model.id.c_str(), st->copilotModel.c_str()) == 0 ||
+                    _wcsicmp(model.name.c_str(), st->copilotModel.c_str()) == 0) {
+                    selectedFound = true;
+                    break;
+                }
+            }
+            if (!selectedFound && !st->copilotModels.empty()) {
+                const NeCopilotModel* preferred = NULL;
+                for (const NeCopilotModel& model : st->copilotModels) {
+                    if (_wcsicmp(model.id.c_str(), L"mai-code-2-flash") == 0) {
+                        preferred = &model;
+                        break;
+                    }
+                }
+                if (!preferred) {
+                    for (const NeCopilotModel& model : st->copilotModels) {
+                        if (_wcsicmp(model.id.c_str(), L"auto") == 0) {
+                            preferred = &model;
+                            break;
+                        }
+                    }
+                }
+                if (!preferred)
+                    preferred = &st->copilotModels.front();
+                st->copilotModel = preferred->id;
+            }
+            if (st->copilotModel.empty())
+                st->copilotModel = Ai_DefaultCopilotModelName();
+            Ai_SavePrefs(st);
+            Ai_RefreshUi(hwnd);
+        }
+        delete models;
         return 0;
     }
     case WM_AI_CLOUDMODELS_READY: {
@@ -14178,7 +15045,9 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             if (oldFont) SelectObject(hdc, oldFont);
             ReleaseDC(hwnd, hdc);
             mis->itemHeight = (rc.bottom - rc.top) + (d->isBar ? S(6) : S(8));
-            mis->itemWidth = (rc.right - rc.left) + (d->isBar ? S(20) : S(40)) + accelW;
+            mis->itemWidth = d->fixedWidth > 0
+                ? d->fixedWidth
+                : (rc.right - rc.left) + (d->isBar ? S(20) : S(40)) + accelW;
             return TRUE;
         }
         if (mis && mis->CtlID == IDC_AI_UNDO_HISTORY) {
@@ -14322,6 +15191,8 @@ void Ne_ShowAiWindow(HWND parent)
         if (st) Ai_ReconcileSignInState(st);   // pick up terminal signin/signout
         Ai_RefreshUi(s_hwndAiWindow);
         Ai_RefreshCloudModelsAsync(s_hwndAiWindow); // refresh cloud model list on reopen
+        if (st && st->provider == AiProvider::Copilot)
+            Ai_StartCopilotModelRefresh(s_hwndAiWindow);
         ShowWindow(s_hwndAiWindow, SW_SHOW);
         SetForegroundWindow(s_hwndAiWindow);
         if (HWND hInput = GetDlgItem(s_hwndAiWindow, IDC_AI_INPUT))

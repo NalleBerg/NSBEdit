@@ -197,6 +197,17 @@ FILES:
       owner-draw menu text shown by the AI window must present the visible label
       exactly as localized.
 
+  Copilot model, effort and pricing menu:
+    - Ai_BuildMenu exposes Copilot-specific Model and Cloud controls.
+    - Copilot models come from NeCopilot_ListModels(), sorted by display name.
+    - The Level/Pricing popup nests the Effort level radio submenu, a separator,
+      the selected effort/context line and the active effort pricing lines.
+    - Effort selection updates the in-place selected/pricing text and uses
+      an explicit "Close menu" row for final popup dismissal.
+    - Ai_MenuSetUniformWidth measures every owner-draw text row and sets one
+      fixed width for all entries in that popup, avoiding truncated localized
+      labels and dynamic pricing text.
+
   AI toolbar availability:
     - The AI button is a normal toolbar mode control; its visibility is governed
       only by the current rich/plain/code mode.

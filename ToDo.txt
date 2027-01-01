@@ -4,4 +4,6 @@ Operation log: remain an NSBEdit fix.
 Build retry flow: remain an NSBEdit fix.
 Verification: includes both Img-Viewer and NSBEdit runtime testing.
 
-Saerc in AI Op-log
+Search in AI Op-log
+
+Implement Copilot in the app
