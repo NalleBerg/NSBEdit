@@ -379,17 +379,6 @@ static HWND s_hwndAiWindow = NULL;
 
 static HFONT Ne_MakeDlgFont(HWND hwnd, bool bold);
 
-enum class NeBtnTone { Blue, Green, Red };
-
-struct NeDialogButtonSpec {
-    int id;
-    std::wstring text;
-    NeBtnTone tone;
-    const wchar_t* iconRes;
-    int width;
-    HICON hIconOverride = NULL;
-};
-
 struct NeDialogData {
     std::wstring title;
     std::wstring message;
@@ -3450,10 +3439,10 @@ static LRESULT CALLBACK Ne_DialogWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPA
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
-static int Ne_ShowChoiceDialog(HWND parent, const wchar_t* title, const std::wstring& message,
+int Ne_ShowChoiceDialog(HWND parent, const wchar_t* title, const std::wstring& message,
                                NeDialogButtonSpec* buttons, int buttonCount, int closeResult,
-                               HICON hMsgIcon = NULL, int autoCloseMs = 0,
-                               bool noActivate = false)
+                               HICON hMsgIcon, int autoCloseMs,
+                               bool noActivate)
 {
     if (buttonCount <= 0 || buttonCount > 3) return closeResult;
 

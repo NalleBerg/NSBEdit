@@ -41,6 +41,21 @@ bool Ne_ShowInputDialog(HWND parent, const wchar_t* title, const wchar_t* prompt
                         bool password = false,
                         bool useContinueButton = false);
 
+enum class NeBtnTone { Blue, Green, Red };
+struct NeDialogButtonSpec {
+    int id;
+    std::wstring text;
+    NeBtnTone tone;
+    const wchar_t* iconRes;
+    int width;
+    HICON hIconOverride = NULL;
+};
+int Ne_ShowChoiceDialog(HWND parent, const wchar_t* title,
+                        const std::wstring& message,
+                        NeDialogButtonSpec* buttons, int buttonCount,
+                        int closeResult, HICON hMsgIcon = NULL,
+                        int autoCloseMs = 0, bool noActivate = false);
+
 // Styled modal Yes/No confirmation (owner-draw buttons, DPI-aware).  Returns
 // true when the user chooses Yes.  Shared so other modules (e.g. the AI panel)
 // use the same look instead of a bare MessageBox.  Implemented in NSBEdit.cpp.

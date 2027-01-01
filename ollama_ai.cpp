@@ -78,6 +78,10 @@
 #define IDM_AI_SELECT_CLOUD_MODELS 1928
 #define IDM_AI_SETTINGS            1929
 #define IDM_AI_LOG_CLEAR          1930
+#define IDM_AI_PROVIDER_OLLAMA    1940
+#define IDM_AI_PROVIDER_COPILOT   1941
+#define IDM_AI_COPILOT_SIGN_IN    1942
+#define IDM_AI_COPILOT_SIGN_OUT   1943
 #define IDM_AI_LOG_COPY           1931
 #define IDM_AI_SEND               1932
 #define IDM_AI_ABOUT              1933
@@ -143,6 +147,7 @@ constexpr WORD kSystemArrowCursor = 32512;
 
 enum class AiBtnTone { Blue, Green, Red };
 enum class AiMenuRole { Suggest, Agent };
+enum class AiProvider { Ollama, Copilot };
 
 struct AiButtonSpec {
     int id = 0;
@@ -929,9 +934,11 @@ struct AiWindowState {
     std::wstring cloudModel;   // selected Ollama cloud model (served via the signed-in local daemon)
     std::wstring cloudApiKey;  // ollama.com API key (browser-free cloud sign-in); stored only in the local profile
     AiMenuRole role = AiMenuRole::Suggest;
+    AiProvider provider = AiProvider::Ollama;
     bool cloudMode = false;
     bool webSearch = false;   // when on, every send also searches the web (DuckDuckGo)
     bool signedIn = false;
+    bool copilotSignedIn = false;
     bool agentDevEnabled = false; // hidden ai_agent_dev gate; default 0, no visible behavior
     std::vector<AiAgentTranscriptTurn> agentTranscript;
     std::wstring agentActivityMarkdown;
@@ -1556,8 +1563,10 @@ static void Ai_SavePrefs(const AiWindowState* st)
     NeProfiles_SetStrSetting("ai.fallback", Ai_WideToUtf8(st->fallback));
     NeProfiles_SetStrSetting("ai.cloud_model", Ai_WideToUtf8(st->cloudModel));
     NeProfiles_SetIntSetting("ai.role", (int)st->role);
+    NeProfiles_SetIntSetting("ai.provider", (int)st->provider);
     NeProfiles_SetIntSetting("ai.cloud_mode", st->cloudMode ? 1 : 0);
     NeProfiles_SetIntSetting("ai.signed_in", st->signedIn ? 1 : 0);
+    NeProfiles_SetIntSetting("ai.copilot_signed_in", st->copilotSignedIn ? 1 : 0);
     NeProfiles_SetSecretSetting("ai.cloud_api_key", st->cloudApiKey);
     Ai_SaveHistory();
 }
@@ -1677,10 +1686,16 @@ static void Ai_LoadPrefs(AiWindowState* st)
     int mode = 0, signedIn = 0;
     NeProfiles_GetIntSetting("ai.cloud_mode", 0, mode);
     NeProfiles_GetIntSetting("ai.signed_in", 0, signedIn);
+    int copilotSignedIn = 0;
+    NeProfiles_GetIntSetting("ai.copilot_signed_in", 0, copilotSignedIn);
+    int provider = 0;
+    NeProfiles_GetIntSetting("ai.provider", 0, provider);
     int role = 0;
     NeProfiles_GetIntSetting("ai.role", 0, role);
+    st->provider = (provider == 1) ? AiProvider::Copilot : AiProvider::Ollama;
     st->cloudMode = (mode != 0);
     st->signedIn = (signedIn != 0);
+    st->copilotSignedIn = (copilotSignedIn != 0);
     int web = 0;
     NeProfiles_GetIntSetting("ai.web_search", 0, web);
     st->webSearch = (web != 0);
@@ -9200,6 +9215,9 @@ static std::vector<std::wstring> Ai_GetModelCandidates()
 static std::wstring Ai_CurrentModeLabel(const AiWindowState* st)
 {
     if (!st) return Ai_DefaultModelName() + L" " + Ne_Ls(L"AI_ROLE_SUGGEST");
+    if (st->provider == AiProvider::Copilot)
+        return std::wstring(L"GitHub Copilot") + L" " +
+            ((st->role == AiMenuRole::Suggest) ? Ne_Ls(L"AI_ROLE_SUGGEST") : Ne_Ls(L"AI_ROLE_AGENT"));
     if (st->cloudMode) {
         std::wstring label = st->cloudModel.empty() ? Ai_DefaultCloudModelName() : st->cloudModel;
         label += L" ";
@@ -10434,27 +10452,54 @@ static HMENU Ai_BuildMenu(const AiWindowState* st)
     HMENU hMenu = CreateMenu();
     HMENU hModel = CreatePopupMenu();
     HMENU hCloud = CreatePopupMenu();
+    HMENU hProvider = CreatePopupMenu();
     HMENU hLog = CreatePopupMenu();
     HMENU hHelp = CreatePopupMenu();
 
-    // Model selection is now one compact dialog instead of two rows per model.
-    Ai_AppendMenuOD(hModel, MF_STRING, IDM_AI_SELECT_LOCAL_MODELS,
-                    Ne_Ls(L"AI_MENU_LOCAL_MODELS"), false);
-    Ai_AppendMenuOD(hModel, MF_SEPARATOR, 0, NULL, false);
-    Ai_AppendMenuOD(hModel, MF_STRING, IDM_AI_CHECK_MODELS, Ne_Ls(L"MENU_AI_CHECK_MODELS"), false);
-    Ai_AppendMenuOD(hModel, MF_STRING, IDM_AI_MANAGE_MODELS, Ne_Ls(L"MENU_AI_MANAGE_MODELS"), false);
-    Ai_AppendMenuOD(hModel, MF_SEPARATOR, 0, NULL, false);
-    Ai_AppendMenuOD(hModel, MF_STRING, IDM_AI_SELECT_CLOUD_MODELS,
-                    Ne_Ls(L"AI_MENU_CLOUD_MODELS"), false);
+    Ai_AppendMenuOD(hProvider, MF_STRING, IDM_AI_PROVIDER_COPILOT,
+                    Ne_Ls(L"AI_PROVIDER_COPILOT"), false);
+    Ai_AppendMenuOD(hProvider, MF_STRING, IDM_AI_PROVIDER_OLLAMA,
+                    Ne_Ls(L"AI_PROVIDER_OLLAMA"), false);
+    if (st) {
+        CheckMenuItem(hProvider, IDM_AI_PROVIDER_OLLAMA,
+                      MF_BYCOMMAND | (st->provider == AiProvider::Ollama ? MF_CHECKED : MF_UNCHECKED));
+        CheckMenuItem(hProvider, IDM_AI_PROVIDER_COPILOT,
+                      MF_BYCOMMAND | (st->provider == AiProvider::Copilot ? MF_CHECKED : MF_UNCHECKED));
+    }
 
-    Ai_AppendMenuOD(hCloud, MF_STRING, IDM_AI_MODE_LOCAL, Ne_Ls(L"AI_MENU_LOCAL_ONLY"), false);
-    Ai_AppendMenuOD(hCloud, MF_STRING, IDM_AI_MODE_CLOUD, Ne_Ls(L"AI_MENU_CLOUD_SUBSCRIPTION"), false);
+    if (st && st->provider == AiProvider::Copilot) {
+        Ai_AppendMenuOD(hModel, MF_STRING | MF_GRAYED, 0,
+                        Ne_Ls(L"AI_COPILOT_NO_LOCAL_MODELS"), false);
+    } else {
+        Ai_AppendMenuOD(hModel, MF_STRING, IDM_AI_SELECT_LOCAL_MODELS,
+                        Ne_Ls(L"AI_MENU_LOCAL_MODELS"), false);
+        Ai_AppendMenuOD(hModel, MF_SEPARATOR, 0, NULL, false);
+        Ai_AppendMenuOD(hModel, MF_STRING, IDM_AI_CHECK_MODELS, Ne_Ls(L"MENU_AI_CHECK_MODELS"), false);
+        Ai_AppendMenuOD(hModel, MF_STRING, IDM_AI_MANAGE_MODELS, Ne_Ls(L"MENU_AI_MANAGE_MODELS"), false);
+        Ai_AppendMenuOD(hModel, MF_SEPARATOR, 0, NULL, false);
+        Ai_AppendMenuOD(hModel, MF_STRING, IDM_AI_SELECT_CLOUD_MODELS,
+                        Ne_Ls(L"AI_MENU_CLOUD_MODELS"), false);
+    }
+
+    Ai_AppendMenuOD(hCloud, MF_POPUP, (UINT_PTR)hProvider,
+                    Ne_Ls(L"AI_MENU_PROVIDER"), false);
     Ai_AppendMenuOD(hCloud, MF_SEPARATOR, 0, NULL, false);
-    Ai_AppendMenuOD(hCloud, MF_STRING, IDM_AI_SET_API_KEY, Ne_Ls(L"AI_MENU_ADD_API_KEY"), false);
-    Ai_AppendMenuOD(hCloud, MF_STRING, IDM_AI_SIGN_IN, Ne_Ls(L"AI_MENU_SIGN_IN"), false);
-    Ai_AppendMenuOD(hCloud, MF_STRING, IDM_AI_SIGN_OUT, Ne_Ls(L"AI_MENU_SIGN_OUT"), false);
-    Ai_AppendMenuOD(hCloud, MF_SEPARATOR, 0, NULL, false);
-    Ai_AppendMenuOD(hCloud, MF_STRING, IDM_AI_OPEN_PROVIDER, Ne_Ls(L"AI_MENU_OPEN_PROVIDER"), false);
+
+    if (st && st->provider == AiProvider::Copilot) {
+        Ai_AppendMenuOD(hCloud, MF_STRING,
+                        st->copilotSignedIn ? IDM_AI_COPILOT_SIGN_OUT : IDM_AI_COPILOT_SIGN_IN,
+                        Ne_Ls(st->copilotSignedIn ? L"AI_COPILOT_LOG_OUT" : L"AI_COPILOT_LOG_IN"),
+                        false);
+    } else {
+        Ai_AppendMenuOD(hCloud, MF_STRING, IDM_AI_MODE_LOCAL, Ne_Ls(L"AI_MENU_LOCAL_ONLY"), false);
+        Ai_AppendMenuOD(hCloud, MF_STRING, IDM_AI_MODE_CLOUD, Ne_Ls(L"AI_MENU_CLOUD_SUBSCRIPTION"), false);
+        Ai_AppendMenuOD(hCloud, MF_SEPARATOR, 0, NULL, false);
+        Ai_AppendMenuOD(hCloud, MF_STRING, IDM_AI_SET_API_KEY, Ne_Ls(L"AI_MENU_ADD_API_KEY"), false);
+        Ai_AppendMenuOD(hCloud, MF_STRING, IDM_AI_SIGN_IN, Ne_Ls(L"AI_MENU_SIGN_IN"), false);
+        Ai_AppendMenuOD(hCloud, MF_STRING, IDM_AI_SIGN_OUT, Ne_Ls(L"AI_MENU_SIGN_OUT"), false);
+        Ai_AppendMenuOD(hCloud, MF_SEPARATOR, 0, NULL, false);
+        Ai_AppendMenuOD(hCloud, MF_STRING, IDM_AI_OPEN_PROVIDER, Ne_Ls(L"AI_MENU_OPEN_PROVIDER"), false);
+    }
 
     Ai_AppendMenuOD(hLog, MF_STRING, IDM_AI_SEND, Ne_Ls(L"AI_MENU_SEND_PROMPT"), false);
     Ai_AppendMenuOD(hLog, MF_STRING, IDM_AI_LOG_CLEAR, Ne_Ls(L"AI_MENU_CLEAR_LOG"), false);
@@ -12316,6 +12361,25 @@ static void Ai_DoSend(HWND hwnd)
     }
     if (prompt.empty() && st->pendingImages.empty()) return;
 
+    if (st->provider == AiProvider::Copilot && !st->copilotSignedIn) {
+        NeDialogButtonSpec buttons[2] = {
+            { IDNO,  Ne_Ls(L"BTN_CANCEL"), NeBtnTone::Red, IDI_INFORMATION, 0 },
+            { IDYES, Ne_Ls(L"AI_COPILOT_LOG_IN"), NeBtnTone::Green, IDI_INFORMATION, 0 },
+        };
+        int choice = Ne_ShowChoiceDialog(hwnd,
+                                         Ne_Ls(L"AI_COPILOT_LOGIN_TITLE"),
+                                         Ne_Ls(L"AI_COPILOT_LOGIN_MSG"),
+                                         buttons, 2, IDNO);
+        if (choice == IDYES) {
+            Ai_AppendLog(hwnd, Ne_Ls(L"AI_LOG_COPILOT_SIGN_IN_NOT_READY"));
+        }
+        return;
+    }
+    if (st->provider == AiProvider::Copilot) {
+        Ai_AppendLog(hwnd, Ne_Ls(L"AI_LOG_COPILOT_NOT_CONNECTED"));
+        return;
+    }
+
     // Each user-issued query gets a fresh replay-recovery allowance. Internal
     // Agent loop sends reuse the existing loop state and must not reset it.
     if (st->role == AiMenuRole::Agent) {
@@ -13315,6 +13379,7 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             const AiModelMenuItem* modelItem = Ai_FindModelMenuItem((UINT)LOWORD(wParam));
             if (modelItem && st) {
                 st->role = modelItem->role;
+                st->provider = AiProvider::Ollama;
                 st->cloudMode = modelItem->isCloud;
                 if (modelItem->isCloud) {
                     st->cloudModel = modelItem->model;
@@ -13341,8 +13406,38 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                 Ai_RefreshUi(hwnd);
             }
             return 0;
+        case IDM_AI_PROVIDER_OLLAMA:
+            if (st) {
+                st->provider = AiProvider::Ollama;
+                Ai_SavePrefs(st);
+                Ai_RefreshUi(hwnd);
+                Ai_AppendLog(hwnd, Ne_Ls(L"AI_LOG_PROVIDER_OLLAMA"));
+            }
+            return 0;
+        case IDM_AI_COPILOT_SIGN_IN:
+            if (st) {
+                Ai_AppendLog(hwnd, Ne_Ls(L"AI_LOG_COPILOT_SIGN_IN_NOT_READY"));
+            }
+            return 0;
+        case IDM_AI_COPILOT_SIGN_OUT:
+            if (st) {
+                st->copilotSignedIn = false;
+                Ai_SavePrefs(st);
+                Ai_RefreshUi(hwnd);
+                Ai_AppendLog(hwnd, Ne_Ls(L"AI_LOG_COPILOT_LOGGED_OUT"));
+            }
+            return 0;
+        case IDM_AI_PROVIDER_COPILOT:
+            if (st) {
+                st->provider = AiProvider::Copilot;
+                Ai_SavePrefs(st);
+                Ai_RefreshUi(hwnd);
+                Ai_AppendLog(hwnd, Ne_Ls(L"AI_LOG_PROVIDER_COPILOT"));
+            }
+            return 0;
         case IDM_AI_MODE_LOCAL:
             if (st) {
+                st->provider = AiProvider::Ollama;
                 st->cloudMode = false;
                 Ai_SavePrefs(st);
                 Ai_RefreshUi(hwnd);
@@ -13351,6 +13446,7 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             return 0;
         case IDM_AI_MODE_CLOUD:
             if (st) {
+                st->provider = AiProvider::Ollama;
                 st->cloudMode = true;
                 Ai_SavePrefs(st);
                 Ai_RefreshUi(hwnd);
