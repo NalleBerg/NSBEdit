@@ -31,6 +31,9 @@ Live model discovery:
 - Exchange the GitHub CLI token for a Copilot session token.
 - GET <apiEndpoint>/models with Copilot editor/plugin headers.
 - Parse id/name/vendor/discount/tier/max-context fields.
+- Merge live model metadata with the complete official 2027 Copilot catalog.
+- Do not expose internal search/compaction entries: require a picker category
+  or a known public catalog model before adding the live entry.
 - Return sorted case-insensitive model names.
 - Use curated fallback models when GitHub login, session exchange or network
   model discovery is unavailable.

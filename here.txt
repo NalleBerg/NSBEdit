@@ -3,7 +3,26 @@ Written: 2026-12-30
 Repository: NalleBerg/NSBEdit
 Branch: main
 
-CURRENT ACHIEVEMENT 2027-01-01
+CURRENT ACHIEVEMENT 2027-01-02
+- Release version: 2027.01.02.09 (beta), Edition 5 ß III.
+- Copilot model discovery now merges live account metadata with the complete
+  official 2027 Copilot catalog, including GPT, Claude, Gemini, MAI, Kimi and
+  Grok model families. Live entries replace matching catalog metadata while
+  internal search/compaction models without picker category are excluded.
+- The model picker has an always-visible vertical scrollbar and enough viewport
+  height for the expanded model inventory.
+- Copilot fallback discovery no longer presents only the old 11-model set.
+- Chat transport is implemented behind NeCopilot_AskStream; normal, map and
+  reduce sends route to Copilot when Copilot is selected.
+- Pasted PNG images are sent as Copilot image_url multimodal content and bypass
+  Ollama-only vision installer/description branches.
+- Remaining work: runtime-test text and image sends, verify Copilot SSE/model
+  response shape, then implement STEP 2.3 conversation history and STEP 2.5
+  Agent workflow integration.
+- Next implementation step: runtime validate Copilot text/image sends, then
+  add conversation-history replay and provider-aware Agent loop routing.
+
+PREVIOUS ACHIEVEMENT 2027-01-01
 - Release version: 2027.01.01.15 (beta), Edition 5 ß III.
 - Copilot chat transport is added behind NeCopilot_AskStream with GitHub CLI
   session exchange, Copilot chat/completions HTTPS streaming and the existing

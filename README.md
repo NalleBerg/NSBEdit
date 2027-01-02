@@ -3,7 +3,7 @@
 
 # NSBEdit
 
-A lightweight, standalone RTF notepad and programming editor for Windows. **v2027.01.01.15 — Edition 5 ß III**
+A lightweight, standalone RTF notepad and programming editor for Windows. **v2027.01.02.09 — Edition 5 ß III**
 
 
 ## Download
@@ -12,7 +12,7 @@ Just grab **[NSBEdit.exe](NSBEdit.exe)** — no installer, no extra files, no de
 
 ## Features
 
-- **Copilot provider foundation (v2027.01.01.15)** — the AI Cloud menu separates Ollama and GitHub Copilot providers, persists the active provider and presents provider-specific login/model controls. GitHub login uses GitHub CLI/browser authorization, credentials remain encrypted through the existing database/DPAPI/AES secret infrastructure, and live Copilot model discovery provides sorted model names, discounts, tiers and context sizes. The Level/Pricing popup includes Effort Level choices and live selected/pricing details with a uniform width measured from the longest visible localized text. Normal text sends route through Copilot streaming, and pasted PNG images are included in the Copilot multimodal chat payload. The About/Credits dialog credits GitHub Copilot, GitHub CLI and Microsoft/MAI. Runtime text/image verification remains the next test milestone.
+- **Copilot provider and model catalog (v2027.01.02.09)** — the Copilot picker now merges live account models with the complete official 2027 catalog across GPT, Claude, Gemini, MAI, Kimi and Grok families. Internal search/compaction models are excluded, and the picker has a visible custom scrollbar plus a larger viewport. Normal text, map/reduce and pasted PNG image sends route through the Copilot HTTPS transport when selected. Runtime text/image verification remains the next test milestone. the AI Cloud menu separates Ollama and GitHub Copilot providers, persists the active provider and presents provider-specific login/model controls. GitHub login uses GitHub CLI/browser authorization, credentials remain encrypted through the existing database/DPAPI/AES secret infrastructure, and live Copilot model discovery provides sorted model names, discounts, tiers and context sizes. The Level/Pricing popup includes Effort Level choices and live selected/pricing details with a uniform width measured from the longest visible localized text. Normal text sends route through Copilot streaming, and pasted PNG images are included in the Copilot multimodal chat payload. The About/Credits dialog credits GitHub Copilot, GitHub CLI and Microsoft/MAI. Runtime text/image verification remains the next test milestone.
 
 - **Edition 5 ß III — complete custom FilePicker (v2026.12.31.15)** — Save As now provides the same advanced custom layout as Open, including folder navigation, preview, metadata, filters, scrollbar, right-click actions and existing-file overwrite confirmation. Open and Save As filter popup teardown is crash-safe, and Folder/Open/Save As restore NSBEdit owner focus after accept or cancel. The About dialog identifies Edition 5 ß III and includes a localized 9pt bold New Year's release line.
 

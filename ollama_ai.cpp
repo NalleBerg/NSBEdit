@@ -10435,13 +10435,13 @@ static LRESULT CALLBACK Ai_ModelPickerWndProc(HWND hwnd, UINT msg, WPARAM wParam
         st->hList = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"",
             WS_CHILD | WS_VISIBLE | LVS_REPORT | LVS_SINGLESEL |
             LVS_SHOWSELALWAYS | LVS_NOCOLUMNHEADER | LVS_NOSORTHEADER | WS_VSCROLL,
-            pad, S(44), lvNeededW, S(280), hwnd,
+            pad, S(44), lvNeededW, S(420), hwnd,
             (HMENU)(UINT_PTR)100, GetModuleHandleW(NULL), NULL);
         SendMessageW(st->hList, LVM_SETEXTENDEDLISTVIEWSTYLE, 0,
                      LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES);
         if (st->hFont)
             SendMessageW(st->hList, WM_SETFONT, (WPARAM)st->hFont, TRUE);
-        st->hScroll = msb_attach(st->hList, MSB_VERTICAL);
+        st->hScroll = msb_attach(st->hList, MSB_VERTICAL | MSB_NOHIDE);
         st->hScrollH = msb_attach(st->hList, MSB_HORIZONTAL);
 
         LVCOLUMNW col = {};
@@ -10506,8 +10506,10 @@ static LRESULT CALLBACK Ai_ModelPickerWndProc(HWND hwnd, UINT msg, WPARAM wParam
             ListView_SetItemState(st->hList, initialIndex,
                                   LVIS_SELECTED | LVIS_FOCUSED,
                                   LVIS_SELECTED | LVIS_FOCUSED);
+        if (st->hScroll) msb_sync(st->hScroll);
+        if (st->hScrollH) msb_sync(st->hScrollH);
 
-        int btnY = S(334);
+        int btnY = S(478);
         int okW = st->dd->buttons[0].width;
         int cancelW = st->dd->buttons[1].width;
         int gap = S(10);
@@ -10873,7 +10875,7 @@ static void Ai_ShowModelPickerDialog(HWND parent, bool cloudOnly)
     const int lvNeededW = totalColW +
                           GetSystemMetrics(SM_CXVSCROLL) + lvHBorder;
     const int clientW = lvNeededW + S(24);
-    RECT wr = { 0, 0, clientW, S(380) };
+    RECT wr = { 0, 0, clientW, S(560) };
     AdjustWindowRectEx(&wr, WS_POPUP | WS_CAPTION | WS_SYSMENU, FALSE,
                        WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE);
     const int winW = wr.right - wr.left;

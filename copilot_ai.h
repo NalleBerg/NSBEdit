@@ -18,6 +18,7 @@ struct NeCopilotModel {
     int discountPercent = 0;
     std::wstring tier;
     unsigned long long maxTokens = 0;
+    std::wstring pickerCategory;
 };
 
 // Reuse the GitHub CLI login already present on the Windows account.

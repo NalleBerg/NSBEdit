@@ -114,6 +114,11 @@ STEP 1.5: Curl integration for Copilot requests
 STEP 2.1: Add Copilot to model selector
   File: NSBEdit.cpp (AI window)
   Purpose: Add "GitHub Copilot" option to model picker
+  Status: MODEL HANDLING COMPLETED 2027-01-02
+    - Live and catalog model names are merged and sorted.
+    - Model metadata includes vendor, discount, tier and context size.
+    - The visible picker excludes internal search/compaction models.
+    - The model dialog has a larger viewport and always-visible scrollbar.
   Changes:
     - In the AI window model dropdown/picker, add new section: "GitHub Copilot"
     - List Copilot models separately (gpt-4, gpt-3.5-turbo, etc.)

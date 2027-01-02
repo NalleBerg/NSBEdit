@@ -1,5 +1,12 @@
 # Changelog
 
+## v2027.01.02.09 (Edition 5 ß III — Complete Copilot model handling) - 02.01.2027 09:04
+- **The complete 2027 Copilot catalog is available.** Live account metadata is merged with the official GPT, Claude, Gemini, MAI, Kimi and Grok model families.
+- **Internal models are filtered out.** Search, trajectory and compaction models without a public picker category are excluded from the visible model picker.
+- **Model discovery remains live.** Account-policy and server-provided metadata replace matching catalog entries while unavailable/retired entries are not treated as selected choices.
+- **The model picker has a larger, visible scroll viewport.** A 420-pixel ListView height and always-visible MyStyle vertical scrollbar expose the full inventory.
+- **Copilot text and image transport remains included.** Runtime text/image verification is required before marking the next Copilot milestone complete.
+
 ## v2027.01.01.15 (Edition 5 ß III — Copilot model and pricing UI) - 01.01.2027 15:00
 - **Live Copilot model discovery is integrated.** The Copilot model picker loads sorted live models and falls back to a curated list when session/model discovery is unavailable.
 - **Model metadata is shown.** Copilot entries include discount, tier and human-readable context size information.

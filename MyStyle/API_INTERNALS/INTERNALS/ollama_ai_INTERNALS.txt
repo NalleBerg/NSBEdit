@@ -200,6 +200,9 @@ FILES:
   Copilot model, effort and pricing menu:
     - Ai_BuildMenu exposes Copilot-specific Model and Cloud controls.
     - Copilot models come from NeCopilot_ListModels(), sorted by display name.
+    - Live /models entries merge with the official Copilot catalog. Models that
+      are not public catalog entries and have no model_picker_category are
+      excluded from the visible picker.
     - The Level/Pricing popup nests the Effort level radio submenu, a separator,
       the selected effort/context line and the active effort pricing lines.
     - Effort selection updates the in-place selected/pricing text and uses

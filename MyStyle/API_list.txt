@@ -765,6 +765,9 @@
                                                 NeCopilot_AskStream also provides Copilot
                                                 chat/completions SSE streaming and PNG
                                                 image_url multimodal payload support.
+                                                /models live entries merge with the complete
+                                                2027 public catalog and exclude internal
+                                                search/compaction entries.
                                                 See API_INTERNALS\API\copilot_ai_API.txt
                                                 and API_INTERNALS\INTERNALS\ollama_ai_INTERNALS.txt.
 

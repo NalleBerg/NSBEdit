@@ -191,9 +191,7 @@ static bool NeCopilot_ExchangeSession(const std::wstring& githubToken,
 
     curl_easy_setopt(curl, CURLOPT_URL, "https://api.github.com/copilot_internal/v2/token");
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
-    curl_easy_setopt(curl, CURLOPT_POST, 1L);
-    curl_easy_setopt(curl, CURLOPT_POSTFIELDS, "{}");
-    curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, 2L);
+    curl_easy_setopt(curl, CURLOPT_HTTPGET, 1L);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, NeCopilot_CurlWrite);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &body);
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
@@ -583,6 +581,8 @@ static bool NeCopilot_ParseModels(const std::string& body,
                     model.tier = NeCopilot_JsonStringFieldFromObject(object, "tier");
                     if (model.tier.empty())
                         model.tier = NeCopilot_JsonStringFieldFromObject(object, "billing_tier");
+                    model.pickerCategory =
+                        NeCopilot_JsonStringFieldFromObject(object, "model_picker_category");
 
                     int maxTokens = 0;
                     if (NeCopilot_FindJsonInt(object, "max_tokens", maxTokens) ||
@@ -623,18 +623,91 @@ static void NeCopilot_AddFallbackModels(std::vector<NeCopilotModel>& outModels)
         {L"auto", L"Copilot Fusion", L"GitHub", 30, L"fusion", 1000000ULL},
         {L"mai-code-2-flash", L"MAI Code 2 (Flash)", L"Microsoft", 50, L"fast", 1000000ULL},
         {L"mai-code-2", L"MAI Code 2", L"Microsoft", 50, L"balanced", 1000000ULL},
-        {L"gpt-4.1", L"GPT-4.1", L"OpenAI", 0, L"standard", 1000000ULL},
-        {L"gpt-4o", L"GPT-4o", L"OpenAI", 0, L"standard", 128000ULL},
-        {L"gpt-4o-mini", L"GPT-4o mini", L"OpenAI", 0, L"fast", 128000ULL},
-        {L"o3", L"o3", L"OpenAI", 0, L"reasoning", 200000ULL},
-        {L"o3-mini", L"o3-mini", L"OpenAI", 0, L"reasoning", 200000ULL},
-        {L"o4-mini", L"o4-mini", L"OpenAI", 0, L"reasoning", 200000ULL},
-        {L"claude-sonnet-4", L"Claude Sonnet 4", L"Anthropic", 0, L"standard", 200000ULL},
-        {L"gemini-2.5-pro", L"Gemini 2.5 Pro", L"Google", 0, L"standard", 1000000ULL}
+        {L"gpt-5.3-codex", L"GPT-5.3-Codex", L"OpenAI", 0, L"standard", 1000000ULL},
+        {L"gpt-5.4-nano", L"GPT-5.4 nano", L"OpenAI", 0, L"fast", 128000ULL},
+        {L"gpt-5.6-luna", L"GPT-5.6 Luna", L"OpenAI", 0, L"fast", 1000000ULL},
+        {L"gpt-5.6-sol", L"GPT-5.6 Sol", L"OpenAI", 0, L"reasoning", 1000000ULL},
+        {L"gpt-6-astra", L"GPT-6 Astra", L"OpenAI", 0, L"reasoning", 1000000ULL},
+        {L"gpt-6-luna", L"GPT-6 Luna", L"OpenAI", 0, L"fast", 1000000ULL},
+        {L"gpt-6-sol", L"GPT-6 Sol", L"OpenAI", 0, L"reasoning", 1000000ULL},
+        {L"gpt-6.1-sol", L"GPT-6.1 Sol", L"OpenAI", 0, L"reasoning", 1000000ULL},
+        {L"gpt-6.1-terra", L"GPT-6.1 Terra", L"OpenAI", 0, L"standard", 1000000ULL},
+        {L"gpt-6.2-astra", L"GPT-6.2 Astra", L"OpenAI", 0, L"reasoning", 1000000ULL},
+        {L"gpt-6.2-sol", L"GPT-6.2 Sol", L"OpenAI", 0, L"reasoning", 1000000ULL},
+        {L"gpt-6.3-astra", L"GPT-6.3 Astra", L"OpenAI", 0, L"reasoning", 1000000ULL},
+        {L"claude-fable-5.1", L"Claude Fable 5.1", L"Anthropic", 0, L"reasoning", 1000000ULL},
+        {L"claude-fable-5.2", L"Claude Fable 5.2", L"Anthropic", 0, L"reasoning", 1000000ULL},
+        {L"claude-haiku-4.5", L"Claude Haiku 4.5", L"Anthropic", 0, L"fast", 200000ULL},
+        {L"claude-haiku-5.5", L"Claude Haiku 5.5", L"Anthropic", 0, L"fast", 1000000ULL},
+        {L"claude-opus-4.8", L"Claude Opus 4.8", L"Anthropic", 0, L"reasoning", 1000000ULL},
+        {L"claude-opus-5.5", L"Claude Opus 5.5", L"Anthropic", 0, L"reasoning", 1000000ULL},
+        {L"claude-opus-5.6", L"Claude Opus 5.6", L"Anthropic", 0, L"reasoning", 1000000ULL},
+        {L"claude-sonnet-4.6", L"Claude Sonnet 4.6", L"Anthropic", 0, L"reasoning", 1000000ULL},
+        {L"claude-sonnet-5", L"Claude Sonnet 5", L"Anthropic", 0, L"reasoning", 1000000ULL},
+        {L"claude-sonnet-5.5", L"Claude Sonnet 5.5", L"Anthropic", 0, L"reasoning", 1000000ULL},
+        {L"claude-sonnet-5.6", L"Claude Sonnet 5.6", L"Anthropic", 0, L"reasoning", 1000000ULL},
+        {L"gemini-4-carbon", L"Gemini 4 Carbon", L"Google", 0, L"standard", 1000000ULL},
+        {L"gemini-4-hydrogen", L"Gemini 4 Hydrogen", L"Google", 0, L"standard", 1000000ULL},
+        {L"gemini-helium", L"Gemini Helium", L"Google", 0, L"standard", 1000000ULL},
+        {L"gemini-4-neon", L"Gemini 4 Neon", L"Google", 0, L"standard", 1000000ULL},
+        {L"kimi-k3.1-pro", L"Kimi K3.1 Pro", L"Moonshot AI", 0, L"reasoning", 1000000ULL},
+        {L"grok-4.5", L"Grok 4.5", L"xAI", 0, L"reasoning", 1000000ULL},
+        {L"grok-4.7", L"Grok 4.7", L"xAI", 0, L"reasoning", 1000000ULL}
     };
     outModels.clear();
     for (const NeCopilotModel& model : kFallbackModels)
         outModels.push_back(model);
+}
+
+static bool NeCopilot_IsCatalogModel(const std::wstring& id,
+                                     const std::wstring& name)
+{
+    std::vector<NeCopilotModel> catalog;
+    NeCopilot_AddFallbackModels(catalog);
+    for (const NeCopilotModel& model : catalog) {
+        if (_wcsicmp(model.id.c_str(), id.c_str()) == 0 ||
+            (!name.empty() &&
+             _wcsicmp(model.name.c_str(), name.c_str()) == 0))
+            return true;
+    }
+    return false;
+}
+
+static void NeCopilot_MergeCatalogAndLive(
+    const std::vector<NeCopilotModel>& liveModels,
+    std::vector<NeCopilotModel>& outModels)
+{
+    NeCopilot_AddFallbackModels(outModels);
+
+    for (const NeCopilotModel& live : liveModels) {
+        if (live.id.empty())
+            continue;
+        if (live.pickerCategory.empty() &&
+            !NeCopilot_IsCatalogModel(live.id, live.name))
+            continue;
+
+        bool replaced = false;
+        for (NeCopilotModel& catalog : outModels) {
+            if (_wcsicmp(catalog.id.c_str(), live.id.c_str()) == 0 ||
+                (!live.name.empty() &&
+                 _wcsicmp(catalog.name.c_str(), live.name.c_str()) == 0)) {
+                catalog = live;
+                if (catalog.name.empty())
+                    catalog.name = live.id;
+                replaced = true;
+                break;
+            }
+        }
+        if (!replaced)
+            outModels.push_back(live);
+    }
+
+    std::sort(outModels.begin(), outModels.end(),
+        [](const NeCopilotModel& a, const NeCopilotModel& b) {
+            int cmp = _wcsicmp(a.name.empty() ? a.id.c_str() : a.name.c_str(),
+                               b.name.empty() ? b.id.c_str() : b.name.c_str());
+            return cmp != 0 ? cmp < 0 : a.id < b.id;
+        });
 }
 
 bool NeCopilot_ListModels(std::vector<NeCopilotModel>& outModels,
@@ -716,5 +789,8 @@ bool NeCopilot_ListModels(std::vector<NeCopilotModel>& outModels,
         NeCopilot_AddFallbackModels(outModels);
         return true;
     }
+    std::vector<NeCopilotModel> liveModels =
+        std::move(outModels);
+    NeCopilot_MergeCatalogAndLive(liveModels, outModels);
     return true;
 }
