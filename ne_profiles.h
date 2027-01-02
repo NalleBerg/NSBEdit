@@ -49,11 +49,31 @@ bool NeProfiles_SetSecretSetting(const char* key, const std::wstring& value);
 
 // ── AI answer history (conversation persistence for the AI window) ────────────
 // One stored conversation turn: the user's prompt and the raw markdown reply.
-struct NeAiAnswerRow { std::wstring prompt; std::wstring replyMd; std::vector<std::string> images; };
+struct NeAiAnswerRow {
+    std::wstring prompt;
+    std::wstring replyMd;
+    std::vector<std::string> images;
+    std::wstring provider;
+};
 bool NeProfiles_AiAnswersAppend(const std::wstring& prompt, const std::wstring& replyMd,
-                                const std::vector<std::string>& images = std::vector<std::string>());
+                                const std::vector<std::string>& images = std::vector<std::string>(),
+                                const std::wstring& provider = L"ollama");
 bool NeProfiles_AiAnswersLoad(std::vector<NeAiAnswerRow>& out);
 bool NeProfiles_AiAnswersClear();
+
+// Release/change tracking shared by the editor and Agent Git workflows.
+// These keys distinguish changes since the last changelog update from changes
+// since the last pushed commit.
+bool NeProfiles_GetReleaseChanges(std::wstring& sinceChangelog,
+                                  std::wstring& sinceCommit);
+bool NeProfiles_SetReleaseChanges(const std::wstring& sinceChangelog,
+                                  const std::wstring& sinceCommit);
+bool NeProfiles_AppendReleaseChange(bool toChangelog,
+                                    bool toCommit,
+                                    const std::wstring& text);
+bool NeProfiles_MarkChangesChangelog(const std::wstring& version);
+bool NeProfiles_MarkChangesCommit(const std::wstring& version);
+bool NeProfiles_ExportReleaseChangesFile(const std::wstring& path);
 
 // True when running from the installed Program Files layout.
 // False for portable mode (db next to exe) or in-memory fallback.

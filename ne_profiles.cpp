@@ -202,6 +202,7 @@ bool NeProfiles_Init()
         "  prompt     TEXT    NOT NULL DEFAULT '',"
         "  reply_md   TEXT    NOT NULL DEFAULT '',"
         "  images     TEXT    NOT NULL DEFAULT '',"
+        "  provider   TEXT    NOT NULL DEFAULT 'ollama',"
         "  created    INTEGER NOT NULL DEFAULT 0"
         ");"
         // Agent edit undo-store foundation (Phase 2, Step 7).
@@ -283,6 +284,12 @@ bool NeProfiles_Init()
     // Migration: add images column to ai_answers (ignored if already exists).
     sqlite3_exec(s_db,
         "ALTER TABLE ai_answers ADD COLUMN images TEXT NOT NULL DEFAULT ''",
+        NULL, NULL, NULL);
+    sqlite3_exec(s_db,
+        "ALTER TABLE ai_answers ADD COLUMN provider TEXT NOT NULL DEFAULT 'ollama'",
+        NULL, NULL, NULL);
+    sqlite3_exec(s_db,
+        "UPDATE ai_answers SET provider='ollama' WHERE provider='' OR provider IS NULL",
         NULL, NULL, NULL);
     return true;
 }
@@ -371,7 +378,8 @@ bool NeProfiles_SetStrSetting(const char* key, const std::string& value)
 
 // ── AI answer history (conversation persistence for the AI window) ────────────
 bool NeProfiles_AiAnswersAppend(const std::wstring& prompt, const std::wstring& replyMd,
-                                const std::vector<std::string>& images)
+                                const std::vector<std::string>& images,
+                                const std::wstring& provider)
 {
     if (!s_db) return false;
     // Next sort_order = current max + 1 (keeps insertion order stable).
@@ -386,7 +394,7 @@ bool NeProfiles_AiAnswersAppend(const std::wstring& prompt, const std::wstring& 
     }
     sqlite3_stmt* stmt = nullptr;
     if (sqlite3_prepare_v2(s_db,
-        "INSERT INTO ai_answers(sort_order,prompt,reply_md,images,created) VALUES(?,?,?,?,?)",
+        "INSERT INTO ai_answers(sort_order,prompt,reply_md,images,provider,created) VALUES(?,?,?,?,?,?)",
         -1, &stmt, nullptr) != SQLITE_OK)
         return false;
     std::string p = Np_W2U(prompt);
@@ -397,11 +405,13 @@ bool NeProfiles_AiAnswersAppend(const std::wstring& prompt, const std::wstring& 
         if (i) img += '\n';
         img += images[i];
     }
+    std::string providerUtf8 = Np_W2U(provider.empty() ? L"ollama" : provider);
     sqlite3_bind_int (stmt, 1, nextOrder);
     sqlite3_bind_text(stmt, 2, p.c_str(), -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(stmt, 3, r.c_str(), -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(stmt, 4, img.c_str(), -1, SQLITE_TRANSIENT);
-    sqlite3_bind_int64(stmt, 5, (int64_t)time(nullptr));
+    sqlite3_bind_text(stmt, 5, providerUtf8.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int64(stmt, 6, (int64_t)time(nullptr));
     bool ok = (sqlite3_step(stmt) == SQLITE_DONE);
     sqlite3_finalize(stmt);
     return ok;
@@ -413,7 +423,7 @@ bool NeProfiles_AiAnswersLoad(std::vector<NeAiAnswerRow>& out)
     if (!s_db) return false;
     sqlite3_stmt* stmt = nullptr;
     if (sqlite3_prepare_v2(s_db,
-        "SELECT prompt, reply_md, images FROM ai_answers ORDER BY sort_order, id",
+        "SELECT prompt, reply_md, images, provider FROM ai_answers ORDER BY sort_order, id",
         -1, &stmt, nullptr) != SQLITE_OK)
         return false;
     while (sqlite3_step(stmt) == SQLITE_ROW) {
@@ -421,8 +431,10 @@ bool NeProfiles_AiAnswersLoad(std::vector<NeAiAnswerRow>& out)
         const char* p = (const char*)sqlite3_column_text(stmt, 0);
         const char* r = (const char*)sqlite3_column_text(stmt, 1);
         const char* g = (const char*)sqlite3_column_text(stmt, 2);
+        const char* v = (const char*)sqlite3_column_text(stmt, 3);
         row.prompt  = p ? Np_U2W(p) : L"";
         row.replyMd = r ? Np_U2W(r) : L"";
+        row.provider = v ? Np_U2W(v) : L"ollama";
         if (g && *g) {
             std::string all = g;
             size_t start = 0;
@@ -445,6 +457,114 @@ bool NeProfiles_AiAnswersClear()
 {
     if (!s_db) return false;
     return sqlite3_exec(s_db, "DELETE FROM ai_answers", NULL, NULL, NULL) == SQLITE_OK;
+}
+
+bool NeProfiles_GetReleaseChanges(std::wstring& sinceChangelog,
+                                  std::wstring& sinceCommit)
+{
+    sinceChangelog.clear();
+    sinceCommit.clear();
+    std::string changelog;
+    std::string commit;
+    NeProfiles_GetStrSetting("release.changes_since_changelog", "", changelog);
+    NeProfiles_GetStrSetting("release.changes_since_commit", "", commit);
+    sinceChangelog = changelog.empty() ? L"" : Np_U2W(changelog.c_str());
+    sinceCommit = commit.empty() ? L"" : Np_U2W(commit.c_str());
+    return true;
+}
+
+bool NeProfiles_SetReleaseChanges(const std::wstring& sinceChangelog,
+                                  const std::wstring& sinceCommit)
+{
+    std::string changelog = Np_W2U(sinceChangelog);
+    std::string commit = Np_W2U(sinceCommit);
+    bool ok = NeProfiles_SetStrSetting("release.changes_since_changelog", changelog);
+    ok = NeProfiles_SetStrSetting("release.changes_since_commit", commit) && ok;
+    return ok;
+}
+
+bool NeProfiles_AppendReleaseChange(bool toChangelog,
+                                    bool toCommit,
+                                    const std::wstring& text)
+{
+    if (text.empty()) return true;
+    std::wstring changelog;
+    std::wstring commit;
+    NeProfiles_GetReleaseChanges(changelog, commit);
+    if (toChangelog) {
+        if (!changelog.empty() && changelog.back() != L'\n')
+            changelog += L"\n";
+        changelog += text;
+        if (!changelog.empty() && changelog.back() != L'\n')
+            changelog += L"\n";
+    }
+    if (toCommit) {
+        if (!commit.empty() && commit.back() != L'\n')
+            commit += L"\n";
+        commit += text;
+        if (!commit.empty() && commit.back() != L'\n')
+            commit += L"\n";
+    }
+    return NeProfiles_SetReleaseChanges(changelog, commit);
+}
+
+bool NeProfiles_MarkChangesChangelog(const std::wstring& version)
+{
+    bool ok = NeProfiles_SetStrSetting("release.changes_since_changelog", "");
+    std::string utf8Version = Np_W2U(version);
+    ok = NeProfiles_SetStrSetting("release.last_changelog_version",
+                                  utf8Version) && ok;
+    return ok;
+}
+
+bool NeProfiles_MarkChangesCommit(const std::wstring& version)
+{
+    bool ok = NeProfiles_SetStrSetting("release.changes_since_commit", "");
+    std::string utf8Version = Np_W2U(version);
+    ok = NeProfiles_SetStrSetting("release.last_commit_version",
+                                  utf8Version) && ok;
+    return ok;
+}
+
+bool NeProfiles_ExportReleaseChangesFile(const std::wstring& path)
+{
+    if (path.empty()) return false;
+    std::wstring changelog;
+    std::wstring commit;
+    NeProfiles_GetReleaseChanges(changelog, commit);
+
+    std::wstring text =
+        L"Changes since changelog:\n"
+        L"-----------------------\n";
+    text += changelog.empty() ? L"(none)\n" : changelog;
+    text += L"\nChanges since commit:\n"
+            L"--------------------\n";
+    text += commit.empty() ? L"(none)\n" : commit;
+    text += L"\n";
+
+    std::wstring crlf;
+    crlf.reserve(text.size());
+    for (wchar_t c : text) {
+        if (c == L'\n') crlf += L"\r\n";
+        else crlf += c;
+    }
+
+    int len = WideCharToMultiByte(CP_UTF8, 0, crlf.c_str(),
+                                  (int)crlf.size(), NULL, 0, NULL, NULL);
+    if (len <= 0) return false;
+    std::string utf8((size_t)len, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, crlf.c_str(),
+                        (int)crlf.size(), utf8.data(), len, NULL, NULL);
+
+    HANDLE hf = CreateFileW(path.c_str(), GENERIC_WRITE,
+                            0, NULL, CREATE_ALWAYS,
+                            FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hf == INVALID_HANDLE_VALUE) return false;
+    DWORD written = 0;
+    BOOL ok = WriteFile(hf, utf8.data(), (DWORD)utf8.size(),
+                        &written, NULL);
+    CloseHandle(hf);
+    return ok && written == utf8.size();
 }
 
 

@@ -1,5 +1,6 @@
 #include "ollama_ai.h"
 #include "NSBEdit.h"
+#include "ne_version.h"
 #include "copy_ai_code.h"
 #include "ai_markdown_helper.h"
 
@@ -877,6 +878,7 @@ struct AiConversationTurn {
     std::wstring prompt;
     std::wstring replyMd;
     std::vector<std::string> images;
+    bool copilot = false;
 };
 
 enum class AiAgentTranscriptKind {
@@ -1380,6 +1382,7 @@ struct AiSendWorkItem {
     std::wstring model;
     std::wstring fallback;
     bool copilot = false;
+    std::vector<NeCopilotChatMessage> copilotHistory;
     std::wstring prompt;
     std::wstring visionQuery;
     int answerStart = 0;
@@ -1481,6 +1484,23 @@ static std::wstring Ai_GetExeDir()
     if (!slash) return {};
     *(slash + 1) = L'\0';
     return exePath;
+}
+
+static std::wstring Ai_GetChangesExportPath()
+{
+    int64_t pid = NeProjects_GetActiveId();
+    NeProject project;
+    if (pid && NeProjects_GetById(pid, project) &&
+        !project.rootPath.empty()) {
+        std::wstring path = project.rootPath;
+        if (!path.empty() && path.back() != L'\\' && path.back() != L'/')
+            path += L"\\";
+        path += L"changes.txt";
+        return path;
+    }
+    std::wstring dir = Ai_GetExeDir();
+    return dir.empty() ? std::wstring(L"changes.txt")
+                       : dir + L"changes.txt";
 }
 
 static void Ai_RefreshUi(HWND hwnd);
@@ -2576,6 +2596,8 @@ static std::wstring Ai_AgentGitPush(HWND hwnd,
     if (!Ai_RunGitCommand(info.rootPath, L"push origin HEAD", output, &exitCode) || exitCode != 0)
         return L"[git_push] [tool_error] git push failed" +
                (output.empty() ? L"" : L"\r\n" + output) + taskWarning;
+    NeProfiles_MarkChangesCommit(NE_VERSION);
+    NeProfiles_ExportReleaseChangesFile(Ai_GetChangesExportPath());
     std::wstring commitOutput;
     DWORD commitExit = 0;
     Ai_RunGitCommand(info.rootPath,
@@ -2657,6 +2679,9 @@ static std::wstring Ai_AgentDeleteFile(HWND hwnd, AiWindowState* st,
 
     NsbAi_DeleteInMemoryFile(fullPath);
     Ai_RefreshUndoHistory(hwnd);
+    NeProfiles_AppendReleaseChange(true, true,
+                                   L"- Deleted " + relPath);
+    NeProfiles_ExportReleaseChangesFile(Ai_GetChangesExportPath());
     return L"[delete_file] moved to Recycle Bin: " + relPath;
 }
 
@@ -4674,8 +4699,10 @@ static bool Ai_CommitLiveReply(HWND hwnd)
         ? st->liveReply
         : st->agentActivityMarkdown + L"\r\n\r\n" + st->liveReply;
     turn.images  = st->lastImages;
+    turn.copilot = st->provider == AiProvider::Copilot;
     st->conversation.push_back(turn);
-    if (!NeProfiles_AiAnswersAppend(st->lastPrompt, turn.replyMd, st->lastImages))
+    if (!NeProfiles_AiAnswersAppend(st->lastPrompt, turn.replyMd, st->lastImages,
+                                    turn.copilot ? L"copilot" : L"ollama"))
         Ai_AppendLog(hwnd, L"[AI] conversation turn could not be saved to the database");
     st->liveTypingFinalRendered = true;
     st->agentActivityMarkdown.clear();
@@ -6416,6 +6443,46 @@ static void Ai_StartSendWorker(HWND hwnd, std::wstring prompt, std::wstring visi
     AiWindowState* state = (AiWindowState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     work.cloudSignedIn = state && state->signedIn;
     work.copilot = state && state->provider == AiProvider::Copilot;
+    if (work.copilot && state) {
+        const size_t kMaxHistoryTurns = 12;
+        const size_t kMaxHistoryChars = 48000;
+        size_t start = state->conversation.size() > kMaxHistoryTurns
+            ? state->conversation.size() - kMaxHistoryTurns
+            : 0;
+        size_t usedChars = 0;
+        for (size_t i = start; i < state->conversation.size(); ++i) {
+            const AiConversationTurn& turn = state->conversation[i];
+            if (turn.copilot != work.copilot)
+                continue;
+            std::wstring promptText = turn.prompt;
+            std::wstring replyText = turn.replyMd;
+            if (promptText.size() + replyText.size() + usedChars >
+                kMaxHistoryChars) {
+                size_t remaining = kMaxHistoryChars > usedChars
+                    ? kMaxHistoryChars - usedChars
+                    : 0;
+                if (remaining < 256)
+                    break;
+                if (promptText.size() > remaining / 3)
+                    promptText.resize(remaining / 3);
+                remaining -= promptText.size();
+                if (replyText.size() > remaining)
+                    replyText.resize(remaining);
+            }
+            if (!promptText.empty()) {
+                work.copilotHistory.push_back({
+                    L"user", std::move(promptText)
+                });
+                usedChars += promptText.size();
+            }
+            if (!replyText.empty()) {
+                work.copilotHistory.push_back({
+                    L"assistant", std::move(replyText)
+                });
+                usedChars += replyText.size();
+            }
+        }
+    }
 
     std::thread([work = std::move(work)]() mutable {
         auto* result = new AiSendResult();
@@ -6434,7 +6501,8 @@ static void Ai_StartSendWorker(HWND hwnd, std::wstring prompt, std::wstring visi
                     (NeCopilotChunkFn)onChunk;
                 return NeCopilot_AskStream(selectedModel, selectedPrompt,
                                            context, copilotChunk,
-                                           reply, error, images);
+                                           reply, error, images,
+                                           work.copilotHistory);
             }
             return NeAiClient_AskOllamaStream(selectedModel, selectedPrompt,
                                               context, onChunk, reply,
@@ -6548,7 +6616,8 @@ static void Ai_StartSendWorker(HWND hwnd, std::wstring prompt, std::wstring visi
                     std::wstring partReply, partErr;
                     bool partOk = work.copilot
                         ? NeCopilot_AskStream(work.model, work.mapChunks[i],
-                                              NULL, NULL, partReply, partErr)
+                                              NULL, NULL, partReply, partErr,
+                                              {}, {})
                         : NeAiClient_AskOllama(work.model, work.mapChunks[i],
                                                partReply, partErr, kBatchCtx);
                     if (partOk) {
@@ -6609,7 +6678,8 @@ static void Ai_StartSendWorker(HWND hwnd, std::wstring prompt, std::wstring visi
                 std::wstring rr, re;
                 bool rrOk = work.copilot
                     ? NeCopilot_AskStream(work.model, reducePrompt,
-                                          NULL, NULL, rr, re)
+                                          NULL, NULL, rr, re,
+                                          {}, work.copilotHistory)
                     : NeAiClient_AskOllama(work.model, reducePrompt,
                                            rr, re, kBatchCtx);
                 if (rrOk && !rr.empty()) {
@@ -8965,6 +9035,9 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
             st->notesWriteContent = content;
             st->notesWriteUpdated = true;
             NsbAi_SyncOpenNotesTab(content);
+            NeProfiles_AppendReleaseChange(true, true,
+                                           L"- Updated AI-notes.txt");
+            NeProfiles_ExportReleaseChangesFile(Ai_GetChangesExportPath());
             Ai_OperationLogAppend(hwnd,
                 L"Memory write: AI-notes.txt updated\r\n" +
                 (content.empty() ? L"(empty file)" : content));
@@ -9005,6 +9078,9 @@ static void Ai_RunAgentLoopTurn(HWND hwnd, AiWindowState* st,
                 info.gitPushPolicy = gitPushPolicy;
             if (NeProjects_SetInfo(info)) {
                 AiNotes_SyncBuildSettings(info);
+                NeProfiles_AppendReleaseChange(true, true,
+                                               L"- Updated project build settings");
+                NeProfiles_ExportReleaseChangesFile(Ai_GetChangesExportPath());
                 result = L"[update_build_settings] project build settings updated";
             } else {
                 result = L"[tool_error] project build settings update failed";
@@ -12478,6 +12554,10 @@ static std::wstring Ai_AgentApplyEdit(HWND hwnd, AiWindowState* st,
     }
     if (!NsbAi_ApplyInMemoryEdit(fullPath, content))
         return L"[tool_error] could not apply edit to in-memory tab";
+    std::wstring changeText =
+        (creatingFile ? L"- Created " : L"- Updated ") + relPath;
+    NeProfiles_AppendReleaseChange(true, true, changeText);
+    NeProfiles_ExportReleaseChangesFile(Ai_GetChangesExportPath());
     int64_t taskProjectId = NeProjects_GetActiveId();
     bool taskRecorded = true;
     if (taskProjectId > 0) {
@@ -13991,6 +14071,7 @@ static LRESULT CALLBACK Ai_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                     turn.prompt  = r.prompt;
                     turn.replyMd = r.replyMd;
                     turn.images  = r.images;
+                    turn.copilot = (_wcsicmp(r.provider.c_str(), L"copilot") == 0);
                     st->conversation.push_back(std::move(turn));
                 }
                 Ai_RenderConversation(hwnd);

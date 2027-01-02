@@ -186,6 +186,7 @@ enum class NeEncoding {
 #define IDM_SAVE_TO_FTP     133   // File menu: "Save to FTP..."
 #define IDM_PREVIEW_FTP     134   // File/FTP menu + toolbar: "Preview online."
 #define IDM_PREFS           135   // Edit menu: Preferences
+#define IDM_RELEASE_CHANGES 147   // Help menu: Release changes tracker
 #define IDM_FTP_CLOSE_CONN  136   // FTP menu: "Close connection" (picker dialog)
 #define IDM_RECENT_BASE      900   // Recent files: 900..909 (max 10)
 #define IDM_RECENT_MAX        10
@@ -386,7 +387,7 @@ struct NeDialogData {
     int result = IDCANCEL;
     int closeResult = IDCANCEL;
     int buttonCount = 0;
-    NeDialogButtonSpec buttons[4];
+    NeDialogButtonSpec buttons[8];
     HICON hMsgIcon = NULL;
     HFONT hDlgFont = NULL;
     int autoCloseMs = 0;
@@ -12748,6 +12749,8 @@ static void Ne_BuildMainMenu(HWND hwnd)
     Ne_AppendMenuOD(hHelp, MF_STRING,    IDM_SHORTCUTS, Ls(L"MENU_SHORTCUTS"));
     Ne_AppendMenuOD(hHelp, MF_STRING,    IDM_REGEX_GUIDE, Ls(L"MENU_REGEX_GUIDE"));
     Ne_AppendMenuOD(hHelp, MF_SEPARATOR, 0,             NULL);
+    Ne_AppendMenuOD(hHelp, MF_STRING,    IDM_RELEASE_CHANGES, Ls(L"MENU_RELEASE_CHANGES"));
+    Ne_AppendMenuOD(hHelp, MF_SEPARATOR, 0,             NULL);
     Ne_AppendMenuOD(hHelp, MF_STRING,    IDM_CHECK_UPDATE, Ls(L"MENU_CHECK_UPDATE"));
     Ne_AppendMenuOD(hHelp, MF_SEPARATOR, 0,             NULL);
     Ne_AppendMenuOD(hHelp, MF_STRING,    IDM_ABOUT,     Ls(L"MENU_ABOUT"));
@@ -13640,7 +13643,252 @@ static void Ne_RebuildProjectMenu(HWND hwnd)
     }
 }
 
-static void ShowNsbCreditsDialog(HWND parent); // forward declaration
+struct NeReleaseChangesDialogState {
+    HWND hChangelog = NULL;
+    HWND hCommit = NULL;
+    HMSB hChangelogScroll = NULL;
+    HMSB hCommitScroll = NULL;
+    HFONT hFont = NULL;
+    NeDialogData dd;
+};
+
+static std::wstring Ne_GetChangesExportPath()
+{
+    int64_t pid = NeProjects_GetActiveId();
+    NeProject project;
+    if (pid && NeProjects_GetById(pid, project) && !project.rootPath.empty()) {
+        std::wstring path = project.rootPath;
+        if (!path.empty() && path.back() != L'\\' && path.back() != L'/')
+            path += L"\\";
+        path += L"changes.txt";
+        return path;
+    }
+    wchar_t exePath[MAX_PATH] = {};
+    if (!GetModuleFileNameW(NULL, exePath, MAX_PATH))
+        return L"changes.txt";
+    wchar_t* slash = wcsrchr(exePath, L'\\');
+    if (slash) *(slash + 1) = L'\0';
+    return std::wstring(exePath) + L"changes.txt";
+}
+
+static std::wstring Ne_GetMultilineText(HWND hEdit)
+{
+    if (!hEdit) return L"";
+    int len = GetWindowTextLengthW(hEdit);
+    if (len <= 0) return L"";
+    std::wstring text((size_t)len + 1, L'\0');
+    int copied = GetWindowTextW(hEdit, text.data(), len + 1);
+    text.resize(std::max(0, copied));
+    return text;
+}
+
+static bool Ne_SaveReleaseChangesDialog(HWND hwnd,
+                                        NeReleaseChangesDialogState* st)
+{
+    if (!st) return false;
+    std::wstring changelog = Ne_GetMultilineText(st->hChangelog);
+    std::wstring commit = Ne_GetMultilineText(st->hCommit);
+    bool ok = NeProfiles_SetReleaseChanges(changelog, commit);
+    if (ok)
+        ok = NeProfiles_ExportReleaseChangesFile(
+            Ne_GetChangesExportPath());
+    return ok;
+}
+
+static LRESULT CALLBACK NeReleaseChangesWndProc(HWND hwnd, UINT msg,
+                                                WPARAM wParam, LPARAM lParam)
+{
+    NeReleaseChangesDialogState* st =
+        (NeReleaseChangesDialogState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    switch (msg) {
+    case WM_CREATE: {
+        auto* cs = (CREATESTRUCTW*)lParam;
+        st = (NeReleaseChangesDialogState*)cs->lpCreateParams;
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)st);
+        if (!st) return -1;
+        st->hFont = Ne_MakeDlgFont(hwnd, false);
+        RECT rc = {}; GetClientRect(hwnd, &rc);
+        const int P = S(14);
+        const int BTN_H = S(34);
+        const int gap = S(10);
+        const int colW = (rc.right - 3 * P) / 2;
+        const int editY = S(38);
+        const int editH = rc.bottom - editY - BTN_H - S(28);
+
+        HWND hLabel1 = CreateWindowExW(0, L"STATIC",
+            Ls(L"CHANGES_SINCE_CHANGELOG"), WS_CHILD | WS_VISIBLE,
+            P, S(10), colW, S(22), hwnd, (HMENU)4099,
+            GetModuleHandleW(NULL), NULL);
+        HWND hLabel2 = CreateWindowExW(0, L"STATIC",
+            Ls(L"CHANGES_SINCE_COMMIT"), WS_CHILD | WS_VISIBLE,
+            P + colW + P, S(10), colW, S(22), hwnd,
+            (HMENU)4100, GetModuleHandleW(NULL), NULL);
+        if (hLabel1 && st->hFont) SendMessageW(hLabel1, WM_SETFONT,
+                                               (WPARAM)st->hFont, TRUE);
+        if (hLabel2 && st->hFont) SendMessageW(hLabel2, WM_SETFONT,
+                                               (WPARAM)st->hFont, TRUE);
+
+        LoadLibraryW(L"Msftedit.dll");
+        st->hChangelog = CreateWindowExW(WS_EX_CLIENTEDGE, L"RICHEDIT50W", L"",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_MULTILINE |
+            ES_AUTOVSCROLL | ES_NOHIDESEL | WS_VSCROLL,
+            P, editY, colW, editH, hwnd, (HMENU)4101,
+            GetModuleHandleW(NULL), NULL);
+        st->hCommit = CreateWindowExW(WS_EX_CLIENTEDGE, L"RICHEDIT50W", L"",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_MULTILINE |
+            ES_AUTOVSCROLL | ES_NOHIDESEL | WS_VSCROLL,
+            P + colW + P, editY, colW, editH, hwnd, (HMENU)4102,
+            GetModuleHandleW(NULL), NULL);
+
+        for (HWND hEdit : { st->hChangelog, st->hCommit }) {
+            if (!hEdit) continue;
+            if (st->hFont) SendMessageW(hEdit, WM_SETFONT,
+                                        (WPARAM)st->hFont, TRUE);
+            SendMessageW(hEdit, EM_SETTARGETDEVICE, 0, 0);
+        }
+        if (st->hChangelog) st->hChangelogScroll =
+            msb_attach(st->hChangelog, MSB_VERTICAL | MSB_NOHIDE);
+        if (st->hCommit) st->hCommitScroll =
+            msb_attach(st->hCommit, MSB_VERTICAL | MSB_NOHIDE);
+
+        std::wstring changelog;
+        std::wstring commit;
+        NeProfiles_GetReleaseChanges(changelog, commit);
+        if (st->hChangelog) SetWindowTextW(st->hChangelog, changelog.c_str());
+        if (st->hCommit) SetWindowTextW(st->hCommit, commit.c_str());
+
+        st->dd.buttonCount = 5;
+        st->dd.buttons[0] = { 4103, Ls(L"BTN_SAVE"), NeBtnTone::Green,
+                              IDI_INFORMATION, Ne_MeasureButtonWidth(Ls(L"BTN_SAVE")) };
+        st->dd.buttons[1] = { 4104, Ls(L"CHANGES_COPY_COMMIT"), NeBtnTone::Blue,
+                              IDI_INFORMATION, Ne_MeasureButtonWidth(Ls(L"CHANGES_COPY_COMMIT")) };
+        st->dd.buttons[2] = { 4105, Ls(L"CHANGES_MARK_COMMIT"), NeBtnTone::Blue,
+                              IDI_INFORMATION, Ne_MeasureButtonWidth(Ls(L"CHANGES_MARK_COMMIT")) };
+        st->dd.buttons[3] = { 4106, Ls(L"CHANGES_MARK_CHANGELOG"), NeBtnTone::Blue,
+                              IDI_INFORMATION, Ne_MeasureButtonWidth(Ls(L"CHANGES_MARK_CHANGELOG")) };
+        st->dd.buttons[4] = { IDCANCEL, Ls(L"BTN_CLOSE"), NeBtnTone::Red,
+                              IDI_ERROR, Ne_MeasureButtonWidth(Ls(L"BTN_CLOSE")) };
+
+        int total = 0;
+        for (int i = 0; i < st->dd.buttonCount; ++i)
+            total += st->dd.buttons[i].width + (i ? gap : 0);
+        int bx = (rc.right - total) / 2;
+        int by = rc.bottom - BTN_H - P;
+        for (int i = 0; i < st->dd.buttonCount; ++i) {
+            HWND hBtn = CreateWindowExW(0, L"BUTTON",
+                st->dd.buttons[i].text.c_str(),
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+                bx, by, st->dd.buttons[i].width, BTN_H, hwnd,
+                (HMENU)(UINT_PTR)st->dd.buttons[i].id,
+                GetModuleHandleW(NULL), NULL);
+            if (hBtn && st->hFont)
+                SendMessageW(hBtn, WM_SETFONT, (WPARAM)st->hFont, TRUE);
+            bx += st->dd.buttons[i].width + gap;
+        }
+        return 0;
+    }
+    case WM_SIZE: {
+        if (!st) break;
+        RECT rc = {}; GetClientRect(hwnd, &rc);
+        const int P = S(14);
+        const int BTN_H = S(34);
+        const int gap = S(10);
+        const int colW = (rc.right - 3 * P) / 2;
+        const int editY = S(38);
+        const int editH = std::max(S(120),
+                                   (int)(rc.bottom - editY - BTN_H - S(28)));
+        HWND hLabel1 = GetDlgItem(hwnd, 4099);
+        HWND hLabel2 = GetDlgItem(hwnd, 4100);
+        if (hLabel1)
+            SetWindowPos(hLabel1, NULL, P, S(10),
+                         colW, S(22),
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+        if (hLabel2)
+            SetWindowPos(hLabel2, NULL, P + colW + P, S(10),
+                         colW, S(22),
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+        if (st->hChangelog)
+            SetWindowPos(st->hChangelog, NULL, P, editY,
+                         colW, editH, SWP_NOZORDER | SWP_NOACTIVATE);
+        if (st->hCommit)
+            SetWindowPos(st->hCommit, NULL, P + colW + P, editY,
+                         colW, editH, SWP_NOZORDER | SWP_NOACTIVATE);
+
+        int total = 0;
+        for (int i = 0; i < st->dd.buttonCount; ++i)
+            total += st->dd.buttons[i].width + (i ? gap : 0);
+        int bx = (rc.right - total) / 2;
+        int by = rc.bottom - BTN_H - P;
+        for (int i = 0; i < st->dd.buttonCount; ++i) {
+            HWND hBtn = GetDlgItem(hwnd, st->dd.buttons[i].id);
+            if (hBtn)
+                SetWindowPos(hBtn, NULL, bx, by,
+                             st->dd.buttons[i].width, BTN_H,
+                             SWP_NOZORDER | SWP_NOACTIVATE);
+            bx += st->dd.buttons[i].width + gap;
+        }
+        if (st->hChangelogScroll) msb_reposition(st->hChangelogScroll);
+        if (st->hCommitScroll) msb_reposition(st->hCommitScroll);
+        return 0;
+    }
+    case WM_COMMAND:
+        if (!st) break;
+        switch (LOWORD(wParam)) {
+        case 4103:
+            Ne_SaveReleaseChangesDialog(hwnd, st);
+            return 0;
+        case 4104: {
+            std::wstring commit = Ne_GetMultilineText(st->hCommit);
+            if (!commit.empty())
+                NsbAi_CopyApprovalDiff(hwnd, commit);
+            return 0;
+        }
+        case 4105: {
+            std::wstring commit = Ne_GetMultilineText(st->hCommit);
+            if (!commit.empty())
+                NsbAi_CopyApprovalDiff(hwnd, commit);
+            NeProfiles_MarkChangesCommit(NE_VERSION);
+            NeProfiles_SetReleaseChanges(
+                Ne_GetMultilineText(st->hChangelog), L"");
+            if (st->hCommit) SetWindowTextW(st->hCommit, L"");
+            NeProfiles_ExportReleaseChangesFile(
+                Ne_GetChangesExportPath());
+            return 0;
+        }
+        case 4106:
+            NeProfiles_MarkChangesChangelog(NE_VERSION);
+            NeProfiles_SetReleaseChanges(
+                L"", Ne_GetMultilineText(st->hCommit));
+            if (st->hChangelog) SetWindowTextW(st->hChangelog, L"");
+            NeProfiles_ExportReleaseChangesFile(
+                Ne_GetChangesExportPath());
+            return 0;
+        case IDCANCEL:
+            Ne_SaveReleaseChangesDialog(hwnd, st);
+            DestroyWindow(hwnd);
+            return 0;
+        }
+        break;
+    case WM_DRAWITEM: {
+        DRAWITEMSTRUCT* dis = (DRAWITEMSTRUCT*)lParam;
+        if (dis && st && dis->CtlType == ODT_BUTTON) {
+            Ne_DrawDialogButton(dis, &st->dd);
+            return TRUE;
+        }
+        break;
+    }
+    case WM_DESTROY:
+        if (st) {
+            if (st->hChangelogScroll) msb_detach(st->hChangelogScroll);
+            if (st->hCommitScroll) msb_detach(st->hCommitScroll);
+            if (st->hFont) DeleteObject(st->hFont);
+        }
+        break;
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+static void Ne_ShowReleaseChangesDialog(HWND parent);
+static void ShowNsbCreditsDialog(HWND parent);
 
 static LRESULT CALLBACK NsbAboutWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
@@ -16144,6 +16392,50 @@ static std::wstring Ne_ShowFtpBrowserSave(HWND parent, int64_t profileId,
     return d.pendingSaveRemotePath; // empty = cancelled
 }
 
+static void Ne_ShowReleaseChangesDialog(HWND parent)
+{
+    HINSTANCE hi = GetModuleHandleW(NULL);
+    WNDCLASSW wc = {};
+    wc.lpfnWndProc = NeReleaseChangesWndProc;
+    wc.hInstance = hi;
+    wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
+    wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
+    wc.lpszClassName = L"NsbReleaseChangesClass";
+    if (!GetClassInfoW(hi, wc.lpszClassName, &wc))
+        RegisterClassW(&wc);
+
+    RECT pr = {};
+    if (parent && IsWindow(parent)) GetWindowRect(parent, &pr);
+    RECT wr = { 0, 0, S(760), S(560) };
+    AdjustWindowRectEx(&wr, WS_POPUP | WS_CAPTION | WS_SYSMENU,
+                       FALSE, WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE);
+    int winW = wr.right - wr.left;
+    int winH = wr.bottom - wr.top;
+    int x = (pr.left + pr.right - winW) / 2;
+    int y = (pr.top + pr.bottom - winH) / 2;
+    if (y < S(20)) y = S(20);
+
+    NeReleaseChangesDialogState st = {};
+    HWND dlg = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE,
+        wc.lpszClassName, Ls(L"CHANGES_TITLE"),
+        WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_SIZEBOX,
+        x, y, winW, winH, parent, NULL, hi, &st);
+    if (!dlg) return;
+    EnableWindow(parent, FALSE);
+    ShowWindow(dlg, SW_SHOW);
+    UpdateWindow(dlg);
+    SetForegroundWindow(dlg);
+    MSG msg = {};
+    while (IsWindow(dlg) && GetMessageW(&msg, NULL, 0, 0)) {
+        if (!IsDialogMessageW(dlg, &msg)) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    EnableWindow(parent, TRUE);
+    SetForegroundWindow(parent);
+}
+
 static void ShowNsbCreditsDialog(HWND parent)
 {
     HINSTANCE hi = GetModuleHandleW(NULL);
@@ -17904,6 +18196,11 @@ static LRESULT CALLBACK Ne_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                          Ls(L"REGEX_GUIDE_SEARCH"),
                          Ls(L"REGEX_GUIDE_CLEAR"),
                          Ls(L"BTN_CLOSE")); return 0; }
+        if (wmId == IDM_RELEASE_CHANGES) {
+            HWND helpParent = (LPARAM)lParam ? (HWND)lParam : hwnd;
+            Ne_ShowReleaseChangesDialog(helpParent);
+            return 0;
+        }
         if (wmId == IDM_ABOUT)       { HWND helpParent = (LPARAM)lParam ? (HWND)lParam : hwnd; ShowNsbAboutDialog(helpParent); return 0; }
         // ── Project menu ──────────────────────────────────────────────────────
         if (wmId == IDM_PROJECT_ADD) {

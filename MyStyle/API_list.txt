@@ -1563,6 +1563,13 @@
                                                 NeProfiles_IsInstalled() — true when running
                                                 from the installed Program Files layout; used
                                                 by session restore to gate the feature.
+                                                NeProfiles_GetReleaseChanges/SetReleaseChanges/
+                                                AppendReleaseChange/MarkChangesChangelog/
+                                                MarkChangesCommit/ExportReleaseChangesFile
+                                                maintain the built-in Help->Changes buffers.
+                                                apply_edit, delete_file, update_notes,
+                                                update_build_settings and successful git_push
+                                                append or clear the two changelog/commit buffers.
 
   API_INTERNALS\INTERNALS\system_INTERNALS.txt  Overall install/runtime/database system note —
                                                 executable-location DB selection, USB-to-AppData

@@ -323,7 +323,8 @@ bool NeCopilot_AskStream(const std::wstring& model,
                          NeCopilotChunkFn onChunk,
                          std::wstring& outReply,
                          std::wstring& outError,
-                         const std::vector<std::string>& images)
+                         const std::vector<std::string>& images,
+                         const std::vector<NeCopilotChatMessage>& history)
 {
     outReply.clear();
     outError.clear();
@@ -355,6 +356,22 @@ bool NeCopilot_AskStream(const std::wstring& model,
     std::string body =
         "{\"model\":\"" + NeCopilot_EscapeJson(modelId) +
         "\",\"messages\":[";
+
+    bool firstMessage = true;
+    for (const NeCopilotChatMessage& message : history) {
+        if (message.role.empty() || message.content.empty())
+            continue;
+        if (!firstMessage)
+            body += ",";
+        body += "{\"role\":\"" + NeCopilot_EscapeJson(message.role) +
+                "\",\"content\":\"" +
+                NeCopilot_EscapeJson(message.content) +
+                "\"}";
+        firstMessage = false;
+    }
+
+    if (!firstMessage)
+        body += ",";
     if (images.empty()) {
         body += "{\"role\":\"user\",\"content\":\"" +
                 NeCopilot_EscapeJson(prompt) +
@@ -370,8 +387,7 @@ bool NeCopilot_AskStream(const std::wstring& model,
                     image +
                     "\"}}";
         }
-        body += "]";
-        body += "}";
+        body += "]}";
     }
     body += "],\"stream\":true}";
 

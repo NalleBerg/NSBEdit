@@ -221,6 +221,25 @@ FILES:
       as image_url content parts. Copilot sends bypass Ollama-only vision
       installer, describer and model-vision branches.
 
+  Copilot conversation history:
+    - AiConversationTurn has a copilot/provider tag. NeProfiles_AiAnswersAppend
+      stores that tag in ai_answers.provider and load restores it.
+    - Ai_StartSendWorker copies at most 12 same-provider turns and 48,000 wide
+      characters into work.copilotHistory.
+    - NeCopilot_AskStream emits those entries as user/assistant messages before
+      the current prompt, preventing Ollama/Copilot context mixing.
+
+  Release changes tracker:
+    - Help -> Changes opens a two-column SQLite-backed edit dialog.
+    - One buffer is changes since changelog; one is changes since commit.
+    - Successful apply_edit, delete_file, update_notes and
+      update_build_settings append to both buffers.
+    - A successful git push clears the since-commit buffer.
+    - Mark changelog clears only the changelog buffer.
+    - Mark commit copies/clears the commit buffer and exports changes.txt
+      beside the active project or executable, for compatibility with existing
+      changelog/commit workflows.
+
   AI toolbar availability:
     - The AI button is a normal toolbar mode control; its visibility is governed
       only by the current rich/plain/code mode.

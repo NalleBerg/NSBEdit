@@ -153,6 +153,13 @@ STEP 2.2: Message sending through Copilot
 STEP 2.3: Conversation history with Copilot
   File: NSBEdit.cpp, copilot_ai.cpp
   Purpose: Maintain message history for Copilot context
+  Status: IMPLEMENTED 2027-01-02
+    - Provider-tagged conversation turns persist in ai_answers.
+    - Copilot send workers include the latest same-provider prompt/answer turns
+      in the chat/completions messages array.
+    - History is bounded to 12 turns and 48,000 wide characters before send.
+    - Ollama history remains provider-isolated and unchanged.
+    - Runtime multi-turn, restart-resume and provider-switch tests remain pending.
   Details:
     - Build messages array: [ {role: "user", content: "..."}, {role: "assistant", content: "..."}, ... ]
     - For each new prompt, include full history up to max context size

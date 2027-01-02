@@ -5,6 +5,23 @@ Branch: main
 
 CURRENT ACHIEVEMENT 2027-01-02
 - Release version: 2027.01.02.09 (beta), Edition 5 ß III.
+- A built-in Changes tracker is available under Help -> Changes.
+- It maintains separate SQLite-backed since-changelog and since-commit buffers.
+- Successful Agent apply_edit, delete_file, update_notes and update_build_settings
+  actions append entries to both buffers.
+- Successful git_push clears only the since-commit buffer.
+- Mark changelog clears only the changelog buffer.
+- Copy commit text and export changes.txt are built into the dialog.
+- A built-in Changes dialog is available under Help -> Changes.
+- It stores two SQLite-backed buffers: changes since changelog and changes since
+  commit. Mark commit clears only the commit buffer; Mark changelog clears only
+  the changelog buffer.
+- Successful Agent apply_edit, delete_file, update_notes and update_build_settings
+  actions append entries to both buffers.
+- Successful git push clears the commit-since buffer for the project.
+- The active project exports changes.txt beside its project root; portable/no-project
+  mode exports changes.txt beside NSBEdit.exe.
+- The dialog can save/edit text, copy commit text, mark commit/changelog and close.
 - Copilot model discovery now merges live account metadata with the complete
   official 2027 Copilot catalog, including GPT, Claude, Gemini, MAI, Kimi and
   Grok model families. Live entries replace matching catalog metadata while

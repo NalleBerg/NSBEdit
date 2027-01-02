@@ -45,3 +45,7 @@ Chat streaming:
 - Pasted PNG images use image_url content parts with data:image/png;base64 URLs.
 - The caller supplies a void/context chunk callback matching the NSBEdit answer
   stream shape.
+- NeCopilotChatMessage history entries are emitted as role/content messages
+  before the final current user message.
+- The AI window supplies only same-provider bounded history: 12 turns and
+  48,000 wide characters maximum.

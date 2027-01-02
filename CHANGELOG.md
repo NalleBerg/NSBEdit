@@ -1,6 +1,9 @@
 # Changelog
 
 ## v2027.01.02.09 (Edition 5 ß III — Complete Copilot model handling) - 02.01.2027 09:04
+- **Built-in Changes tracker is added.** Help -> Changes opens two persistent text buffers for work since the changelog and work since the last pushed commit.
+- **Successful Agent mutations update both buffers.** Apply/edit, delete, AI-notes and build-setting successes append entries; export writes the active-project `changes.txt` and falls back beside the executable.
+- **Commit and changelog markers are independent.** Successful Git push clears the since-commit buffer, while Mark changelog clears only the changelog buffer; Copy commit text is available from the dialog.
 - **The complete 2027 Copilot catalog is available.** Live account metadata is merged with the official GPT, Claude, Gemini, MAI, Kimi and Grok model families.
 - **Internal models are filtered out.** Search, trajectory and compaction models without a public picker category are excluded from the visible model picker.
 - **Model discovery remains live.** Account-policy and server-provided metadata replace matching catalog entries while unavailable/retired entries are not treated as selected choices.

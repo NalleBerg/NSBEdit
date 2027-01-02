@@ -21,6 +21,11 @@ struct NeCopilotModel {
     std::wstring pickerCategory;
 };
 
+struct NeCopilotChatMessage {
+    std::wstring role;
+    std::wstring content;
+};
+
 // Reuse the GitHub CLI login already present on the Windows account.
 NeCopilotAuthResult NeCopilot_TryExistingGhLogin();
 
@@ -45,4 +50,5 @@ bool NeCopilot_AskStream(const std::wstring& model,
                          NeCopilotChunkFn onChunk,
                          std::wstring& outReply,
                          std::wstring& outError,
-                         const std::vector<std::string>& images = {});
+                         const std::vector<std::string>& images = {},
+                         const std::vector<NeCopilotChatMessage>& history = {});
